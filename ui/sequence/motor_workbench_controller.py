@@ -37,7 +37,7 @@ from base.workbench_analysis_input import (
 )
 from ui.sequence.workbench_ui_projection import build_ui_projection, WorkbenchUiProjection, _PlotBindings
 from ui.sequence.workbench_plot_presenter import WorkbenchPlotPresenter
-from ui.sequence.workbench_result_state import WorkbenchResultState
+from ui.sequence.workbench_result_state import WorkbenchResultState, selected_station_scalars
 from base.recording_service import RecordingCallbacks
 from base.workbench_recording_protocol import WorkbenchRecordingCompletion
 from base.workbench_recording_request import (
@@ -558,6 +558,7 @@ class MotorWorkbenchController:
                     if event["event_type"] == "judgement_ready" and not accepted:
                         continue
                 event = {**event, **context, "is_current": current}
+                event.pop("selected_scalars", None)  # Local to the station detail table.
                 if event["event_type"] == "task_result":
                     del self._analysis_tasks[task_id]
                     if self._latest_analysis_tasks.get(key) == task_id:
@@ -647,6 +648,7 @@ class MotorWorkbenchController:
             event["payload"] = payload
         snapshot = self._result_state.receive(
             context["round_id"], context["station_id"], context["condition_id"], payload,
+            selected_scalars=context.get("selected_scalars"),
         )
         if snapshot is None:
             return
@@ -713,7 +715,7 @@ class MotorWorkbenchController:
     def _show_analysis_snapshot(self, context, snapshot):
         self._station_panel.show_condition_result(
             context["station_ordinal"], snapshot.condition_statuses,
-            snapshot.result, snapshot.rows,
+            snapshot.result, snapshot.rows, snapshot.tooltips,
         )
         column = self._plot_columns.get(context["station_id"])
         if snapshot.judgement_complete and column is not None:
@@ -741,7 +743,8 @@ class MotorWorkbenchController:
             payload = build_analysis_payload((item,), result_directories=directories)
             batch = build_analysis_batch(payload)
             issues = check_recorded_analysis_input(item, batch)
-            expected_by_task = {t.task_id: required_judgements(t.instances) for t in batch.tasks}
+            task_metrics = {t.task_id: (required_judgements(t.instances), selected_station_scalars(t.instances))
+                            for t in batch.tasks}
         except (WorkbenchAnalysisInputError, AnalysisInputError) as error:
             receipt = {"accepted": False, "precheck_failed": True, "accepted_task_ids": [], "issues": [{
                 "task_id": None, "field_path": "$input", "error_type": type(error).__name__,
@@ -754,12 +757,14 @@ class MotorWorkbenchController:
             if receipt["accepted"]:
                 for task in payload["tasks"]:
                     task_id = task["task_id"]
+                    expected_judgements, selected_scalars = task_metrics[task_id]
                     _, ordinal, keys = next(station for station in round_context.stations
                                             if station[0] == task["station_id"])
                     self._analysis_tasks[task_id] = {
                         "request_id": context.request_id, "analysis_version": context.analysis_version,
                         "wav_path": task["wav_path"],
-                        "expected_judgements": expected_by_task[task_id],
+                        "expected_judgements": expected_judgements,
+                        "selected_scalars": selected_scalars,
                         "result_directory": task.get("analysis_result_directory", ""),
                         "station_id": task["station_id"], "condition_id": task["condition_id"],
                         "round_id": round_context.round_id,

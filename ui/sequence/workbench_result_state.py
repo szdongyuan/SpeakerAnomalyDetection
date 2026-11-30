@@ -9,10 +9,64 @@ from base.audio_label_policy import aggregate_judgements, result_status
 from ui.sequence.workbench_units import format_workbench_spl_unit
 
 
-def _format_instance_value(item):
+def _metric_text(metrics, key, unit=None):
+    value = metrics.get(key)
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return ""
+    if unit is None:
+        unit = (format_workbench_spl_unit(metrics["weighting"])
+                if "weighting" in metrics else (metrics.get("unit") or ""))
+    return f"{value:.2f} {unit}".strip()
+
+
+def selected_station_scalars(instances):
+    """Keep only the scalar identities needed to display a failed judgement."""
+    selected = {}
+    for instance in instances:
+        config = instance.parameters
+        if not config.get("limit_checked"):
+            continue
+        key = config.get("limit_metric")
+        kind = instance.analysis_type
+        if not isinstance(key, str):
+            continue
+        if kind in ("SPL", "LOUD"):
+            key = key.lower()
+        unit = None
+        if kind in SOUND_QUALITY_ANALYSES:
+            if key not in dict(SOUND_QUALITY_ANALYSES[kind]["metrics"]):
+                continue
+        elif kind == "LOUD":
+            if key == "specific_loudness_summed_exceedance":
+                unit = "sone"
+            elif key in ("steady_state_average", "max_transient"):
+                from base.loudness_analysis_adapter import loudness_unit
+                try:
+                    unit = loudness_unit(config, limits=True)
+                except ValueError:
+                    continue
+                key = f"{key}_{unit}"
+            else:
+                continue
+        elif (kind, key) != ("SPL", "overall_spl"):
+            continue
+        selected[instance.config_key, kind, instance.channel_index] = key, unit
+    return selected
+
+
+def _instance_cell(item, scalar):
+    error = item.get("error") or {}
+    reason = error.get("message") or error.get("type") or ""
+    if item.get("execution_status") == "分析失败":
+        status = {"validation": "检查未通过", "calibration": "标定失败",
+                  "calculation": "计算失败"}.get(error.get("stage"), "分析失败")
+        return status, reason
     if item.get("execution_status") != "分析完成":
-        return "--"
+        return "--", ""
     metrics = item.get("metrics", {})
+    if item.get("judgement_status") == "failed":
+        value = _metric_text(metrics, *scalar) if scalar else ""
+        return (f"{value}（判定失败）" if value else "判定失败"), reason
     key = {"SPL": "overall_spl", "FBA": "overall_weighted_db"}.get(
         item.get("analysis_type"),
     )
@@ -21,12 +75,10 @@ def _format_instance_value(item):
         key = metrics.get("limit_metric", spec["default_metric"])
         if key == "curve_y":
             key = spec["default_metric"]
-    value = metrics.get(key) if key else None
-    if type(value) not in (int, float) or not math.isfinite(value):
-        return "无有效数值" if item.get("analysis_type") in SOUND_QUALITY_ANALYSES else "分析完成"
-    unit = (format_workbench_spl_unit(metrics["weighting"])
-            if "weighting" in metrics else (metrics.get("unit") or ""))
-    return f"{value:.2f} {unit}".strip()
+    text = _metric_text(metrics, key)
+    if not text:
+        text = "无有效数值" if item.get("analysis_type") in SOUND_QUALITY_ANALYSES else "分析完成"
+    return text, ""
 
 
 @dataclass(frozen=True)
@@ -38,6 +90,7 @@ class WorkbenchStationResult:
     rows: list[list[str]]
     complete: bool
     judgement_complete: bool = False
+    tooltips: dict[tuple[int, int], str] = field(default_factory=dict)
 
     @property
     def forward(self):
@@ -53,7 +106,7 @@ class _Station:
     ordinal: int
     metric_keys: tuple[str, ...]
     expected_conditions: tuple[str, ...]
-    received: dict[str, dict[str, str]] = field(default_factory=dict)
+    received: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
     judgements: dict[str, str] = field(default_factory=dict)
     cancelled: bool = False
 
@@ -68,13 +121,20 @@ class _Station:
             key in self.received for key in self.expected_conditions)
         judgement_complete = bool(self.expected_conditions) and all(
             key in self.judgements for key in self.expected_conditions)
+        rows, tooltips = [], {}
+        for row, key in enumerate(self.metric_keys):
+            cells = [key]
+            for column, condition in enumerate(condition_ids, 1):
+                text, tip = self.received.get(condition, {}).get(key, ("--", ""))
+                cells.append(text)
+                if tip:
+                    tooltips[row, column] = tip
+            rows.append(cells)
         return WorkbenchStationResult(
             statuses,
             aggregate_judgements(self.judgements[key] for key in self.expected_conditions)
             if judgement_complete else "--",
-            [[key, *(self.received.get(condition, {}).get(key, "--") for condition in condition_ids)]
-             for key in self.metric_keys],
-            complete, judgement_complete,
+            rows, complete, judgement_complete, tooltips,
         )
 
 
@@ -154,7 +214,7 @@ class WorkbenchResultState:
         station.judgements[condition_id] = result_status(payload)
         return station.snapshot(round_state.condition_ids)
 
-    def receive(self, round_id, station_id, condition_id, payload):
+    def receive(self, round_id, station_id, condition_id, payload, *, selected_scalars=None):
         """Accept each terminal once, independently of an earlier verdict."""
         round_state, station = self._locate(round_id, station_id, condition_id, payload)
         if condition_id in station.received:
@@ -164,9 +224,19 @@ class WorkbenchResultState:
         grouped = {}
         for item in items:
             grouped.setdefault(item["config_key"], []).append(item)
-        values = {key: (_format_instance_value(group[0]) if len(group) == 1 else
-                        " / ".join(f"CH{i['channel_index'] + 1}: {_format_instance_value(i)}"
-                                   for i in group)) for key, group in grouped.items()}
+        selected_scalars = selected_scalars or {}
+        values = {}
+        for key, group in grouped.items():
+            texts, tips = [], []
+            for item in group:
+                channel = item["channel_index"]
+                scalar = selected_scalars.get((key, item["analysis_type"], channel))
+                text, reason = _instance_cell(item, scalar)
+                prefix = f"CH{channel + 1}: "
+                texts.append(prefix + text if len(group) > 1 else text)
+                if reason:
+                    tips.append(prefix + reason)
+            values[key] = (" / ".join(texts), "\n".join(tips))
         station.judgements[condition_id] = status
         station.received[condition_id] = values
         snapshot = station.snapshot(round_state.condition_ids)

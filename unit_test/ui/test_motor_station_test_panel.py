@@ -4,11 +4,11 @@ import math
 
 import pytest
 from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
-from PyQt5.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter
+from PyQt5.QtGui import QColor, QCursor, QFont, QHelpEvent, QImage, QMouseEvent, QPainter
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QAbstractButton, QAbstractItemView, QLabel, QScrollArea, QStyle, QStyleOption,
-    QTableWidget, QVBoxLayout, QWidget,
+    QTableWidget, QToolTip, QVBoxLayout, QWidget,
 )
 
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
@@ -44,6 +44,77 @@ def styled_host(panel, qt_app):
 
 def table(panel, station=1):
     return panel.findChild(QTableWidget, f"stationTable{station}")
+
+
+@pytest.mark.parametrize("action", ["next_round", "change_conditions", "collapse"])
+def test_new_snapshot_dismisses_visible_tooltip_under_stationary_pointer(panel, qt_app, monkeypatch, action):
+    hide_requests = []
+    hide_tip = QToolTip.hideText
+
+    def record_hide_request():
+        hide_requests.append(QToolTip.text())
+        hide_tip()
+
+    monkeypatch.setattr(QToolTip, "hideText", record_hide_request)
+    panel.activateWindow()
+    panel.raise_()
+    panel.show_workbench_stations([("工位1", ["SPL"]), ("工位2", ["SPL"])], condition_names=("正转",))
+    panel.findChild(QAbstractButton, "stationHeader1").click()
+    rows = [["SPL", "计算失败"]]
+    tip = "CH1: 无有效数据"
+    panel.show_condition_result(1, ("--",), "--", rows, {(0, 1): tip})
+    panel.show_condition_result(2, ("--",), "--", rows, {(0, 1): tip})
+    view = table(panel)
+    qt_app.processEvents()
+    pos = view.visualItemRect(view.item(0, 1)).center()
+    screen_pos = view.viewport().mapToGlobal(pos)
+    original = QCursor.pos()
+    try:
+        QCursor.setPos(screen_pos)
+        QTest.qWait(150)  # Deliver native pointer movement before requesting the tooltip.
+        qt_app.sendEvent(view.viewport(), QHelpEvent(QEvent.ToolTip, pos, screen_pos))
+        for _ in range(20):
+            if QToolTip.isVisible():
+                break
+            QTest.qWait(50)
+        assert QToolTip.isVisible() and QToolTip.text() == tip
+        panel.show_condition_result(2, ("--",), "--", [["SPL", "--"]])
+        panel.show_condition_result(1, ("--",), "--", rows, {(0, 1): tip})
+        assert not hide_requests
+        assert QToolTip.isVisible() and QToolTip.text() == tip
+        if action == "change_conditions":
+            panel.show_workbench_stations([("工位1", ["FFT"])], condition_names=("新工况",))
+            view = table(panel)
+        elif action == "collapse":
+            panel.findChild(QAbstractButton, "stationHeader1").click()
+            assert view.isHidden()
+        else:
+            panel.show_condition_result(1, ("--",), "--", [["SPL", "--"]])
+        assert hide_requests == [tip]
+        assert view.item(0, 1).toolTip() == (tip if action == "collapse" else "")
+        # Qt schedules a short native dismissal animation.
+        for _ in range(20):
+            QTest.qWait(50)
+            if not QToolTip.isVisible():
+                break
+        assert not QToolTip.isVisible()
+    finally:
+        hide_tip()
+        QCursor.setPos(original)
+
+
+def test_partial_replacements_invalidate_only_their_result_tips(panel):
+    panel.show_workbench_stations([("工位1", ["SPL", "SHRP"])])
+    rows = [[key, "计算失败", "计算失败"] for key in ("SPL", "SHRP")]
+    panel.show_condition_result(1, ("--", "--"), "--", rows,
+                                {(r, c): f"原因 {r}/{c}" for r in range(2) for c in (1, 2)})
+    view = table(panel)
+    panel.set_station_row(1, 0, ["FFT", "计算失败", "计算失败"])
+    assert not view.item(0, 1).toolTip() and not view.item(0, 2).toolTip()
+    panel.set_station_cell(1, 1, 2, "计算失败")
+    assert view.item(1, 1).toolTip() == "原因 1/1" and not view.item(1, 2).toolTip()
+    panel.set_station_column(1, 0, ["SPL", "ROUGH"])
+    assert not view.item(1, 1).toolTip()
 
 
 def header(panel, station=1):

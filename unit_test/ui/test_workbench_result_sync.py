@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PyQt5.QtWidgets import QLabel, QTableWidget
+from PyQt5.QtWidgets import QLabel, QPushButton, QTableWidget
 
 from base.audio_label_sync import AudioLabelJob
 from base.workbench_analysis_config import AnalysisTestQueue
@@ -71,6 +71,53 @@ def sync(paired_recording_workbench, workbench, monkeypatch):
 def labels(summary):
     return tuple(getattr(summary, name + "_label").text()
                  for name in ("total", "ok", "ng", "unmarked", "rate"))
+
+
+def test_channel_errors_stay_in_their_station_item_and_condition_until_next_round(sync):
+    w = sync.w
+    stations = []
+    for station in w.config.recording.context.stations:
+        ch1, = station.channels
+        ch2 = replace(ch1, channel_id="second", channel_name="CH2",
+                      hardware_channel=replace(ch1.hardware_channel, physical_channel_index=1))
+        stations.append(replace(station, channels=(ch1, ch2)))
+    queue = AnalysisTestQueue("wav", {
+        "display_sequence": ["SPL", "尖锐度"],
+        "SPL": {"type": "SPL", "analysis_channels": [0]},
+        "尖锐度": {"type": "SHRP", "analysis_channels": [0, 1], "limit_checked": True,
+                 "limit_metric": "s_max_acum", "scalar_upper_enabled": True, "scalar_upper_value": 3.0},
+    })
+    w.repository.result = configuration_with(w.config, stations=tuple(stations), test_queues={"queue-a": queue})
+    w.controller.refresh_configuration()
+    first, second = sync.record(), sync.record()
+    table = sync.panel.findChild(QTableWidget, "stationTable1")
+    other_station = sync.panel.findChild(QTableWidget, "stationTable2")
+    sync.panel.findChild(QPushButton, "stationHeader1").click()
+    assert not table.isHidden()
+
+    sharp = instance("尖锐度", "SHRP", None, metrics={"s_mean_acum": 1.03, "s_max_acum": 1.04, "unit": "acum"})
+    sharp.update(judgement_status="failed", error={"stage": "judgement", "message": "无有效阈值"})
+    failed_channel = dict(sharp, channel_index=1, execution_status="分析失败", judgement_status="not_executed",
+                          metrics={}, error={"stage": "calibration", "message": "缺少标定系数"})
+    sync.deliver(result_event(first["right"], [instance(metrics={"overall_spl": 65}), sharp, failed_channel]))
+    assert table.item(1, 1).text() == "CH1: 1.04 acum（判定失败） / CH2: 标定失败"
+    tip = "CH1: 无有效阈值\nCH2: 缺少标定系数"
+    assert table.item(1, 1).toolTip() == tip
+    assert table.item(0, 1).text() == "65.00" and not table.item(0, 1).toolTip()
+    assert table.item(1, 2).text() == "--" and not table.item(1, 2).toolTip()
+    assert other_station.item(1, 1).text() == "--" and not other_station.item(1, 1).toolTip()
+    success = dict(sharp, judgement_status="completed", judgement="OK", error=None,
+                   metrics={**sharp["metrics"], "limit_metric": "s_max_acum"})
+    sync.deliver(result_event(second["right"], [success, failed_channel]))
+    assert table.item(1, 1).toolTip() == tip
+    assert table.item(1, 2).text() == "CH1: 1.04 acum / CH2: 标定失败"
+    assert table.item(1, 2).toolTip() == "CH2: 缺少标定系数"
+
+    sync.record()
+    assert table.item(1, 1).text() == "--" and not table.item(1, 1).toolTip()
+    assert table.item(1, 2).text() == "--" and not table.item(1, 2).toolTip()
+    sync.deliver(result_event(first["right"], [sharp, failed_channel]))
+    assert table.item(1, 1).text() == "--" and not table.item(1, 1).toolTip()
 
 
 def early_event(task, judgement="OK"):
