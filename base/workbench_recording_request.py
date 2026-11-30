@@ -145,7 +145,7 @@ def _required_wav_component(value, label):
     return component
 
 
-def _station_wav_names(stations, timestamp, condition_name, *, product_model, sample_number, serial_number):
+def _station_wav_names(stations, timestamp, condition_name, *, product_model, sample_number, serial_number, station_barcodes=None):
     if not isinstance(product_model, str):
         raise ValueError("型号必须为文本。")
     model = _required_wav_component(validate_product_model(product_model), "型号")
@@ -157,10 +157,19 @@ def _station_wav_names(stations, timestamp, condition_name, *, product_model, sa
         raise ValueError("S/N 无法用于 WAV 文件名，请修正或清空 S/N。")
     condition = _required_wav_component(condition_name, "工况名称")
     used_names = set()
+    station_barcodes = dict(station_barcodes or ())
     for station in stations:
         label = f"工位「{station.station_name}」({station.station_id})"
         station_name = _required_wav_component(station.station_name, label + "的名称")
-        candidate = StationWavName("_".join((timestamp, station_name, condition, model, sample)), serial)
+        barcode = station_barcodes.get(station.station_id) or ""
+        if not isinstance(barcode, str):
+            raise ValueError(f"{label}的 S/N 必须为文本。")
+        station_serial = FileOps.sanitize_file_name_component(barcode) if barcode.strip() else serial
+        if barcode.strip() and not station_serial:
+            raise ValueError(f"{label}的 S/N 无法用于 WAV 文件名。")
+        if station_serial:
+            station_serial = f"SN-{station_serial}"
+        candidate = StationWavName("_".join((timestamp, station_name, condition, model, sample)), station_serial)
         number = 1
         filename = candidate.filename_for(number)
         while filename.casefold() in used_names:
@@ -176,7 +185,7 @@ def _station_wav_names(stations, timestamp, condition_name, *, product_model, sa
 
 def build_recording_request(recording, condition_id, device_snapshot, recording_id, *,
                             recorded_at, product_model, sample_number, serial_number="",
-                            ve_calibration_store=None, preview_time_mode=None):
+                            ve_calibration_store=None, preview_time_mode=None, station_barcodes=None):
     """Build from recording-only parameters and the prepared device snapshot."""
     context = recording.context
     condition = context.get_condition(condition_id)
@@ -191,13 +200,15 @@ def build_recording_request(recording, condition_id, device_snapshot, recording_
         recorded_at=recorded_at, product_model=product_model, sample_number=sample_number,
         serial_number=serial_number, ve_calibration_store=ve_calibration_store,
         preview_time_mode=preview_time_mode, report_capture_timing=context.execution.mode == "full_cycle",
+        station_barcodes=station_barcodes,
     )
 
 
 def _build_recording_request(condition, stations, detail, device_snapshot, recording_id, *,
                              project_id, project_name, result_root_directory, recorded_at,
                              product_model, sample_number, serial_number,
-                             ve_calibration_store, preview_time_mode=None, report_capture_timing=False):
+                             ve_calibration_store, preview_time_mode=None, report_capture_timing=False,
+                             station_barcodes=None):
     """Freeze the full capture and each station's ordered PCM24 WAV mapping."""
     label = f"产品 {project_id} 工况「{condition.condition_name}」({condition.condition_id})"
     recorded_at = datetime.now() if recorded_at is None else recorded_at
@@ -220,7 +231,7 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         timestamp = recorded_at.strftime("%Y-%m-%d_%H-%M-%S-") + f"{recorded_at.microsecond // 1000:03d}"
         names = tuple(_station_wav_names(
             applicable, timestamp, condition.condition_name, product_model=product_model,
-            sample_number=sample_number, serial_number=serial_number,
+            sample_number=sample_number, serial_number=serial_number, station_barcodes=station_barcodes,
         ))
         thresholds = _workbench_validation_thresholds(detail)
         mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column))
