@@ -73,7 +73,9 @@ def test_initial_date_statistics_and_options_follow_store(make_dialog):
             dialog.unmarked_label.text(), dialog.rate_label.text()] == ["0", "0", "0", "0", "--"]
     assert dialog.station_combo.count() == 1
     assert dialog.station_combo.currentText() == "全部工位"
-    assert [dialog.result_combo.itemText(i) for i in range(4)] == ["全部结果", "OK", "NG", "未标记"]
+    assert [dialog.result_combo.itemText(i) for i in range(dialog.result_combo.count())] == [
+        "全部结果", "OK", "NG", "未标记",
+    ]
     assert dialog.search_edit.placeholderText() == "搜索文件名称"
     assert dialog.rate_label.palette().color(QPalette.WindowText) == QColor("#617183")
 
@@ -94,9 +96,10 @@ def test_incomplete_rows_use_three_summary_categories_and_keep_detail_status(mak
     assert {dialog.table.item(row, 4).text() for row in range(2)} == {
         "结果不完整", "NG（结果不完整）",
     }
-    dialog.result_combo.setCurrentIndex(dialog.result_combo.findData("结果不完整"))
-    assert dialog.table.rowCount() == 1
-    assert dialog.table.item(0, 4).text() == "结果不完整"
+    for category, detail in (("未标记", "结果不完整"), ("NG", "NG（结果不完整）")):
+        dialog.result_combo.setCurrentIndex(dialog.result_combo.findData(category))
+        assert dialog.table.rowCount() == 1
+        assert dialog.table.item(0, 4).text() == detail
 
 
 def test_search_has_reference_width_and_sits_at_right_of_filter_row(make_dialog):
@@ -407,9 +410,23 @@ def test_screen_frame_and_fixed_controls_fit_with_large_fonts(make_dialog, qt_ap
 
 def test_resizing_cannot_exceed_screen_frame_budget(make_dialog, qt_app):
     dialog, _, _ = make_dialog(41)
+    available = dialog.screen().availableGeometry()
+    dialog.resize(dialog.minimumSize())
+    qt_app.processEvents()
+    dialog.move(dialog.pos() + available.bottomRight() - dialog.frameGeometry().bottomRight())
     dialog.resize(10000, 10000)
     qt_app.processEvents()
-    assert dialog.screen().availableGeometry().contains(dialog.frameGeometry())
+    assert available.contains(dialog.frameGeometry())
+    for button in (dialog.prev_button, dialog.next_button):
+        assert available.contains(QRect(button.mapToGlobal(QPoint(0, 0)), button.size()))
+    QTest.mouseClick(dialog.next_button, Qt.LeftButton)
+    assert dialog.page_label.text() == "2 / 3"
+
+    position = dialog.pos()
+    dialog.resize(dialog.minimumSize())
+    qt_app.processEvents()
+    assert dialog.pos() == position
+    assert dialog.page_label.text() == "2 / 3"
 
 
 def test_refresh_reflows_footer_when_count_grows_with_large_font(make_dialog, qt_app):

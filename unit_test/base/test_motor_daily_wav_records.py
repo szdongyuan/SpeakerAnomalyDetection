@@ -33,6 +33,8 @@ def test_summary_classifies_every_record_once_and_preserves_status(day, statuses
     assert (store.summary.ok, store.summary.ng, store.summary.unmarked) == counts
     assert store.summary.total == sum(counts) == len(statuses)
     assert store.summary.pass_rate == rate
+    for category, count in zip(("OK", "NG", "未标记"), counts):
+        assert store.select_page(result=category).matched_count == count
     assert {row.file_name: row.result for row in store.records} == {
         row["file_name"]: row["result"] for row in rows
     }
