@@ -1,12 +1,13 @@
 """Native, caller-controlled station display with an atomic public data API."""
 
 import math
+from weakref import ref
 
 from PyQt5.QtCore import QEvent, QRect, Qt
 from PyQt5.QtGui import QBrush, QColor, QPainter
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QHeaderView, QLabel, QPushButton, QScrollArea,
-    QSizePolicy, QStyle, QStyleOption, QStyleOptionViewItem, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QSizePolicy, QStyle, QStyleOption, QStyleOptionViewItem, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
 )
 
 from consts.ui_style_const import (
@@ -112,6 +113,16 @@ class _StationHeader(_ResultColumns, QPushButton):
 
 
 class _DetailTable(QTableWidget):
+    # Qt displays a single tooltip across all station tables.
+    _active_tip = None
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.ToolTip:
+            item = self.itemAt(event.pos())
+            if item is not None and item.toolTip():
+                _DetailTable._active_tip = (ref(self), (item.row(), item.column()), item.toolTip())
+        return super().viewportEvent(event)
+
     def __init__(self, station_id, condition_names, parent=None):
         super().__init__(0, len(condition_names) + 1, parent)
         self.setObjectName(f"stationTable{station_id}")
@@ -169,11 +180,26 @@ class _DetailTable(QTableWidget):
             self.setRowHeight(row, height)
         self.setFixedHeight(self.horizontalHeader().height() + sum(self.rowHeight(row) for row in range(self.rowCount())))
 
-    def show_rows(self, rows):
+    def _dismiss_replaced_tip(self, tooltips):
+        active = _DetailTable._active_tip
+        if active is not None:
+            owner, cell, text = active
+            if owner() is self and tooltips.get(cell) != text:
+                if QToolTip.text() == text:
+                    QToolTip.hideText()
+                _DetailTable._active_tip = None
+
+    def hideEvent(self, event):
+        self._dismiss_replaced_tip({})
+        super().hideEvent(event)
+
+    def show_rows(self, rows, tooltips):
+        self._dismiss_replaced_tip(tooltips)
         self.setRowCount(len(rows))
         for row, values in enumerate(rows):
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
+                item.setToolTip(tooltips.get((row, column), ""))
                 item.setFlags(Qt.ItemIsEnabled)
                 item.setTextAlignment(Qt.AlignVCenter | (Qt.AlignLeft if column == 0 else Qt.AlignHCenter))
                 item.setForeground(QBrush(QColor("#293b4d")))
@@ -185,6 +211,7 @@ class _Station(QWidget):
     def __init__(self, station_id, condition_names, parent=None):
         super().__init__(parent)
         self.rows = []
+        self.tooltips = {}
         self.forward = "--"
         self.reverse = "--"
         self.statuses = ("--",) * len(condition_names)
@@ -203,9 +230,16 @@ class _Station(QWidget):
         self.header.toggled.connect(self.table.setVisible)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def apply_rows(self, rows):
+    def apply_rows(self, rows, tooltips=None):
         self.rows = rows
-        self.table.show_rows(rows)
+        self.tooltips = dict(tooltips or {})
+        self.table.show_rows(rows, self.tooltips)
+
+    def tips_outside(self, *, row=None, column=None):
+        # Replacing an item name (column 0) also replaces its result identities.
+        return {pos: tip for pos, tip in self.tooltips.items()
+                if (row is not None and pos[0] != row)
+                or (column not in (None, 0) and pos[1] != column)}
 
 
 class MotorStationTestPanel(QWidget):
@@ -389,7 +423,7 @@ class MotorStationTestPanel(QWidget):
         if count != len(station.rows):
             rows = [row[:] for row in station.rows[:count]]
             rows.extend([["--"] * (len(self._condition_names) + 1) for _ in range(count - len(rows))])
-            station.apply_rows(rows)
+            station.apply_rows(rows, {pos: tip for pos, tip in station.tooltips.items() if pos[0] < count})
 
     def set_station_row(self, station_id, row, values):
         """Replace one row in the configured condition-column shape."""
@@ -398,7 +432,7 @@ class MotorStationTestPanel(QWidget):
         normalized = self._values(values, len(self._condition_names) + 1)
         rows = [value[:] for value in station.rows]
         rows[row] = normalized
-        station.apply_rows(rows)
+        station.apply_rows(rows, station.tips_outside(row=row))
 
     def set_station_column(self, station_id, column, values):
         """Replace a full column; a zero-row station accepts an empty sequence."""
@@ -408,7 +442,7 @@ class MotorStationTestPanel(QWidget):
         rows = [row[:] for row in station.rows]
         for row, value in zip(rows, normalized):
             row[column] = value
-        station.apply_rows(rows)
+        station.apply_rows(rows, station.tips_outside(column=column))
 
     def set_station_cell(self, station_id, row, column, value):
         """Replace one scalar cell without changing table shape or results."""
@@ -418,7 +452,7 @@ class MotorStationTestPanel(QWidget):
         normalized = self._cell(value)
         rows = [values[:] for values in station.rows]
         rows[row][column] = normalized
-        station.apply_rows(rows)
+        station.apply_rows(rows, station.tips_outside(row=row, column=column))
 
     def set_station_results(self, station_id, *statuses, result="--"):
         """Normalize all statuses before updating the station header."""
@@ -429,7 +463,7 @@ class MotorStationTestPanel(QWidget):
         """Two-condition entry point retained for existing panel callers."""
         self.show_condition_result(station_id, (forward, reverse), result, rows)
 
-    def show_condition_result(self, station_id, statuses, result, rows):
+    def show_condition_result(self, station_id, statuses, result, rows, tooltips=None):
         """Apply an atomic snapshot in the configured condition-column order."""
         station = self._station(station_id)
         field = f"station_id {station_id}"
@@ -446,7 +480,8 @@ class MotorStationTestPanel(QWidget):
         normalized = [self._values(row, len(self._condition_names) + 1, f"{field} rows[{index}]")
                       for index, row in enumerate(rows)]
 
-        station.apply_rows(normalized)
+        if rows is not station.rows or tooltips is not None:
+            station.apply_rows(normalized, tooltips or {})
         station.statuses, station.result = statuses, result
         station.forward = statuses[0] if statuses else "--"
         station.reverse = statuses[1] if len(statuses) > 1 else "--"

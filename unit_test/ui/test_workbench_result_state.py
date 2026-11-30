@@ -8,7 +8,7 @@ import pytest
 from base.analysis.contracts import AnalysisInstance
 from base.analysis.results import calculation_payload
 from base.motor_daily_records import DailyRecordStore
-from ui.sequence.workbench_result_state import WorkbenchResultState
+from ui.sequence.workbench_result_state import WorkbenchResultState, selected_station_scalars
 from ui.sequence.workbench_ui_projection import _plot_unit
 
 
@@ -69,7 +69,7 @@ def test_direction_status_aggregates_all_returned_judgements(values, expected):
     ("FFT", {"peak_frequency_hz": 1000, "peak_db": 90, "overall_spl": 90}, "分析完成", "分析完成"),
     ("Spec", {"sample_rate": 44100}, "分析完成", "分析完成"),
     ("SPL", {}, "分析完成", "分析完成"),
-    ("SPL", {"overall_spl": 60}, "分析失败", "--"),
+    ("SPL", {"overall_spl": 60}, "分析失败", "分析失败"),
 ] + [("SPL", {"overall_spl": value}, "分析完成", "分析完成")
      for value in (None, float("nan"), float("inf"), -float("inf"), True, "12")])
 def test_metric_projection_uses_only_completed_finite_overall_value(
@@ -123,7 +123,39 @@ def test_values_and_judgements_survive_other_instance_and_task_failures():
              instance("FFT", "FFT", None, execution_status="分析失败")]
     result = state.receive("round-1", "station-a", "forward", payload(items=items, failed=True))
     assert result.forward == "NG"
-    assert result.rows == [["SPL", "50.00", "--"], ["FFT", "--", "--"]]
+    assert result.rows == [["SPL", "50.00", "--"], ["FFT", "分析失败", "--"]]
+
+
+@pytest.mark.parametrize("stage,text", [("validation", "检查未通过"), ("calculation", "计算失败")])
+def test_instance_failure_uses_the_returned_stage(stage, text):
+    state = WorkbenchResultState()
+    open_round(state)
+    failed = dict(instance(execution_status="分析失败"), error={"stage": stage, "message": "实例错误"})
+    result = state.receive("round-1", "station-a", "forward", payload(items=[failed]))
+    assert result.rows[0][1] == text
+    assert result.tooltips == {(0, 1): "CH1: 实例错误"}
+    cancelled = state.cancel_round("round-1")["station-a"]
+    assert cancelled.rows[0][1] == "--" and not cancelled.tooltips
+
+
+@pytest.mark.parametrize("kind,metric,metrics,expected", [
+    ("SHRP", "curve_y", {"s_mean_acum": 1.03}, "判定失败"),
+    ("SHRP", "s_max_acum", {"s_mean_acum": 1.03}, "判定失败"),
+    ("ROUGH", "r_max_asper", {"r_max_asper": 0.25, "unit": "asper"}, "0.25 asper（判定失败）"),
+    ("SPL", "overall_spl", {"overall_spl": 60, "weighting": "A"}, "60.00 dB(A)（判定失败）"),
+    ("LOUD", "max_transient", {"max_transient_phon": 70, "unit": "sone"}, "70.00 phon（判定失败）"),
+])
+def test_failed_judgement_uses_only_the_selected_scalar(kind, metric, metrics, expected):
+    state = WorkbenchResultState()
+    open_round(state, stations=[("station-a", 1, ("item",))])
+    selected = selected_station_scalars([AnalysisInstance("item", kind, 0, {
+        "limit_checked": True, "limit_metric": metric, "curve_limit_unit": "phon",
+    })])
+    failed = dict(instance("item", kind, judgement=None, metrics=metrics),
+                  judgement_status="failed", error={"stage": "judgement", "message": "无有效阈值"})
+    result = state.receive("round-1", "station-a", "forward", payload(items=[failed]), selected_scalars=selected)
+    assert result.rows == [["item", expected, "--"]]
+    assert result.tooltips == {(0, 1): "CH1: 无有效阈值"}
 
 
 def test_config_keys_keep_same_type_items_separate_in_frozen_order():

@@ -70,10 +70,12 @@ def _close_test_windows(windows):
 def main_ui_font(qt_app):
     """Load the configured main UI font for offscreen geometry and paint tests."""
     from pathlib import Path
-    from PyQt5.QtGui import QFontDatabase
+    from PyQt5.QtGui import QFont, QFontDatabase, QFontInfo
     from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 
-    if MAIN_UI_SMALL_FONT_FAMILY_NAME in QFontDatabase().families():
+    # Native Windows Qt can enumerate 宋体 while resolving SimSun exactly.
+    if (MAIN_UI_SMALL_FONT_FAMILY_NAME in QFontDatabase().families()
+            or QFontInfo(QFont(MAIN_UI_SMALL_FONT_FAMILY_NAME)).exactMatch()):
         yield
         return
     font_path = Path('C:/Windows/Fonts/simsun.ttc')
@@ -81,8 +83,8 @@ def main_ui_font(qt_app):
         pytest.skip(f'{MAIN_UI_SMALL_FONT_FAMILY_NAME} is required for the tick layout regression')
     font_id = QFontDatabase.addApplicationFont(str(font_path))
     assert font_id >= 0
-    assert MAIN_UI_SMALL_FONT_FAMILY_NAME in QFontDatabase().families()
     try:
+        assert MAIN_UI_SMALL_FONT_FAMILY_NAME in QFontDatabase.applicationFontFamilies(font_id)
         yield
     finally:
         QFontDatabase.removeApplicationFont(font_id)
