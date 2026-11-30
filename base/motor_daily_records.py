@@ -6,6 +6,14 @@ from datetime import date, datetime
 from base.audio_label_policy import INCOMPLETE, NG_INCOMPLETE
 
 
+def daily_result_category(result):
+    if result == INCOMPLETE:
+        return "未标记"
+    if result == NG_INCOMPLETE:
+        return "NG"
+    return result
+
+
 @dataclass(frozen=True)
 class DailyRecord:
     completed_at: datetime
@@ -33,11 +41,8 @@ class DailyRecordSummary:
     @classmethod
     def from_results(cls, results):
         """Use the same three categories for live and persisted round totals."""
-        counts = Counter(results)
-        return cls.from_counts(
-            counts["OK"], counts["NG"] + counts[NG_INCOMPLETE],
-            counts["未标记"] + counts[INCOMPLETE],
-        )
+        counts = Counter(daily_result_category(result) for result in results)
+        return cls.from_counts(counts["OK"], counts["NG"], counts["未标记"])
 
 
 @dataclass(frozen=True)

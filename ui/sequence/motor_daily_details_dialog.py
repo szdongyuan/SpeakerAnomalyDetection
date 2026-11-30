@@ -80,9 +80,9 @@ class MotorDailyDetailsDialog(QDialog):
         self.station_combo = QComboBox(self)
         self.station_combo.addItem("全部工位", None)
         self.result_combo = QComboBox(self)
-        for text, value in (("全部结果", None), ("OK", "OK"), ("NG", "NG"), ("未标记", "未标记"),
-                            ("结果不完整", "结果不完整"), ("NG（结果不完整）", "NG（结果不完整）")):
-            self.result_combo.addItem(text, value)
+        self.result_combo.addItem("全部结果", None)
+        for category in ("OK", "NG", "未标记"):
+            self.result_combo.addItem(category, category)
         self.search_edit = QLineEdit(self)
         self.search_edit.setPlaceholderText("搜索文件名称")
         self.search_edit.setMinimumWidth(130)
@@ -298,6 +298,9 @@ class MotorDailyDetailsDialog(QDialog):
         if hasattr(self, "_footer"):
             self._adapt_filters()
             self._adapt_footer()
+        if self.isVisible() and not self.screen().availableGeometry().contains(self.frameGeometry()):
+            # Wait for the native resize to finish before correcting the frame position.
+            QTimer.singleShot(0, self._fit_to_screen)
 
     def _adapt_filters(self):
         # Keep each label with its dropdown; move search below when space is tight.

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from base.motor_daily_records import DailyRecordSummary
+from base.motor_daily_records import DailyRecordSummary, daily_result_category
 from base.record_analysis_reference import RecordAnalysisReference
 from base.audio_label_policy import INCOMPLETE, NG_INCOMPLETE
 
@@ -96,7 +96,7 @@ class DailyWavRecordStore:
         matched = tuple(
             row for row in self.records
             if (station_id is None or row.station_id == station_id)
-            and (result is None or row.result == result)
+            and (result is None or row.result == result or daily_result_category(row.result) == result)
             and needle in row.file_name.casefold()
         )
         page_count = max(1, (len(matched) + 19) // 20)
