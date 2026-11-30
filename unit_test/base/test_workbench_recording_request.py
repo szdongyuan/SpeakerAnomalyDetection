@@ -81,10 +81,22 @@ def test_flat_wav_name_uses_click_fields_and_reference_sanitizer(recording_confi
     assert Path(request.path).parent == Path(group.final_path)
     assert group.publish_into_parent and not group.allocate_final_path
     assert [station.filename for station in group.stations] == [
-        "2026-11-10_14-03-16-123_工位_A_B_3000_rpm_M-02_007_SN_008_.wav",
-        "2026-11-10_14-03-16-123_工位_A_B_3000_rpm_M-02_007_2_SN_008_.wav",
+        "2026-11-10_14-03-16-123_工位_A_B_3000_rpm_M-02_007_SN-SN_008_.wav",
+        "2026-11-10_14-03-16-123_工位_A_B_3000_rpm_M-02_007_2_SN-SN_008_.wav",
     ]
     assert group.stations[0].wav_name == group.stations[1].wav_name
+
+
+def test_station_barcodes_are_frozen_into_each_wav_name(recording_config):
+    recording, stations, device = recording_config
+    request = request_for(
+        recording, stations, device, "take", serial_number="manual",
+        station_barcodes=((stations[0].station_id, "123456"), (stations[1].station_id, "SN/002")),
+        ve_calibration_store=ChangingCalibrationStore(),
+    )
+    names = {station.station_id: station.filename for station in request.station_group.stations}
+    assert names[stations[0].station_id].endswith("_SN-123456.wav")
+    assert names[stations[1].station_id].endswith("_SN-SN_002.wav")
 
 
 @pytest.mark.parametrize("serial_number", ["", " \t "])

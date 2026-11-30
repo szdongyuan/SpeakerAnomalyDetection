@@ -1039,6 +1039,7 @@ class MotorWorkbenchController:
                 config.recording, condition.condition_id, snapshot, attempt.request_id,
                 recorded_at=recorded_at, product_model=product_model, sample_number=sample_number,
                 serial_number=serial_number,
+                station_barcodes=round_context.station_barcodes,
                 preview_time_mode=config.ui.preview_time_modes.get(condition.test_queue),
                 ve_calibration_store=ports.ve_calibration_store,
             )
