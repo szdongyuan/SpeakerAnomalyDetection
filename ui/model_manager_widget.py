@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 from re import match
 from shutil import copy2
 import os
@@ -74,7 +75,7 @@ class ModelInfoList(DataManageDialog):
             MessageBox.warning(self, "警告", "请选择模型")
             return
         path_index = len(self.model_info[0]) - 1
-        model_path = DEFAULT_DIR + self.model_info[self.select_model_row][path_index]
+        model_path = resolve_data_path(self.model_info[self.select_model_row][path_index], DEFAULT_DIR)
         if os.path.isfile(model_path):
             try:
                 os.remove(model_path)
@@ -317,7 +318,7 @@ class ModelInfoList(DataManageDialog):
             self.check_model_file(model_path)
 
     def check_model_file(self, model_path: str):
-        model_path = DEFAULT_DIR + model_path
+        model_path = resolve_data_path(model_path, DEFAULT_DIR)
         if not os.path.exists(model_path):
             model_path = model_path.replace("consts/../", "")
             MessageBox.warning(self, "警告", "模型文件不存在: %s" % model_path)

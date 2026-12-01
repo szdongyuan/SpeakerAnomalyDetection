@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import os
 import sys
 
@@ -443,7 +444,7 @@ class AiWindow(QDialog):
         """
         file_path = DEFAULT_DIR + "ui/ui_config/model_path.txt"
         with open(file_path, "r") as f:
-            model_path = DEFAULT_DIR + f.read()
+            model_path = resolve_data_path(f.read().strip(), DEFAULT_DIR)
         return model_path
 
     @staticmethod
@@ -690,8 +691,8 @@ class BaseModel(QWidget):
         model = None
         if query_code == error_code.OK:
             self.model_path, config_path = query_result[0]
-            self.model_path = DEFAULT_DIR + self.model_path
-            really_config_path = DEFAULT_DIR + config_path
+            self.model_path = resolve_data_path(self.model_path, DEFAULT_DIR)
+            really_config_path = resolve_data_path(config_path, DEFAULT_DIR)
             kwargs = {"config_path": really_config_path}
             model = init_model_from_config(**kwargs)
             model.load_model(self.model_path)

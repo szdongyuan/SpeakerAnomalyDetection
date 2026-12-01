@@ -944,7 +944,7 @@ class OptionList(ListView):
         item_index = self.model().index(self.index_num, 0)
         text = self.model().itemFromIndex(item_index).text()
         new_item = QStandardItem(text)
-        new_item.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/blank_icon.png"))
+        new_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
         if index == "top":
             if self.index_num == 0:
                 return
@@ -1182,7 +1182,7 @@ class OptionList(ListView):
         for config in self.config:
             if config.mode:
                 mode_item = QStandardItem(config.name)
-                mode_item.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/blank_icon.png"))
+                mode_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
                 self.model().appendRow(mode_item)
             else:
                 continue
@@ -1191,7 +1191,7 @@ class OptionList(ListView):
             for item_name in model_item_list:
                 self.data_struct.add_stft_or_fft_count(self.config[0].analysis_list[item_name]["type"])
                 list_item = QStandardItem(item_name)
-                list_item.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/blank_icon.png"))
+                list_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
                 self.model().appendRow(list_item)
 
     def add_config(self, class_name, config_data):
@@ -1334,7 +1334,7 @@ class OptionList(ListView):
         if self.darpflag:
             text = self.start_index.data()
             new_item = QStandardItem(text)
-            new_item.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/blank_icon.png"))
+            new_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
             if row_number == -1:
                 self.update_model_list(
                     self.config[0].analysis_list,
@@ -1429,7 +1429,7 @@ class OptionList(ListView):
 
     def set_sound_item(self, item_text):
         list_item = QStandardItem(item_text)
-        list_item.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/blank_icon.png"))
+        list_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
         if self.config:
             seq_name_list = list()
             for key, value in self.config.items():
@@ -1514,7 +1514,7 @@ class OptionList(ListView):
             count += 1
             item_exist = self.model().findItems(item_text + f"{count}")
         list_item = QStandardItem(item_text + f"{count}")
-        list_item.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/blank_icon.png"))
+        list_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
         self.model().insertRow(self.model().rowCount(), list_item)
         list_item_text = list_item.text()
 

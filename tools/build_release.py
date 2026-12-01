@@ -45,7 +45,7 @@ def build(argv=None):
     bundle = ROOT / "dist/release/SpeakerAnomalyDetection"
     if bundle.exists() and not args.rebuild:
         raise RuntimeError("Release bundle exists; explicitly use --rebuild to replace it")
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--distpath", str(ROOT / "dist/release"),
+    subprocess.run([sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm", "--distpath", str(ROOT / "dist/release"),
                     "--workpath", str(ROOT / "build/release"), str(ROOT / "deployment/windows.spec")], cwd=ROOT, check=True)
     version = json.loads((ROOT / "deployment/version.json").read_text(encoding="utf-8"))["version"]
     manifest = {"version": version, "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
