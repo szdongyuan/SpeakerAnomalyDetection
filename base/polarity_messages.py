@@ -25,7 +25,7 @@ REASON_LABELS = {
     "stimulus_mismatch": tr_("激励已变化，请重新录制黄金样本"),
     "reference_changed": tr_("黄金录音已变化，请重新录制黄金样本"),
     "unsupported_mode": tr_("极性检测仅支持播放并录制模式"),
-    "unsupported_stimulus": tr_("极性检测第一版仅支持宽带扫频激励"),
+    "unsupported_stimulus": tr_("极性检测支持扫频及多频段步进激励，不支持噪声激励"),
     "missing_reference": tr_("请先录制并保存极性黄金样本"),
     "reference_error": tr_("无法读取极性黄金样本，请检查文件"),
 }

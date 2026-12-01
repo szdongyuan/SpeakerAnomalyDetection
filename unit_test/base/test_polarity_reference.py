@@ -65,7 +65,7 @@ def test_pol_only_sequence_admission(reference):
     validate_polarity_setup(data, config, "PLAY_AND_RECORD", path.parent, 2)
     with pytest.raises(ValueError, match="unsupported_mode"):
         validate_polarity_setup(data, config, "RECORD_ONLY", path.parent, 2)
-    data.stimulus_info["stimulus_method"] = "step"
+    data.stimulus_info["stimulus_method"] = "noise"
     with pytest.raises(ValueError, match="unsupported_stimulus"):
         validate_polarity_setup(data, config, "PLAY_AND_RECORD", path.parent, 2)
 

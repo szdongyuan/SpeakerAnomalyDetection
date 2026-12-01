@@ -68,7 +68,7 @@ from ui.ui_analysis_config.polarity_config_dialog import PolarityConfigWindow
 from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG
 from base.i18n import tr_
 from base.polarity_messages import POLARITY_ITEM_LABEL, reason_text
-from base.polarity_reference import create_reference_metadata
+from base.polarity_reference import create_reference_metadata, is_supported_polarity_stimulus
 from ui.ui_src import ui_resources
 
 GOLDEN_SAMPLE_ANALYSIS_TYPES_REQUIRING_V2PA = {"SPLF", "PRB"}
@@ -519,7 +519,7 @@ class AnalysisModelSelect(QDialog):
                 MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_mode"))
                 return
             stimulus_method = (detail.get("stimulus_info") or {}).get("stimulus_method", "")
-            if str(stimulus_method).lower() != "chirp":
+            if not is_supported_polarity_stimulus(stimulus_method):
                 MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_stimulus"))
                 return
             answer = MessageBox.question(self, tr_("确认极性黄金样品"),

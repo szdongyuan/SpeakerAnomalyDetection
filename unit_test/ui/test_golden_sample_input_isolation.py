@@ -201,22 +201,43 @@ class GoldenOperation:
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accepted):
-    from base.polarity_reference import create_reference_metadata, load_reference
+@pytest.mark.parametrize("method", ["chirp", "step", "frequency_stepped"])
+def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accepted, method):
+    from base.polarity_reference import create_reference_metadata, load_reference, is_supported_polarity_stimulus
 
     operation = GoldenOperation(tmp_path)
+    operation.dialog.default_logger.info = lambda message: None
+    operation.dialog.default_logger.warning = lambda message: None
+    if method != "chirp":
+        if method == "step":
+            from base.pre_processing.swept_sine_chirps import StimulusSignal
+            info = dict(operation.info, stimulus_method="step", stimulus_type="log", num_steps=10)
+            raw, _ = StimulusSignal.generate_steps(**info)
+            body_count = len(raw)
+        else:
+            from base.stimulus_signal.frequency_stepped import generate_frequency_stepped
+            generated = generate_frequency_stepped(sample_rate=operation.sr, min_duration=.03,
+                min_cycles=3, frequency_mode="custom_log", start_freq=80, stop_freq=6000, num_steps=10)
+            raw, info = generated.data, generated.metadata
+            body_count = info["alignment_sample_count"]
+        operation.stimulus = np.asarray(raw, dtype=np.float32)
+        operation.b = operation.stimulus[:body_count] * .25
+        operation.detail["stimulus_info"] = info
+        sf.write(operation.detail["stimulus_signal_path"], operation.stimulus, operation.sr, subtype="FLOAT")
     operation.items.clear()
     operation.analysis_cfg.clear()
     operation.analysis_cfg.update(display_sequence=["POL1"], POL1={"type": "POL", "golden_sample_checked": True})
     operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
     operation.namespace.update(tr_=lambda text: text, reason_text=str,
-                               create_reference_metadata=create_reference_metadata)
+                               create_reference_metadata=create_reference_metadata,
+                               is_supported_polarity_stimulus=is_supported_polarity_stimulus)
     message_box = operation.namespace["MessageBox"]
     message_box.Yes, message_box.No = 1, 0
     message_box.question = lambda *args, **kwargs: int(accepted)
     operation.run()
     operation.assert_ordinary_unchanged()
     if accepted:
+        assert operation.warnings == operation.errors == []
         reference, metadata = load_reference(operation.output, operation.context.stimulus_data, operation.sr, 2)
         np.testing.assert_array_equal(reference, operation.b)
         assert metadata["known_positive"] is True
