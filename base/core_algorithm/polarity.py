@@ -3,6 +3,7 @@
 import numpy as np
 from scipy.signal import correlate, resample
 from scipy.optimize import minimize_scalar
+from scipy.fft import next_fast_len
 
 
 DEFAULT_POLARITY_CONFIG = {
@@ -12,6 +13,8 @@ DEFAULT_POLARITY_CONFIG = {
     "start_time": 0.0,
     "end_time": 0.0,
 }
+MAX_ANALYSIS_TIME_SECONDS = 3600.0
+CORRELATION_TOLERANCE = 1e-12
 
 
 def indeterminate(reason):
@@ -20,7 +23,10 @@ def indeterminate(reason):
 
 
 def validate_config(config):
-    values = {key: float(config.get(key, default)) for key, default in DEFAULT_POLARITY_CONFIG.items()}
+    try:
+        values = {key: float(config.get(key, default)) for key, default in DEFAULT_POLARITY_CONFIG.items()}
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError("invalid_parameters") from error
     if not all(np.isfinite(value) for value in values.values()):
         raise ValueError("invalid_parameters")
     if not 0 < values["correlation_threshold"] <= 1:
@@ -29,7 +35,10 @@ def validate_config(config):
         raise ValueError("invalid_parameters")
     if not -120 <= values["min_rms_dbfs"] < 0:
         raise ValueError("invalid_parameters")
-    if values["start_time"] < 0 or (values["end_time"] != 0 and values["end_time"] <= values["start_time"]):
+    if not (0 <= values["start_time"] <= MAX_ANALYSIS_TIME_SECONDS
+            and 0 <= values["end_time"] <= MAX_ANALYSIS_TIME_SECONDS):
+        raise ValueError("invalid_parameters")
+    if values["end_time"] != 0 and values["end_time"] <= values["start_time"]:
         raise ValueError("invalid_parameters")
     return values
 
@@ -59,12 +68,16 @@ def compare_polarity(reference, measured, sample_rate, config=None):
     if g.size != y.size:
         return indeterminate("length_mismatch")
     sr = float(sample_rate)
+    # Compare seconds before multiplication, including imported configurations.
+    duration = len(g) / sr
+    if config["start_time"] >= duration or config["end_time"] > duration:
+        return indeterminate("insufficient_samples")
     start = int(config["start_time"] * sr)
     end = int(config["end_time"] * sr) if config["end_time"] else len(g)
     if end > len(g):
         return indeterminate("insufficient_samples")
     g, y = g[start:end].copy(), y[start:end].copy()
-    margin = int(round(config["max_delay_ms"] * sr / 1000))
+    margin = int(round((config["max_delay_ms"] / 1000) * sr))
     count = len(g) - 2 * margin
     if count < max(64, int(sr * 0.02)):
         return indeterminate("insufficient_samples")
@@ -135,7 +148,13 @@ def compare_polarity(reference, measured, sample_rate, config=None):
     _, peak, fractional, rho = max(candidates)
     result = indeterminate("low_correlation")
     result.update(correlation=rho, delay_ms=(peak + fractional - margin) * 1000 / sr, valid_samples=count)
-    if abs(rho) < config["correlation_threshold"]:
+    # A transient in discarded margins must not qualify a silent matched signal.
+    aligned = np.fft.irfft(spectrum * np.exp(2j * np.pi * frequencies * fractional), n=len(y))[peak:peak + count]
+    aligned = aligned - aligned.mean()
+    if any(np.sqrt(np.mean(a * a)) < minimum for a in (template, aligned)):
+        result["reason"] = "low_level"
+        return result
+    if abs(rho) + CORRELATION_TOLERANCE < config["correlation_threshold"]:
         return result
     if any(value[3] * rho < 0 and value[0] >= abs(rho) * 0.95 for value in candidates):
         result["reason"] = "ambiguous_delay"
@@ -149,6 +168,19 @@ def compare_polarity(reference, measured, sample_rate, config=None):
         return result
     if margin and (peak + fractional < 0.01 or peak + fractional > 2 * margin - 0.01):
         result["reason"] = "delay_at_boundary"
+        return result
+    # Independently inspect the whole linear lag domain. Restricting both signed
+    # candidates to the allowed range can otherwise accept an interior alias
+    # while the true, stronger (possibly inverted) match lies outside it.
+    full_correlation = correlate(y, g, mode="full", method="fft")
+    # Linear correlation has length 2N-1, often a costly prime FFT size. Pad to
+    # a fast length before interpolation and exclude the padded lag samples.
+    guard_length = next_fast_len(len(full_correlation), real=True)
+    guard_input = np.pad(full_correlation, (0, guard_length - len(full_correlation)))
+    full_fine = resample(guard_input, guard_length * oversampling)[:(len(full_correlation) - 1) * oversampling + 1]
+    strongest_lag = int(np.argmax(np.abs(full_fine))) / oversampling - (len(g) - 1)
+    if abs(strongest_lag) > margin + 0.01:
+        result["reason"] = "delay_out_of_range"
         return result
     result.update(status="same" if rho > 0 else "inverted", passed=bool(rho > 0), reason="")
     return result

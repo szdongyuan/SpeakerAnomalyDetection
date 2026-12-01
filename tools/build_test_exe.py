@@ -15,7 +15,7 @@ def build():
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
     sys.argv[0] = str(root / "main_window_Launcher.py")
-    tag = "polarity-steps-20261201"
+    tag = "polarity-release-fixes-20261201"
     destination = root / "dist" / tag
     target = destination / "SpeakerPolarityTest"
     prepare_only = "--prepare-only" in sys.argv
@@ -104,7 +104,7 @@ def build():
                    else dict(username="polarity_test", password=secrets.token_urlsafe(12), role="Engineer"))
     password_hash = hashlib.sha1((get_mac_address() + credentials["username"] + credentials["password"]).encode("utf-8")).hexdigest()
     database.connection.execute("INSERT OR REPLACE INTO system_info_table(name, value) VALUES (?, ?)",
-                                ("current_version", "2026.12.01-POL-step-trial"))
+                                ("current_version", "2026.12.01-POL-release-fixes-trial"))
     database.connection.execute("INSERT OR REPLACE INTO users_table(user_name, password, access_level) VALUES (?, ?, ?)",
         (credentials["username"], password_hash, credentials["role"]))
     database.connection.commit()

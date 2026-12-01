@@ -15,6 +15,8 @@ This version compares a single loudspeaker with a known correctly wired golden u
 
 少量频点或具有明显周期性的步进组合，即使覆盖多个频段也可能存在定位歧义，此时参考校验会要求更换激励或调整窗口，不能强行判为正常极性。
 
+合入前复查修复版会额外检查允许范围外是否存在更强的延迟匹配，并对最终对齐的有效片段检查最低电平。跨盘保存 JSON 时，WAV 路径使用绝对路径；同盘优先使用相对路径。分析窗口参数限制为 0～3600 秒，阈值 1.000 仅允许浮点舍入量级的比较容差。
+
 Changing the stimulus waveform, sample rate or input channel requires a matching new golden reference. The measurement indicates polarity relative to the golden unit; it does not independently calibrate the absolute polarity of the amplifier, microphone and sound card chain.
 
 TCP and MES retain the existing overall OK/NG protocol. The analysis window shows the reason for NG. Excel's selected POL test output contains polarity, result, correlation, delay and reason. Existing configurations without POL are unaffected.
@@ -29,6 +31,6 @@ Build with the existing project environment from the feature branch:
 .venv/Scripts/python.exe tools/build_test_exe.py
 ```
 
-The script creates a new `dist/polarity-steps-20261201/SpeakerPolarityTest` folder and refuses to overwrite an existing bundle unless `--rebuild` is specified. Keep its `_internal` folder alongside the executable. `BUILD_INFO.json` identifies the branch and source commit.
+The script creates a new `dist/polarity-release-fixes-20261201/SpeakerPolarityTest` folder and refuses to overwrite an existing bundle unless `--rebuild` is specified. Keep its `_internal` folder alongside the executable. `BUILD_INFO.json` identifies the branch and source commit.
 
 `SpeakerPolarityTest.exe --smoke-test` imports the packaged application modules, checks normal/reversed numerical cases and renders the POL settings without recording or playback. It writes `smoke-report.json` and a settings screenshot in the current directory. Set `SPEAKER_SMOKE_REPORT` to choose another report path.

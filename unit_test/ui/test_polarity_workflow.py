@@ -58,7 +58,8 @@ def _production_summary(data):
     return harness
 
 
-@pytest.mark.parametrize("kind, expected", [("same", "OK"), ("inverted", "NG"), ("silent", "NG"), ("malformed", "NG")])
+@pytest.mark.parametrize("kind, expected", [("same", "OK"), ("inverted", "NG"), ("silent", "NG"),
+    ("malformed", "NG"), ("huge_window", "NG")])
 def test_pol_only_widget_summary_and_tcp(app, setup, kind, expected):
     data, path = setup
     window = PolarityAnalysisWindow("POL1")
@@ -70,6 +71,8 @@ def test_pol_only_widget_summary_and_tcp(app, setup, kind, expected):
         data.store_wave_data = np.zeros_like(data.store_wave_data)
     elif kind == "malformed":
         path.write_text('{"polarity_reference": null}', encoding="utf-8")
+    elif kind == "huge_window":
+        window.analysis_config["start_time"] = 1e308
     result = window.calculate_polarity()
     harness = _production_summary(data)
     assert harness._can_output_ok_ng()[0]
@@ -79,6 +82,8 @@ def test_pol_only_widget_summary_and_tcp(app, setup, kind, expected):
     assert ("OK" if result["passed"] else "NG") == expected
     if expected == "NG":
         assert window.status_label.text()
+    if kind == "huge_window":
+        assert result["reason"] == "invalid_parameters"
     # Re-analysis must replace a previous OK instead of retaining it on failure.
     path.unlink()
     assert window.calculate_polarity()["passed"] is False

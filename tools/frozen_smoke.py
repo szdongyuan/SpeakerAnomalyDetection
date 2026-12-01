@@ -76,6 +76,25 @@ def run():
             assert compare_polarity(step, shifted, 24000)["passed"]
             assert compare_polarity(step, -shifted, 24000)["status"] == "inverted"
         report["stepped_polarity_checked"] = True
+        # Exercise the release-review regressions in the actual frozen modules.
+        raw, _ = StimulusSignal.generate_steps(sample_rate=24000, total_time=.5,
+            start_freq=100, stop_freq=8000, num_steps=10, stimulus_type="linear")
+        reference = .2 * raw
+        reversed_late = -np.r_[np.zeros(200), reference[:-200]]
+        assert compare_polarity(reference, reversed_late, 24000)["reason"] == "delay_out_of_range"
+        assert compare_polarity(reference, reference, 24000, {"correlation_threshold": 1})["passed"]
+        quiet = golden * 1e-4
+        quiet[:120] = np.random.default_rng(42).normal(0, .1, 120)
+        assert compare_polarity(golden, quiet, 24000)["reason"] == "low_level"
+        try:
+            compare_polarity(reference, reference, 24000, {"start_time": 1e308})
+            raise AssertionError("Huge imported window was accepted")
+        except ValueError as error:
+            assert str(error) == "invalid_parameters"
+        from base.polarity_reference import reference_wav_path_for_json
+        if os.name == "nt":
+            assert reference_wav_path_for_json("D:/golden.wav", "C:/trial/golden.json") == "D:/golden.wav"
+        report["release_guards_checked"] = True
         manager = SimpleNamespace(load_config=lambda: {}, save_default_config=lambda *args: True)
         config = PolarityConfigWindow(manager, "POL1")
         config.show()

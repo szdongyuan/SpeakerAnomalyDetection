@@ -51,6 +51,9 @@ msgstr "Cannot read the polarity golden sample; check the files"
 msgid "时间"
 msgstr "Time"
 
+msgid "更强匹配位于允许延迟范围外，请检查工装或调整范围"
+msgstr "A stronger match lies outside the allowed delay range; check the fixture or adjust the range"
+
 msgid "最低有效电平"
 msgstr "Minimum effective level"
 
