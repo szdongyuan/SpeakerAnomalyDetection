@@ -8,6 +8,7 @@ import subprocess
 import sys
 import hashlib
 import secrets
+import stat
 
 
 def build():
@@ -19,6 +20,12 @@ def build():
     target = destination / "SpeakerPolarityTest"
     if target.exists() and "--rebuild" not in sys.argv:
         raise SystemExit(f"Build destination already exists: {target}; use --rebuild to update this test bundle")
+    if not target.resolve().is_relative_to((root / "dist").resolve()):
+        raise SystemExit("Build destination is outside the workspace distribution directory")
+    if target.exists():
+        for path in target.rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                path.chmod(path.stat().st_mode | stat.S_IWRITE)
     modules = ast.parse((root / "consts/running_consts.py").read_text(encoding="utf-8"))
     entries = next(ast.literal_eval(node.value) for node in modules.body
                    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "MODULES_LOAD" for t in node.targets))
@@ -36,7 +43,8 @@ def build():
     subprocess.run(command, cwd=root, check=True)
     config_dir = target / "ui/ui_config"
     config_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(root / "ui/ui_pic", target / "ui/ui_pic", ignore=shutil.ignore_patterns("Thumbs.db", "*.db"))
+    shutil.copytree(root / "ui/ui_pic", target / "ui/ui_pic", copy_function=shutil.copyfile,
+                    ignore=shutil.ignore_patterns("Thumbs.db", "*.db"))
     from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG
     stimulus = dict(total_time=1.0, repeat_times=1, voltage=0.1, voltage_type="RMS",
                     stimulus_method="chirp", stimulus_type="log", start_freq=100,
