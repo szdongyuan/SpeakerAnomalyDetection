@@ -26,7 +26,7 @@ def run():
                 report["imported"].append(module)
         if getattr(sys, "frozen", False):
             from ui.sequence.sequence_widget import SequenceWindow
-            selected, _ = SequenceWindow.get_sequence_config_from_registry()
+            selected, _ = SequenceWindow.get_sequence_config_from_registry(None)
             assert selected and Path(selected).is_file(), "Bundled trial configuration was not resolved"
             report["trial_config"] = selected
             from base.db_manager import ensure_system_database_ready
