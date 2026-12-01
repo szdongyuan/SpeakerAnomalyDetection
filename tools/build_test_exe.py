@@ -18,7 +18,8 @@ def build():
     tag = "polarity-20261201"
     destination = root / "dist" / tag
     target = destination / "SpeakerPolarityTest"
-    if target.exists() and "--rebuild" not in sys.argv:
+    prepare_only = "--prepare-only" in sys.argv
+    if target.exists() and "--rebuild" not in sys.argv and not prepare_only:
         raise SystemExit(f"Build destination already exists: {target}; use --rebuild to update this test bundle")
     if not target.resolve().is_relative_to((root / "dist").resolve()):
         raise SystemExit("Build destination is outside the workspace distribution directory")
@@ -40,10 +41,14 @@ def build():
     for module in ("PySide6", "PySide2", "PyQt6", "torch", "torchvision", "torchaudio", "jax", "jaxlib", "pytest", "IPython", "notebook"):
         command.extend(["--exclude-module", module])
     command.append(str(root / "main_window_Launcher.py"))
-    subprocess.run(command, cwd=root, check=True)
+    if prepare_only:
+        if not (target / "SpeakerPolarityTest.exe").is_file():
+            raise SystemExit("--prepare-only requires an existing compiled test executable")
+    else:
+        subprocess.run(command, cwd=root, check=True)
     config_dir = target / "ui/ui_config"
     config_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(root / "ui/ui_pic", target / "ui/ui_pic", copy_function=shutil.copyfile,
+    shutil.copytree(root / "ui/ui_pic", target / "ui/ui_pic", dirs_exist_ok=True, copy_function=shutil.copyfile,
                     ignore=shutil.ignore_patterns("Thumbs.db", "*.db"))
     from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG
     stimulus = dict(total_time=1.0, repeat_times=1, voltage=0.1, voltage_type="RMS",
@@ -62,9 +67,13 @@ def build():
         "analysis_default_config.json": {"POL": dict(DEFAULT_POLARITY_CONFIG, golden_sample_checked=True)},
         "default_stimulus.json": detail,
         "sequence_config_registry.json": {"极性试测": "ui/ui_config/polarity_trial.json", "using_config_path": "ui/ui_config/polarity_trial.json"},
+        "recorded_number.json": {"product_model": "polarity_trial", "current_recorded_count": 0,
+            "scanner_barcode": "", "scanner_barcode_check": False, "datetime": "2026-12-01"},
+        "mark_result.json": {"total": 0, "ok": 0, "ng": 0, "not_labels": 0, "datatime": "2026-12-01"},
     }
     for filename, payload in files.items():
         (config_dir / filename).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    (config_dir / "tcp_config.txt").write_text("ip = 127.0.0.1\nport = 50000\n", encoding="utf-8")
     ai_config_dir = target / "configs/ai_model_config"
     ai_config_dir.mkdir(parents=True, exist_ok=True)
     for path in root.glob("config*.yml"):
