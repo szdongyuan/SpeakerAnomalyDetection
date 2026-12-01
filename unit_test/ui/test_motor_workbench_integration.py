@@ -1416,12 +1416,12 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
         _wait_for_qt(lambda: completions)
     assert completions == [(qt_app.thread(), payload)]
     assert len(analysis_inputs) == 1
-    assert analysis_inputs[0].completion is payload
+    assert analysis_inputs[0].completion is completions[0][1]
     from base.workbench_analysis_input import build_analysis_payload
     assert len(build_analysis_payload(analysis_inputs)["tasks"]) == len(payload.stations)
     first_wav, second_wav = completions[0][1].stations
     assert (first_wav.station_id, second_wav.station_id) == ("s1", "s2")
-    wav_dir = Path(product["result_root_directory"]) / "电机" / "audio"
+    wav_dir = Path(product["result_root_directory"]) / "电机" / "audio" / "not_labeled"
     assert Path(group.final_path) == Path(request.path).parent == wav_dir
     assert Path(first_wav.path) == wav_dir / "2026-11-10_14-03-16-123_工位1_工况1_M-02_1.wav"
     assert Path(second_wav.path) == wav_dir / "2026-11-10_14-03-16-123_工位2_工况1_M-02_1.wav"
@@ -1450,7 +1450,7 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     assert not any(key == second_request.request_id for key, _ in qt_delivery._delivered)
     assert completions == [(qt_app.thread(), payload)]
     assert len(analysis_inputs) == 1
-    assert analysis_inputs[0].completion is payload
+    assert analysis_inputs[0].completion is completions[0][1]
     from base.workbench_analysis_input import build_analysis_payload
     assert len(build_analysis_payload(analysis_inputs)["tasks"]) == len(payload.stations)
     assert button.isEnabled()
@@ -1586,7 +1586,7 @@ def test_main_window_daily_round_wavs_and_two_advancement_entries(daily_round_wi
     assert [request.station_group.condition_id for request, _ in r.requests] == ["c1", "c2"]
     for task in [*first, *second]:
         path = Path(task["wav_path"])
-        assert "_M-02_1_SN-008.wav" in path.name
+        assert "_M-02_1_SN-SN-008.wav" in path.name
         assert sf.info(path).frames == 8
     if analysis_first:
         r.deliver(window, [*second, *first])
@@ -1594,7 +1594,7 @@ def test_main_window_daily_round_wavs_and_two_advancement_entries(daily_round_wi
     r.clock.value = datetime(2026, 11, 12, 12, 0, 1)
     newer_first = r.record(window)
     assert editor.text() == "2"
-    assert all("_M-02_2_SN-008.wav" in Path(task["wav_path"]).name for task in newer_first)
+    assert all("_M-02_2_SN-SN-008.wav" in Path(task["wav_path"]).name for task in newer_first)
     r.deliver(window, [*first, *second, *first])
     assert editor.text() == "2"
     newer_second = r.record(window)
@@ -1625,7 +1625,7 @@ def test_main_window_restart_restores_number_but_starts_first_condition(daily_ro
     r.clock.value = r.clock.value.replace(second=2)
     tasks = r.record(reopened)
     assert r.requests[-1][0].station_group.condition_id == "c1"
-    assert all(f"_M-02_{expected}_SN-008.wav" in Path(task["wav_path"]).name for task in tasks)
+    assert all(f"_M-02_{expected}_SN-SN-008.wav" in Path(task["wav_path"]).name for task in tasks)
     assert WorkbenchRoundStore().load().number == int(expected)
 
 
@@ -1648,7 +1648,7 @@ def test_main_window_existing_timer_refreshes_midnight_and_keeps_inflight_identi
         old_first = r.finish(window)
         assert editor.text() == "2"
         old_second = r.record(window)
-        assert all("_M-02_2_SN-008.wav" in Path(task["wav_path"]).name for task in [*old_first, *old_second])
+        assert all("_M-02_2_SN-SN-008.wav" in Path(task["wav_path"]).name for task in [*old_first, *old_second])
         assert all(Path(task["wav_path"]).name.startswith("2026-11-13") for task in old_second)
         r.deliver(window, [*old_first, *old_second])
     _wait_for_qt(lambda: editor.text() == "1")
@@ -1807,7 +1807,7 @@ def test_toolbar_product_selection_records_first_condition_for_new_product(
         assert (result.project_id, result.condition_id) == ("second", "c2")
         assert requests[1].station_group.project_id == "second" and requests[1].station_group.condition_id == "c2"
         paths = [Path(station.path) for station in result.stations]
-        assert paths and all(path.parent == new_root / "第二产品" / "audio" for path in paths)
+        assert paths and all(path.parent == new_root / "第二产品" / "audio" / "not_labeled" for path in paths)
         for path in paths:
             data, sample_rate = sf.read(path, dtype="float32", always_2d=True)
             assert sample_rate == 48000
@@ -2179,7 +2179,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
     audio_root = application_root / "audio"
     _recording_program(config_files, audio_root, monkeypatch)
     product_dir = audio_root / "电机"
-    wav_dir = product_dir / "audio"
+    wav_dir = product_dir / "audio" / "not_labeled"
     from ui.sequence import motor_workbench_controller as controller_module
     monkeypatch.setattr(controller_module, "datetime", SimpleNamespace(
         now=lambda: datetime(2026, 11, 9, 13, 14, 15, 123999)))
@@ -2241,8 +2241,8 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
         _wait_for_qt(lambda: len(completions) == 1 and button.isEnabled())
         first_paths = set(audio_root.rglob("*.wav"))
         assert first_paths == {
-            wav_dir / "2026-11-09_13-14-15-123_工位1_工况1_M-02_1_SN-008.wav",
-            wav_dir / "2026-11-09_13-14-15-123_工位2_工况1_M-02_1_SN-008.wav",
+            wav_dir / "2026-11-09_13-14-15-123_工位1_工况1_M-02_1_SN-SN-008.wav",
+            wav_dir / "2026-11-09_13-14-15-123_工位2_工况1_M-02_1_SN-SN-008.wav",
         }
         from base.workbench_analysis_input import build_analysis_payload
         tasks = build_analysis_payload(analysis_inputs)["tasks"]
@@ -2273,7 +2273,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
         with closing(sqlite3.connect(startup.database_path)) as database, database:
             database.execute("""
                 CREATE TRIGGER fail_workbench_archive BEFORE INSERT ON audio_data_table
-                WHEN NEW.file_path = 'audio/电机/audio/2026-11-09_13-14-15-123_工位2_工况1_M-02_2_SN-008.wav'
+                WHEN NEW.file_path = 'audio/电机/audio/not_labeled/2026-11-09_13-14-15-123_工位2_工况1_M-02_2_SN-SN-008.wav'
                 BEGIN SELECT RAISE(ABORT, 'injected workbench archive failure'); END
             """)
         QTest.mouseClick(button, Qt.LeftButton)
@@ -2290,7 +2290,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
         assert [request.station_group.condition_id for request in submissions] == ["c1", "c2", "c2", "c2", "c1", "c2"]
         assert all(request.channels == (0, 1, 2) and request.sample_rate == 48000 for request in submissions)
         assert set(audio_root.iterdir()) == {product_dir}
-        assert set(product_dir.iterdir()) == {wav_dir}
+        assert set(product_dir.iterdir()) == {wav_dir.parent}
         assert all(path.is_file() and path.suffix == ".wav" for path in wav_dir.iterdir())
         assert all(Path(request.path).parent == wav_dir for request in submissions)
         assert not (application_root / "queue-output").exists()
@@ -2316,7 +2316,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
             assert len(completed.stations) == len(expected)
             assert not Path(request.path).exists()
             for station, (station_id, station_name, columns) in zip(completed.stations, expected):
-                filename = f"2026-11-09_13-14-15-123_{station_name}_{condition}_M-02_{round_number}_SN-008.wav"
+                filename = f"2026-11-09_13-14-15-123_{station_name}_{condition}_M-02_{round_number}_SN-SN-008.wav"
                 assert station.station_id == station_id and Path(station.path) == wav_dir / filename
                 expected_paths.add(Path(station.path))
                 assert [(channel.physical_channel_index, channel.wav_channel_index) for channel in station.channels] == [
@@ -2421,9 +2421,9 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         release_finalize.touch()
 
         _wait_for_qt(archive_entered.is_set)
-        old_dir = old_root / "电机" / "audio"
+        old_dir = old_root / "电机" / "audio" / "not_labeled"
         old_paths = {
-            old_dir / f"2026-11-09_23-59-59-000_{station}_工况1_M-02_1_SN-OLD.wav"
+            old_dir / f"2026-11-09_23-59-59-000_{station}_工况1_M-02_1_SN-SN-OLD.wav"
             for station in ("工位1", "工位2")
         }
         assert set(old_dir.iterdir()) == old_paths
@@ -2445,7 +2445,7 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         second = completions[1]
         assert (second.project_id, second.condition_id) == ("second", "c2")
         assert sequence.barcode_scanner_box.isChecked()
-        new_path = new_root / "第二产品" / "audio" / "2026-11-10_00-00-01-000_工位2_工况2_M-03_1.wav"
+        new_path = new_root / "第二产品" / "audio" / "not_labeled" / "2026-11-10_00-00-01-000_工位2_工况2_M-03_1.wav"
         assert tuple(Path(station.path) for station in second.stations) == (new_path,)
         expected_rows[new_path.as_posix()] = ("第二产品", sf.info(new_path).samplerate, "2026-11-10",
                                              "not_labeled", None, None)

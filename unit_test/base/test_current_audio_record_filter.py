@@ -23,6 +23,13 @@ def select(rows, filters):
     return filter_audio_records(rows, metadata, filters)
 
 
+@pytest.mark.parametrize("label", ["OK", "NG", "not_labeled"])
+def test_classified_recording_in_product_named_ok(label):
+    old = current_recording_path(project="OK")
+    new = old.replace("/audio/", f"/audio/{label}/")
+    assert parse_archive_audio_filter_metadata(new) == parse_archive_audio_filter_metadata(old)
+
+
 def test_station_and_condition_are_fields_after_timestamp():
     info = parse_archive_audio_filter_metadata(current_recording_path(suffix="_2_SN_008"))
     assert (info.project_name, info.station_name, info.condition_name) == ("项目A", "工位1", "正转")

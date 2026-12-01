@@ -8,6 +8,7 @@ from pathlib import PureWindowsPath
 import re
 
 from consts.running_consts import DEFAULT_DIR
+from base.workbench_audio_paths import classified_audio_root
 
 
 _RECORDING_TAIL_RE = re.compile(
@@ -114,11 +115,12 @@ def parse_archive_audio_filter_metadata(file_path, *, application_root=DEFAULT_D
     normalized = raw_path if ntpath.isabs(raw_path) else ntpath.join(str(application_root), raw_path)
     path = PureWindowsPath(ntpath.normpath(normalized))
     parts = path.stem.split("_", 4)
-    if (path.suffix.lower() != ".wav" or path.parent.name.lower() != "audio"
+    audio = classified_audio_root(path) or path.parent
+    if (path.suffix.lower() != ".wav" or audio.name.lower() != "audio"
             or len(parts) < 5 or not all(parts)
             or not path.parent.parent.name):
         raise ValueError(f"音频路径不符合日期_时间_工位_工况命名合同：{file_path!r}")
-    project_dir = path.parent.parent
+    project_dir = audio.parent
     return AudioFilterMetadata(
         project_key=ntpath.normcase(str(project_dir)),
         project_name=project_dir.name,

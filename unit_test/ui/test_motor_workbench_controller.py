@@ -727,7 +727,7 @@ def test_archive_and_analysis_keep_start_snapshot_across_midnight_and_product_sw
     (result, product_name, recorded_on, archive_finished), = w.archive_submissions
     assert product_name == w.config.recording.context.project_name
     assert recorded_on.isoformat() == "2026-11-09"
-    assert Path(result.stations[0].path).name == "2026-11-09_23-59-59-000_右工位_热机_M-02_007_SN-008.wav"
+    assert Path(result.stations[0].path).name == "2026-11-09_23-59-59-000_右工位_热机_M-02_007_SN-SN-008.wav"
     archive_finished(result.request_id, None)
     assert w.completions == [result]
     assert inputs[0].context.analysis is w.config.analysis
@@ -735,7 +735,7 @@ def test_archive_and_analysis_keep_start_snapshot_across_midnight_and_product_sw
     assert (w.requests[-1].station_group.project_id, w.requests[-1].station_group.condition_id) == (
         "new-product", "warm",
     )
-    assert w.requests[-1].station_group.stations[0].filename == "2026-11-10_00-00-01-000_右工位_热机_M-03_009_SN-010.wav"
+    assert w.requests[-1].station_group.stations[0].filename == "2026-11-10_00-00-01-000_右工位_热机_M-03_009_SN-SN-010.wav"
 
 
 @pytest.mark.parametrize("outcome", ["failure", "cancelled"])
@@ -862,14 +862,14 @@ def test_applied_output_changes_freeze_active_paths_and_restart_cursor(recording
     w.controller.refresh_configuration()
     w.complete()
     assert w.requests[0] is original
-    assert Path(w.completions[0].stations[0].path).name == "2026-11-09_00-00-00-000_右工位_热机_M-02_007_SN-008.wav"
-    assert Path(original.station_group.final_path) == Path(w.config.recording.context.result_root_directory) / "电机" / "audio"
+    assert Path(w.completions[0].stations[0].path).name == "2026-11-09_00-00-00-000_右工位_热机_M-02_007_SN-SN-008.wav"
+    assert Path(original.station_group.final_path) == Path(w.config.recording.context.result_root_directory) / "电机" / "audio" / "not_labeled"
     w.controller.start_recording()
     current = w.requests[-1]
     assert current.station_group.condition_id == "warm"
-    assert Path(current.station_group.final_path) == Path(root) / product / "audio"
+    assert Path(current.station_group.final_path) == Path(root) / product / "audio" / "not_labeled"
     assert current.station_group.stations[0].filename == (
-        f"2026-11-09_00-00-00-000_{stations[0].station_name}_{conditions[0].condition_name}_M-02_007_SN-008.wav"
+        f"2026-11-09_00-00-00-000_{stations[0].station_name}_{conditions[0].condition_name}_M-02_007_SN-SN-008.wav"
     )
 
 
@@ -888,7 +888,7 @@ def test_recording_timestamp_is_captured_before_request_preparation(recording_wo
     monkeypatch.setattr(module, "build_recording_request", delayed_build)
     recording_workbench.controller.start_recording()
     assert recording_workbench.requests[0].station_group.stations[0].filename == (
-        "2026-11-09_13-14-15-123_右工位_热机_M-02_007_SN-008.wav"
+        "2026-11-09_13-14-15-123_右工位_热机_M-02_007_SN-SN-008.wav"
     )
 
 

@@ -9,6 +9,11 @@ from base.log_manager import LogManager
 from consts import model_consts, error_code
 
 
+def sqlite_is_busy(error):
+    # Extended SQLite error codes have the primary result in the low byte.
+    return (getattr(error, "sqlite_errorcode", 0) & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
 class DataSave(object):
     def __init__(self, db_name):
         self.db_name = db_name

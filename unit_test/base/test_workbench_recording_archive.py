@@ -1,15 +1,21 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from datetime import date
-from threading import Barrier
+from pathlib import Path
+from threading import Barrier, Event
+from time import monotonic
 from uuid import UUID
 
 import pytest
 
 from base.db_manager import DataSave
+from base.audio_label_outbox import AudioLabelOutbox
+from base.audio_label_repository import AudioLabelRepository
+from base.audio_label_sync import AudioLabelJob, AudioLabelSyncService
 from base.recording_management import RecordingManager
-from base.workbench_recording_archive import WorkbenchRecordingArchive, WorkbenchRecordingArchiveError
+from base.workbench_recording_archive import RecordingRegistration, WorkbenchRecordingArchive, WorkbenchRecordingArchiveError
 from base.workbench_recording_protocol import StationWav, StationWavChannel, WorkbenchRecordingCompletion
 from consts import error_code, running_consts
 
@@ -69,6 +75,82 @@ def test_archive_writes_each_station_with_existing_schema(database_path, recordi
     code, archive_rows = manager.get_record_audio_data()
     assert code == error_code.OK
     assert sorted(archive_rows) == sorted(rows)
+
+
+@pytest.mark.parametrize("unlock_on_fifth", [True, False])
+def test_busy_registration_uses_remaining_attempts_after_restart(database_path, recording, unlock_on_fifth, monkeypatch):
+    completion, product, recorded_on = recording
+    recording = (replace(completion, station_barcodes=(("station-a", "0001"), ("station-b", "B-2"))),
+                 product, recorded_on)
+    register = RecordingRegistration.from_completion(*recording)
+    for path in map(Path, register.wav_paths):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"wav")
+    outbox = AudioLabelOutbox(database_path)
+    repo = AudioLabelRepository(database_path)
+    labels = AudioLabelJob("verdict", register.wav_paths[0], "NG")
+    finished, attempted = Event(), Event()
+    attempts, completions = [], []
+
+    def receive(job, update, error):
+        completions.append((job, update, error))
+        if job == (labels if unlock_on_fifth else register):
+            finished.set()
+
+    def stop(service):
+        service.begin_shutdown()
+        deadline = monotonic() + 5
+        while not service.closed:
+            assert monotonic() < deadline
+            Event().wait(.01)
+
+    with closing(sqlite3.connect(database_path, check_same_thread=False)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        archive = WorkbenchRecordingArchive(database_path, timeout=0)
+        with pytest.raises(WorkbenchRecordingArchiveError):
+            archive.save(*recording)
+        attempts.append(1)
+        persist = WorkbenchRecordingArchive.register
+
+        def observe(repository, job, **kwargs):
+            attempts.append(len(attempts) + 1)
+            if len(attempts) == 5 and unlock_on_fifth:
+                lock.rollback()
+            try:
+                return persist(repository, job, **kwargs)
+            finally:
+                attempted.set()
+
+        monkeypatch.setattr(WorkbenchRecordingArchive, "register", observe)
+        service = AudioLabelSyncService(repo, receive, outbox=outbox)
+        try:
+            service.submit(register)
+            assert attempted.wait(5)
+            if unlock_on_fifth:
+                service.submit(labels)
+        finally:
+            stop(service)
+        assert attempts == [1, 2]
+        assert list(outbox.recover()) == ([register, labels] if unlock_on_fifth else [register])
+        finished.clear()
+        completions.clear()
+        service = AudioLabelSyncService(repo, receive, outbox=outbox)
+        try:
+            assert finished.wait(8)
+        finally:
+            stop(service)
+        assert len(attempts) == 5
+        lock.rollback()
+        if unlock_on_fifth:
+            assert [job for job, _, _ in completions] == [register, labels]
+            assert all(error is None for _, _, error in completions)
+            assert {(Path(row[1]).name, row[5], row[6]) for row in _read_rows(database_path)} == {
+                ("station-a.wav", "NG", "0001"), ("station-b.wav", "not_labeled", "B-2"),
+            }
+        else:
+            assert isinstance(completions[0][2], WorkbenchRecordingArchiveError)
+            assert "5 次" in str(completions[0][2]) and not _read_rows(database_path)
+        assert not list(outbox.recover())
 
 
 def test_repeat_and_concurrent_archive_preserve_existing_id_and_label(database_path, recording, tmp_path):
@@ -171,7 +253,6 @@ def test_unavailable_database_directory_is_reported(tmp_path, recording):
 
 
 def test_archive_saves_station_specific_barcodes(database_path, recording):
-    from dataclasses import replace
     completion, product, day = recording
     completion = replace(completion, station_barcodes=(("station-a", "0001"), ("station-b", "SN/B")))
     WorkbenchRecordingArchive(database_path).save(completion, product, day)

@@ -109,6 +109,31 @@ def flat_request(tmp_path):
     return make
 
 
+@pytest.mark.parametrize("csv_label", ["", "not_labeled", "OK", "NG"])
+def test_classified_recording_reserves_sibling_wav_and_csv_names(tmp_path, service_factory, flat_request, csv_label):
+    audio = tmp_path / "motor" / "audio"
+    request = flat_request(product=audio / "not_labeled")
+    first, second = request.station_group.stations
+    existing = audio / "OK" / first.wav_name.filename_for(1)
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"previous recording")
+    csv = audio.parent / "csv" / csv_label / Path(second.wav_name.filename_for(1)).stem / "fft.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_bytes(b"previous spectrum")
+    service = service_factory(manual=True)
+    events, callbacks = collect(service)
+    session = service.start(request, callbacks)
+    for i in range(3):
+        (tmp_path / f"feed-{i}").touch()
+    eventually(lambda: len(events) == 2)
+    assert_published(session.request, events)
+    assert [plan.filename for plan in session.request.station_group.stations] == [
+        station.wav_name.filename_for(2) for station in (first, second)
+    ]
+    assert existing.read_bytes() == b"previous recording"
+    assert csv.read_bytes() == b"previous spectrum"
+
+
 def test_flat_group_publishes_actual_paths_and_releases_file_leases(
         tmp_path, service_factory, flat_request):
     service = service_factory(manual=True)

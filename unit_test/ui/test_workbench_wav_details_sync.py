@@ -518,7 +518,9 @@ def test_wav_result_consumer_error_preserves_original_updates_and_first_acceptan
     incoming = result_event(task, [instance(judgement=judgement)])
     with pytest.raises(RuntimeError, match="WAV result render failed"):
         s.deliver(incoming)
-    assert jobs == [AudioLabelJob(task["task_id"], task["wav_path"], judgement, jobs[0].result_directory, jobs[0].judgement_summary)]
+    assert jobs == [AudioLabelJob(task["task_id"], task["wav_path"], judgement,
+                                 jobs[0].result_directory, jobs[0].judgement_summary,
+                                 (s.w.requests[-1].request_id, "right"))]
     target = next(row for row in failed_publications[0] if row["file_name"] == Path(task["wav_path"]).name)
     assert target["result"] == judgement
     assert labels(s.summary) == (("1", "0", "1", "0", "0.0%") if complete_pair

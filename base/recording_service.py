@@ -34,6 +34,7 @@ from time import perf_counter, perf_counter_ns, monotonic as diagnostic_monotoni
 import numpy as np
 
 from base.log_manager import LogManager
+from base.workbench_audio_paths import companion_names_taken
 from base.log_exit import ProcessLogDrain, run_with_log_drain
 from base.recording_timing_logger import RecordingTimingLogger
 from base.recording_diagnostics import RecordingDiagnostics
@@ -1647,7 +1648,7 @@ class RecordingService:
                         _require_absent(path)
                     except FileExistsError:
                         return True
-                    return False
+                    return companion_names_taken(Path(path))
 
                 allocated = self._allocate_flat_wavs(request, used_names, occupied, validate_length=True)
                 paths = tuple(self._workbench_paths(allocated))

@@ -5,7 +5,7 @@ from html import escape
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QListWidgetItem, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from consts.ui_style_const import MOTOR_STATION_STATUS_COLORS, MOTOR_WORKBENCH_SCROLLBAR_STYLE
@@ -21,6 +21,7 @@ class RecordAnalysisDialog(QDialog):
     item_selected = pyqtSignal(str)
     channel_selected = pyqtSignal(int)
     view_closed = pyqtSignal()
+    retry_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -95,6 +96,11 @@ class RecordAnalysisDialog(QDialog):
         self.status_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         right.addWidget(self.status)
         right.addWidget(self.status_detail)
+        self.retry_button = QPushButton('重试')
+        self.retry_button.setAutoDefault(False)
+        self.retry_button.clicked.connect(self.retry_requested)
+        self.retry_button.hide()
+        right.addWidget(self.retry_button, 0, Qt.AlignLeft)
         self.content_scroll = QScrollArea()
         self.content_scroll.setWidgetResizable(True)
         self.content_scroll.setMinimumWidth(0)
@@ -116,6 +122,9 @@ class RecordAnalysisDialog(QDialog):
         self.file_name.setToolTip(record.file_name)
         self._elide_filename()
         self.original_result.setText('原记录结果：' + _result_token(record.result))
+
+    def set_retry_available(self, available):
+        self.retry_button.setVisible(available)
 
     def show_judgements(self, judgements):
         """Display each returned judgement without deriving an aggregate."""

@@ -84,6 +84,32 @@ def test_thread_start_error_leaves_archive_bridge_idle(monkeypatch):
     assert not results
 
 
+def test_another_recording_can_register_while_first_is_busy(qt_app):
+    entered, release = Event(), Event()
+    completed = []
+
+    def save(recording, *_):
+        if recording.request_id == "first":
+            entered.set()
+            assert release.wait(5)
+
+    bridge = module.WorkbenchRecordingArchiveBridge(SimpleNamespace(save=save))
+    def submit(key):
+        bridge.submit(SimpleNamespace(request_id=key), "product", date.today(),
+                      lambda request_id, error: completed.append((request_id, error)))
+
+    submit("first")
+    try:
+        assert entered.wait(5)
+        submit("second")
+        _wait_for_qt(lambda: bool(completed))
+        assert completed == [("second", None)] and bridge.pending
+    finally:
+        release.set()
+        _wait_for_qt(lambda: not bridge.pending)
+    assert completed[-1] == ("first", None)
+
+
 def test_consumer_failure_is_logged_and_bridge_signals_idle(qt_app, caplog):
     bridge = module.WorkbenchRecordingArchiveBridge(SimpleNamespace(save=lambda *_: None))
     idle = QSignalSpy(bridge.idle)

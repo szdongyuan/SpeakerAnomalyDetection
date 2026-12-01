@@ -515,7 +515,7 @@ def test_optional_summary_port_and_unexpected_consumer_errors(sync, monkeypatch)
     monkeypatch.setattr(sync.panel, "show_condition_result", fail_render)
     with pytest.raises(RuntimeError, match="unexpected rendering error"):
         sync.deliver(result_event(newer["right"], [instance()]))
-    assert jobs == [AudioLabelJob(newer["right"]["task_id"], newer["right"]["wav_path"], "OK", jobs[-1].result_directory, jobs[-1].judgement_summary)]
+    assert jobs == [AudioLabelJob(newer["right"]["task_id"], newer["right"]["wav_path"], "OK", jobs[-1].result_directory, jobs[-1].judgement_summary, (sync.w.requests[-1].request_id, "right"))]
     # The first receive accepted this terminal even though rendering then failed.
     sync.deliver(result_event(newer["right"], [instance()]))
     assert len(jobs) == 1
@@ -536,7 +536,7 @@ def test_one_direction_queues_its_own_wav_without_waiting(sync, items, failed, l
     task = sync.record()["right"]
     incoming = result_event(task, items, failed=failed)
     sync.deliver(incoming)
-    assert jobs == [AudioLabelJob(task["task_id"], task["wav_path"], label, jobs[-1].result_directory, jobs[-1].judgement_summary)]
+    assert jobs == [AudioLabelJob(task["task_id"], task["wav_path"], label, jobs[-1].result_directory, jobs[-1].judgement_summary, (sync.w.requests[-1].request_id, "right"))]
     assert labels(sync.summary)[0] == "0"
     assert sync.events[-1]["payload"] is incoming["payload"]
     sync.deliver(incoming, result_event({**task, "task_id": "unknown"}, items))
@@ -580,8 +580,8 @@ def test_late_result_uses_frozen_wav_after_current_identity_changes(sync, change
     sync.deliver(result_event(old_task, [instance(judgement="NG")]))
     assert sync.events[-1]["is_current"] is False
     assert sync.panel.get_station_data(1) == before
-    assert jobs == [AudioLabelJob(new_task["task_id"], new_task["wav_path"], "OK", jobs[0].result_directory, jobs[0].judgement_summary),
-                    AudioLabelJob(old_task["task_id"], old_path, "NG", jobs[-1].result_directory, jobs[-1].judgement_summary)]
+    assert jobs == [AudioLabelJob(new_task["task_id"], new_task["wav_path"], "OK", jobs[0].result_directory, jobs[0].judgement_summary, (sync.w.requests[-1].request_id, "right")),
+                    AudioLabelJob(old_task["task_id"], old_path, "NG", jobs[-1].result_directory, jobs[-1].judgement_summary, (sync.w.requests[-2].request_id, "right"))]
 
 
 def test_shutdown_still_queues_accepted_analysis_terminal(sync):
@@ -590,7 +590,7 @@ def test_shutdown_still_queues_accepted_analysis_terminal(sync):
     task = sync.record()["right"]
     sync.w.controller.begin_analysis_shutdown()
     sync.deliver(result_event(task, [instance()]))
-    assert jobs == [AudioLabelJob(task["task_id"], task["wav_path"], "OK", jobs[-1].result_directory, jobs[-1].judgement_summary)]
+    assert jobs == [AudioLabelJob(task["task_id"], task["wav_path"], "OK", jobs[-1].result_directory, jobs[-1].judgement_summary, (sync.w.requests[-1].request_id, "right"))]
 
 
 @pytest.mark.parametrize("outcome", ["rejected", "skipped"])

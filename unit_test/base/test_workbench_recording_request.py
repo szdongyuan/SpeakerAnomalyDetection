@@ -77,7 +77,7 @@ def test_flat_wav_name_uses_click_fields_and_reference_sanitizer(recording_confi
         ve_calibration_store=ChangingCalibrationStore(),
     )
     group = request.station_group
-    assert Path(group.final_path) == Path(recording.context.result_root_directory) / "产品 配置" / "audio"
+    assert Path(group.final_path) == Path(recording.context.result_root_directory) / "产品 配置" / "audio" / "not_labeled"
     assert Path(request.path).parent == Path(group.final_path)
     assert group.publish_into_parent and not group.allocate_final_path
     assert [station.filename for station in group.stations] == [
@@ -181,7 +181,7 @@ def test_uses_device_rate_and_one_full_calibration_snapshot(recording_config, tm
     assert request.validation_thresholds["min_peak"] == 0.7
     group = request.station_group
     assert group.prepared_generation == device.generation
-    assert Path(request.path).parent == Path(group.final_path) == Path(recording.context.result_root_directory) / "产品甲" / "audio"
+    assert Path(request.path).parent == Path(group.final_path) == Path(recording.context.result_root_directory) / "产品甲" / "audio" / "not_labeled"
     assert request.path != group.final_path
     assert not Path(request.path).parent.exists()
     first, second = group.stations
@@ -218,7 +218,7 @@ def test_repeated_timestamp_has_unique_staging_in_product_audio_directory(record
     )
     assert first.path != retry.path
     assert first.station_group.final_path == retry.station_group.final_path
-    assert Path(first.path).parent == Path(recording.context.result_root_directory) / "产品甲" / "audio"
+    assert Path(first.path).parent == Path(recording.context.result_root_directory) / "产品甲" / "audio" / "not_labeled"
     assert first.station_group.publish_into_parent is True
     assert not (tmp_path / "default").exists()
 
@@ -241,7 +241,7 @@ def test_windows_safe_names_and_case_insensitive_suffix_clashes(recording_config
     recording = recording_with(recording, condition_name="CON", applicable_station_ids=tuple(s.station_id for s in stations))
     request = request_for(recording, stations, device, "take", project_name="../产品:甲",
                                                ve_calibration_store=ChangingCalibrationStore())
-    assert Path(request.station_group.final_path) == Path(recording.context.result_root_directory) / "_产品_甲" / "audio"
+    assert Path(request.station_group.final_path) == Path(recording.context.result_root_directory) / "_产品_甲" / "audio" / "not_labeled"
     assert [s.filename for s in request.station_group.stations] == [
         f"2026-11-09_00-00-00-000_{name}.wav" for name in [
             "工位_CON_M-02_007", "工位_CON_M-02_007_2", "工位_2_CON_M-02_007",

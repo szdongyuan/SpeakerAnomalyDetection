@@ -1,0 +1,196 @@
+"""Classify a published WAV and its analysis directory, then commit the WAV path."""
+import hashlib
+import json
+import os
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+import sqlite3
+from tempfile import NamedTemporaryFile
+
+from base.audio_label_repository import AudioLabelUpdate
+from base.recording_management import RecordingManager
+from base.workbench_audio_paths import UNLABELED, VERDICTS, analysis_csv_directory, classified_audio_root
+from consts import running_consts
+
+
+class RelocationError(RuntimeError):
+    pass
+
+
+def relocation_journal(audio_root, record_id):
+    key = hashlib.sha256(str(record_id).encode()).hexdigest()
+    return audio_root / f".relocate-{key}.json"
+
+
+@dataclass(frozen=True)
+class WavRelocation:
+    record: AudioLabelUpdate
+    source: Path
+    target: Path
+    new_db_path: str
+    record_key: tuple[str, str] | None = None
+
+    @classmethod
+    def from_label(cls, update, record_key=None):
+        source = Path(os.path.abspath(Path(running_consts.DEFAULT_DIR) / update.file_path))
+        audio = classified_audio_root(source)
+        if (audio is None or source.parent.name != UNLABELED or update.label not in VERDICTS
+                or source.suffix.lower() != ".wav"):
+            return None
+        target = audio / update.label / source.name
+        return cls(update, source, target, RecordingManager.normalize_audio_path_for_db(target), record_key)
+
+
+def _identity(path):
+    stat = path.stat()
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+
+
+def _move(source, target):
+    if os.name == "nt":
+        source.rename(target)  # Windows fails if target exists.
+    else:
+        os.link(source, target)
+        source.unlink()
+
+
+def _move_csv_directory(source, target, identity):
+    """Rename the identified directory, allowing replay after an interrupted move."""
+    if identity is None:
+        return
+    if source.exists():
+        if not source.is_dir() or _identity(source)[:2] != identity:
+            raise RelocationError(f"分析 CSV 源目录与迁移记录不一致：{source}")
+        if target.exists():
+            raise RelocationError(f"分析 CSV 目标已被占用：{target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
+    elif not target.is_dir() or _identity(target)[:2] != identity:
+        raise RelocationError(f"找不到迁移记录中的分析 CSV 目录：{source}")
+
+
+class WorkbenchRecordingRelocation:
+    def __init__(self, database_path):
+        self.database_path = database_path
+
+    def _connection(self):
+        # Never create an empty archive in recovery.
+        return sqlite3.connect(Path(self.database_path).resolve().as_uri() + "?mode=rw", uri=True, timeout=0)
+
+    def discover(self, restored_paths=()):
+        if not Path(self.database_path).is_file():
+            return [], []
+        pending, restored = [], []
+        with closing(self._connection()) as db:
+            records = db.execute(
+                "SELECT audio_data_id,file_path,labels FROM audio_data_table "
+                "WHERE labels IN ('OK','NG') AND file_path LIKE '%/audio/not_labeled/%'"
+            )
+            for row in records:
+                job = WavRelocation.from_label(AudioLabelUpdate(*row))
+                if job is not None:
+                    pending.append(job)
+            for old in restored_paths:
+                for label in VERDICTS:
+                    job = WavRelocation.from_label(AudioLabelUpdate("", old, label))
+                    if not job:
+                        continue
+                    row = db.execute("SELECT audio_data_id FROM audio_data_table WHERE file_path=?",
+                                     (job.new_db_path,)).fetchone()
+                    if row:
+                        restored.append(WavRelocation.from_label(AudioLabelUpdate(row[0], old, label)))
+                        break
+        return pending, restored
+
+    def _row(self, job):
+        with closing(self._connection()) as db:
+            return db.execute("SELECT file_path, labels FROM audio_data_table WHERE audio_data_id=?",
+                              (job.record.audio_data_id,)).fetchone()
+
+    def _commit(self, job):
+        with closing(self._connection()) as db, db:
+            cursor = db.execute(
+                "UPDATE audio_data_table SET file_path=? WHERE audio_data_id=? AND file_path=? AND labels=?",
+                (job.new_db_path, job.record.audio_data_id, job.record.file_path, job.record.label),
+            )
+            if cursor.rowcount != 1:
+                raise RelocationError("录音记录已变化，无法提交分类路径")
+
+    def relocate(self, job: WavRelocation) -> WavRelocation | None:
+        """Return the confirmed move, or None if the recording was already deleted."""
+        source, target = job.source, job.target
+        audio = source.parent.parent
+        if (source.resolve() != source or target.resolve() != target
+                or source.parent.parent != target.parent.parent):
+            raise RelocationError("分类音频路径包含链接或超出 audio 目录")
+        csv_source = analysis_csv_directory(source, audio.parent)
+        csv_target = analysis_csv_directory(target, audio.parent)
+        if csv_source.resolve() != csv_source or csv_target.resolve() != csv_target:
+            raise RelocationError("分析 CSV 路径包含链接或超出产品目录")
+        journal = relocation_journal(audio, job.record.audio_data_id)
+        row = self._row(job)
+        if row is None and not any(path.exists() for path in (source, target, csv_source, csv_target, journal)):
+            return None
+        if row == (job.new_db_path, job.record.label) and target.is_file() and not source.exists():
+            return job
+        if row != (job.record.file_path, job.record.label):
+            raise RelocationError("录音数据库记录与迁移请求不一致")
+        target.parent.mkdir(exist_ok=True)
+        # The manifest only supplies identity, never a filesystem destination.
+        # Key by the stable archive ID; deriving paths from the DB avoids trusting JSON paths.
+        if journal.exists():
+            if journal.is_symlink():
+                raise RelocationError("无效的迁移恢复文件")
+            manifest = json.loads(journal.read_text(encoding="utf-8"))
+            # The original WAV-only journal stored the fingerprint as a list.
+            if isinstance(manifest, list):
+                manifest = {"wav": manifest, "csv": None}
+            if not isinstance(manifest, dict) or not {"wav", "csv"} <= manifest.keys():
+                raise RelocationError(f"无效的归档恢复记录：{journal}")
+        else:
+            if target.exists():
+                raise RelocationError(f"分类目标已存在：{target.name}")
+            if csv_target.exists() or (csv_source.exists() and not csv_source.is_dir()):
+                raise RelocationError(f"分析 CSV 目录冲突：{csv_source} → {csv_target}")
+            manifest = {"wav": _identity(source),
+                        "csv": _identity(csv_source)[:2] if csv_source.is_dir() else None}
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=audio, delete=False) as stream:
+                json.dump(manifest, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.replace(stream.name, journal)
+            finally:
+                Path(stream.name).unlink(missing_ok=True)
+        fingerprint = manifest["wav"]
+        if source.exists():
+            if _identity(source) != fingerprint:
+                raise RelocationError("原录音与迁移记录不一致")
+            if target.exists():
+                if not source.samefile(target):
+                    raise RelocationError("分类目标已被其他文件占用")
+                source.unlink()
+            else:
+                _move(source, target)
+        if _identity(target) != fingerprint:
+            raise RelocationError("分类目标与迁移记录不一致")
+        try:
+            _move_csv_directory(csv_source, csv_target, manifest["csv"])
+        except (OSError, RelocationError):
+            # The database still names the original WAV; keep it accessible.
+            if not source.exists():
+                _move(target, source)
+            raise
+        try:
+            self._commit(job)
+        except (sqlite3.Error, RelocationError):
+            row = self._row(job)
+            if row != (job.new_db_path, job.record.label):
+                if (row and row[0] == job.record.file_path and not source.exists()
+                        and _identity(target) == fingerprint):
+                    _move(target, source)
+                    _move_csv_directory(csv_target, csv_source, manifest["csv"])
+                raise
+        journal.unlink(missing_ok=True)
+        return job
