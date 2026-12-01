@@ -1,0 +1,16 @@
+{
+  "stimulus_info": {
+    "total_time": 1.0,
+    "repeat_times": 1,
+    "voltage": 0.1,
+    "voltage_type": "RMS",
+    "stimulus_method": "chirp",
+    "stimulus_type": "log",
+    "start_freq": 100,
+    "stop_freq": 8000,
+    "sample_rate": 48000,
+    "use_custom_stimulus": false
+  },
+  "stimulus_signal_path": null,
+  "load_stimulus_signal_path": null
+}

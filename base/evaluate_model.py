@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import json
 
 import numpy as np
@@ -20,7 +21,7 @@ def evaluate(predict_dir, load_model_path=None, model=None, **kwargs):
     signals, file_names, fs, labels = ret
 
     save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = model_consts.DEFAULT_DIR + save_config_path
+    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
     preprocess_config = load_config(config_path=config_path, module_name="preprocess")
 
     if load_model_path:
@@ -51,7 +52,7 @@ def evaluate_with_data(predict_dir, load_model_path=None, model=None, **kwargs):
     signals, file_names, fs, labels = ret
 
     save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = model_consts.DEFAULT_DIR + save_config_path
+    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
     preprocess_config = load_config(config_path=config_path, module_name="preprocess")
 
     if load_model_path:

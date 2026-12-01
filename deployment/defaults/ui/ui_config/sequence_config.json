@@ -1,0 +1,22 @@
+[
+  {
+    "seq1": {
+      "acq": {
+        "name": "录制音频",
+        "mode": "RECORD_ONLY",
+        "detail": {
+          "total_time": 4.0,
+          "sample_rate": 44100,
+          "monitor_playback": false,
+          "monitor_gain_db": 0.0,
+          "use_streaming_recording": false
+        }
+      },
+      "analysis_list": {
+        "display_sequence": [],
+        "auto_analysis": false,
+        "default_ai": null
+      }
+    }
+  }
+]

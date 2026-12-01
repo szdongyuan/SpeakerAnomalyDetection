@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import json
 import os
 import time
@@ -15,7 +16,7 @@ def train(pre_labeled_dir, save_model_path=None, predict_dir=None, **kwargs):
     logger = LogManager.set_log_handler("train")
 
     save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = model_consts.DEFAULT_DIR + save_config_path
+    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
     data_load_config = load_config(config_path=config_path, module_name="data_load")
     ret_code, ret = get_pre_labeled_audios(pre_labeled_dir, **data_load_config)
 
@@ -46,7 +47,7 @@ def train_with_dir(pre_labeled_dir, save_model_path=None, **kwargs):
     logger = LogManager.set_log_handler("train")
 
     save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = model_consts.DEFAULT_DIR + save_config_path
+    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
     data_load_config = load_config(config_path=config_path, module_name="data_load")
     ret_code, ret = get_pre_labeled_audios(pre_labeled_dir, **data_load_config)
 
@@ -67,7 +68,7 @@ def train_with_data(pre_labeled_dict, save_model_path, **kwargs):
     logger = LogManager.set_log_handler("train")
 
     save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = model_consts.DEFAULT_DIR + save_config_path
+    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
     data_load_config = load_config(config_path=config_path, module_name="data_load")
     ret_code, ret = get_pre_labeled_audios_from_dict(pre_labeled_dict, **data_load_config)
 

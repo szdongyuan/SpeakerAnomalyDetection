@@ -33,7 +33,8 @@ def build():
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed",
         "--name", "SpeakerPolarityTest", "--distpath", str(destination),
         "--workpath", str(root / "build" / tag), "--specpath", str(root / "tmp" / tag),
-        "--icon", str(root / "ui/ui_pic/logo_pic/ting.ico"), "--collect-data", "librosa"]
+        "--icon", str(root / "ui/ui_pic/logo_pic/ting.ico"), "--collect-data", "librosa",
+        "--runtime-hook", str(root / "tools/trial_runtime_hook.py")]
     for _, module in entries:
         if module:
             command.extend(["--hidden-import", module])

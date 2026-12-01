@@ -3,8 +3,10 @@ import sys
 
 APP_DISPLAY_NAME = "希听声学检测"
 
-# DEFAULT_DIR = os.path.split(os.path.realpath(__file__))[0].replace("\\", "/") + "/../"
-DEFAULT_DIR = os.path.dirname(os.path.realpath(sys.argv[0])).replace("\\", "/") + "/"
+from consts.app_paths import AppPaths
+
+# Compatibility base for existing business-data consumers; resources use resource_path.
+DEFAULT_DIR = AppPaths.current().data_root.as_posix() + "/"
 
 # basic consts
 KB = 1 << 10

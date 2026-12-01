@@ -5,6 +5,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from consts import error_code, model_consts
 from consts.running_consts import DEFAULT_DIR
+from consts.app_paths import stored_path, resolve_data_path
 
 
 class FileOps(object):
@@ -41,10 +42,7 @@ class FileOps(object):
         """
         Get the relative path of a file with respect to a base path.
         """
-        relative_path = os.path.relpath(file_path, base_path)
-        relative_path = relative_path.replace("\\", "/")
-        relative_path = relative_path.replace("../", "")
-        return relative_path
+        return stored_path(file_path, base_path)
 
     @staticmethod
     def ensure_directory_exists(save_path: str):
@@ -102,7 +100,7 @@ class FileOps(object):
                 target_dir_path = os.path.join(output_dir, "not_labeled")
             else:
                 target_dir_path = output_dir
-            audio_data_path = DEFAULT_DIR + audio_data_path
+            audio_data_path = resolve_data_path(audio_data_path, DEFAULT_DIR)
             os.makedirs(target_dir_path, exist_ok=True)
             if "db" in audio_data_path:
                 dirname, filename = os.path.split(audio_data_path)

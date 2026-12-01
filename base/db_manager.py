@@ -7,6 +7,7 @@ from datetime import datetime
 from base.load_config import load_config
 from base.log_manager import LogManager
 from consts import model_consts, error_code
+from base.deployment.database import guard_version
 
 
 class DataSave(object):
@@ -18,11 +19,13 @@ class DataSave(object):
 
     def connect(self):
         try:
+            version = guard_version(self.db_name)
             self._ensure_parent_directory()
             self.connection = sqlite3.connect(self.db_name)
             self.connection.execute("PRAGMA foreign_keys = ON;")
             self.cursor = self.connection.cursor()
-            self._ensure_stimulus_metadata_column()
+            if version == 0:
+                self._ensure_stimulus_metadata_column()
             return error_code.OK, "Successfully connect to database."
         except Exception as e:
             err_msg = "Failed to connect to the database %s" % (str(e)[:40])
@@ -37,6 +40,7 @@ class DataSave(object):
             os.makedirs(db_dir, exist_ok=True)
 
     def _connect_for_schema_setup(self):
+        guard_version(self.db_name)
         self._ensure_parent_directory()
         self.connection = sqlite3.connect(self.db_name)
         self.connection.execute("PRAGMA foreign_keys = ON;")
@@ -573,6 +577,7 @@ def ensure_system_database_ready():
     db_path = model_consts.SYSTEM_DATABASE_PATH
     if not os.path.exists(db_path):
         raise RuntimeError(f"Missing system database: {db_path}")
+    guard_version(db_path)
     connection = sqlite3.connect(db_path)
     try:
         cursor = connection.cursor()
@@ -592,6 +597,8 @@ def ensure_system_database_ready():
 
 def ensure_audio_database_ready():
     db_path = model_consts.AUDIO_DATABASE_PATH
+    if guard_version(db_path) == 1:
+        return error_code.OK, "Audio database validation success."
     db_dir = os.path.dirname(db_path)
     if db_dir:
         os.makedirs(db_dir, exist_ok=True)

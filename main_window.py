@@ -1,4 +1,5 @@
 import sys
+import os
 from time import sleep
 
 from PyQt5.QtCore import Qt, QPoint, QTimer, QUrl
@@ -132,6 +133,9 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def get_current_version():
+        if not os.environ.get("SPEAKER_TRIAL_MODE"):
+            from base.deployment.database import app_version
+            return app_version()
         ensure_system_database_ready()
         with DataSave(SYSTEM_DATABASE_PATH) as db:
             current_version = db.query_matching_data([("current_version",)], "system_info_table", ["name"], ["value"])

@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import numpy as np
 
 from base.load_config import load_config
@@ -22,7 +23,7 @@ def init_model_from_config(**kwargs):
         Returns:
             Instantiate a model class based on the configuration.
     """
-    config_path = kwargs.get("config_path", model_consts.DEFAULT_DIR + model_consts.CONFIG_PATH)
+    config_path = kwargs.get("config_path", resolve_data_path(model_consts.CONFIG_PATH, model_consts.DEFAULT_DIR))
     model_config = load_config(config_path=config_path, module_name="model")
     model_obj = MODEL_MAPPING.get(model_config.get("model_name"))
     model = model_obj(model_config)
