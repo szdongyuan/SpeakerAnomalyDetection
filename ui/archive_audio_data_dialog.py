@@ -1,9 +1,14 @@
 import os
+import sqlite3
 import time
 import sys
 import textwrap
 import wave
 from datetime import datetime
+from pathlib import Path
+
+from base.workbench_audio_paths import UNLABELED, classified_audio_root
+from base.workbench_recording_relocation import relocation_journal
 
 from PyQt5.QtCore import QEvent, QItemSelectionModel, Qt, QTimer
 from PyQt5.QtGui import QStandardItem
@@ -22,11 +27,11 @@ from PyQt5.QtWidgets import (
 from scipy.io import wavfile as scipy_wavfile
 
 from base.audio_record_delete import (
-    count_audio_deletion_files, delete_audio_recordings, plan_audio_record_deletion,
+    count_audio_deletion_files, delete_audio_recordings, deletion_wav_path, plan_audio_record_deletion,
 )
 from base.audio_record_filter import filter_audio_records, parse_archive_audio_filter_metadata
 from base.audio_record_package import (
-    audio_record_mutation_paths, collect_audio_package_files, select_audio_package_files,
+    audio_record_mutation_paths, collect_audio_package_files, package_input_names, select_audio_package_files,
 )
 from base.log_manager import LogManager
 from base.playback_controller import PlaybackController
@@ -57,13 +62,17 @@ class _AudioPackageProgressDialog(QProgressDialog):
 
 class ArchiveAudioDataDialog(AudioDataManageDialog):
 
-    def __init__(self, logger: LogManager, *, raw_audio_csv_service=None, recording_service=None):
+    def __init__(self, logger: LogManager, *, raw_audio_csv_service=None, recording_service=None,
+                 is_relocating=None, is_saving=None):
         # Standalone managers explicitly have no application recording/CSV owner.
         self.raw_audio_csv_service = raw_audio_csv_service
         self.recording_service = recording_service
+        self._is_relocating = is_relocating
+        self._is_saving = is_saving
         self._audio_filter_cache = {}
         self._package_thread = None
         self._package_mutation_permit = None
+        self._wav_play_permit = None
         self._barcode_col = 3
         self._barcode_column_width = 200
         self._play_btn_col = 7
@@ -148,7 +157,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             self.all_audio_data, self._refresh_audio_filter_metadata(), filter_config,
         )
 
+    def apply_wav_relocation(self, job):
+        self._apply_archive_update(job.record, job.new_db_path)
+
     def apply_audio_label_update(self, update):
+        self._apply_archive_update(update, None)
+
+    def _apply_archive_update(self, update, new_path):
         """Apply a committed label without reloading or interrupting visible audio."""
         for position, record in enumerate(self.all_audio_data):
             if record[0] == update.audio_data_id:
@@ -163,8 +178,10 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if normalized_path(record[1]) != normalized_path(update.file_path):
             return
 
+        if new_path is None:
+            new_path = record[1]
         previous_rows = list(self.filter_audio_data if self.is_filter_flag else self.all_audio_data)
-        self.all_audio_data[position] = record[:5] + (update.label,) + record[6:]
+        self.all_audio_data[position] = record[:1] + (new_path,) + record[2:5] + (update.label,) + record[6:]
         self.filter_audio_data_at_filter_config(self.filter_config)
         rows = self.filter_audio_data if self.is_filter_flag else self.all_audio_data
         previous_ids = [row[0] for row in previous_rows]
@@ -176,7 +193,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if previous_ids != [row[0] for row in rows]:
             self._sync_audio_label_rows(previous_ids, rows, checked_ids)
         elif update.audio_data_id in row_by_id:
-            self.model().item(row_by_id[update.audio_data_id], 4).setText(update.label)
+            row = row_by_id[update.audio_data_id]
+            self.model().item(row, 4).setText(update.label)
+            self.model().item(row, self._analysis_btn_col).setData((update.audio_data_id, new_path), Qt.UserRole)
 
         self.select_wave_data = {str(i): row for i, row in enumerate(rows) if row[0] in checked_ids}
         self.all_select_flag = bool(rows) and len(self.select_wave_data) == len(rows)
@@ -255,6 +274,19 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             return
         self._on_play_button_clicked(index.row())
 
+    def _has_pending_relocation(self, record_id, wav):
+        if self._is_relocating is not None and self._is_relocating(record_id):
+            return True
+        audio = classified_audio_root(wav)
+        return (audio is not None and wav.parent.name == UNLABELED
+                and relocation_journal(audio, record_id).exists())
+
+    def _warn_if_wav_moved_during_archive(self, record_id, wav):
+        if not wav.is_file() and self._has_pending_relocation(record_id, wav):
+            QMessageBox.information(self, "提示", "这条录音的文件位置尚未更新，请稍后重试。")
+            return True
+        return False
+
     def _show_saved_analysis(self, index):
         if self._package_thread is not None:
             return
@@ -262,8 +294,25 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             self._analysis_dialog.raise_()
             self._analysis_dialog.activateWindow()
             return
-        _, wav_path = index.data(Qt.UserRole)
-        dialog = ArchiveAudioAnalysisDialog(wav_path, self)
+        record_id, wav_path = index.data(Qt.UserRole)
+        source = Path(DEFAULT_DIR) / wav_path
+        if self._warn_if_wav_moved_during_archive(record_id, source):
+            return
+        ownership = self.raw_audio_csv_service
+        permit = None
+        if ownership is not None and source.parent.name == UNLABELED and classified_audio_root(source):
+            permit = ownership.try_acquire_mutation((str(source),))
+            if permit is None:
+                QMessageBox.information(self, "提示", "录音文件正在使用，请稍后查看分析结果。")
+                return
+        try:
+            dialog = ArchiveAudioAnalysisDialog(wav_path, self)
+        except Exception:
+            if permit is not None:
+                ownership.release_mutation(permit)
+            raise
+        if permit is not None:
+            dialog.loader.released.connect(lambda: ownership.release_mutation(permit))
         self._analysis_dialog = dialog
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.finished.connect(self._analysis_view_finished)
@@ -600,6 +649,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         msg_box.exec_()
 
     def _clear_playing_state(self):
+        if getattr(self, "_wav_play_permit", None) is not None:
+            self.raw_audio_csv_service.release_mutation(self._wav_play_permit)
+            self._wav_play_permit = None
         self._current_playing_row = None
         self._current_playing_file = None
         self._playback_started_monotonic = None
@@ -644,6 +696,15 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             if not self.playback_controller.is_audio_playing() and self._current_playing_row is not None:
                 self._clear_playing_state()
 
+            rows = self.filter_audio_data if self.is_filter_flag else self.all_audio_data
+            wav = Path(row_path)
+            if self._warn_if_wav_moved_during_archive(rows[row][0], wav):
+                return
+            if self.raw_audio_csv_service is not None and classified_audio_root(wav):
+                self._wav_play_permit = self.raw_audio_csv_service.try_acquire_mutation((row_path,))
+                if self._wav_play_permit is None:
+                    QMessageBox.information(self, "提示", "录音文件正在使用，请稍后播放。")
+                    return
             code, msg = self.playback_controller.start_audio_playback(row_path)
             if code != error_code.OK:
                 QMessageBox.warning(self, "提示", msg)
@@ -659,8 +720,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             if self._playback_poll_timer is not None and not self._playback_poll_timer.isActive():
                 self._playback_poll_timer.start()
             self._refresh_play_button_states()
-        except Exception as e:
-            print(e)
+        except Exception:
+            self._stop_playback_if_needed()
+            self.logger.exception("播放录音失败")
         finally:
             self._is_switching_playback = False
 
@@ -683,11 +745,19 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
     def _warn_cannot_close_while_playing(self):
         QMessageBox.warning(self, "提示", "正在播放，请先停止播放后再退出")
 
+    def _check_package_relocations(self, selected):
+        for record_id, path in selected.items():
+            wav = Path(DEFAULT_DIR) / path
+            if self._has_pending_relocation(record_id, wav):
+                QMessageBox.warning(self, "暂不能打包", f"录音 {wav.name} 正在归档，本次未打包。请稍后重试。")
+                return False
+        return True
+
     def on_clicked_package_btn(self):
         if self._package_thread is not None:
             return
         self._stop_playback_if_needed()
-        selected_paths = [row[1] for row in self.select_wave_data.values()]
+        selected = {row[0]: row[1] for row in self.select_wave_data.values()}
         package_files = ()
         if not self.select_wave_data:
             msg_box = QMessageBox(self)
@@ -700,20 +770,23 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 return
         else:
             try:
-                grouped = collect_audio_package_files(selected_paths)
+                if not self._check_package_relocations(selected):
+                    return
+                grouped = collect_audio_package_files(selected.values())
                 selected_wavs = {
                     os.path.normcase(os.path.abspath(os.path.join(DEFAULT_DIR, path)))
-                    for path in selected_paths
+                    for path in selected.values()
                 }
                 available_wavs = {os.path.normcase(entry.source) for entry in grouped["wav"]}
                 dialog = ArchiveAudioPackageDialog(
                     {kind: len(files) for kind, files in grouped.items()},
-                    len(selected_paths), parent=self,
+                    len(selected), parent=self,
                     missing_wav_count=len(selected_wavs - available_wavs),
                 )
                 if dialog.exec() != dialog.Accepted:
                     return
                 selected_kinds = dialog.selected_kinds()
+                confirmed_files = package_input_names(grouped, selected_kinds)
             except (OSError, ValueError) as error:
                 self.logger.error(f"failed to collect audio package files: {error}")
                 QMessageBox.warning(self, "打包失败", f"无法收集打包文件：{error}")
@@ -735,8 +808,14 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
         permit = None
         try:
-            if selected_paths:
-                paths = audio_record_mutation_paths(selected_paths)
+            if selected:
+                current = {row[0]: row[1] for row in self.all_audio_data if row[0] in selected}
+                if not self._check_package_relocations(current):
+                    return
+                if current != selected:
+                    QMessageBox.warning(self, "暂不能打包", "所选录音已更新，本次未打包。请重新确认。")
+                    return
+                paths = audio_record_mutation_paths(selected.values())
                 if self.raw_audio_csv_service is not None:
                     permit = self.raw_audio_csv_service.try_acquire_mutation(paths)
                     if permit is None:
@@ -746,7 +825,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                         self.recording_service.is_path_leased(path) for path in paths):
                     QMessageBox.warning(self, "暂不能打包", "录音文件尚未释放，请稍后重试。")
                     return
-                grouped = collect_audio_package_files(selected_paths)
+                grouped = collect_audio_package_files(selected.values())
+                current_files = package_input_names(grouped, selected_kinds)
+                if current_files != confirmed_files:
+                    missing = confirmed_files - current_files
+                    detail = f"找不到已选文件 {Path(min(missing)).name}" if missing else "所选文件清单已更新"
+                    QMessageBox.warning(self, "暂不能打包", f"{detail}，本次未打包。请重新确认。")
+                    return
                 package_files = select_audio_package_files(grouped, selected_kinds)
             file_path_list = [entry.source for entry in package_files]
             archive_names = {entry.source: entry.archive_name for entry in package_files}
@@ -826,6 +911,21 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             return
         self.set_all_checkboxes_checked([0], False)
 
+    def _may_delete(self, rows):
+        try:
+            for row in rows:
+                path = Path(DEFAULT_DIR) / row[1]
+                if self._is_relocating is not None and self._is_relocating(row[0]):
+                    QMessageBox.warning(self, "暂不能删除", f"录音 {path.name} 正在归档，请稍后重新删除。")
+                    return False
+                if self._is_saving is not None and self._is_saving(path):
+                    QMessageBox.warning(self, "暂不能删除", f"录音的结果正在保存，请稍后重新删除：{path.name}")
+                    return False
+        except (OSError, sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self, "暂不能删除", f"无法核对录音待办，请稍后重试：{error}")
+            return False
+        return True
+
     def on_clicked_delete_btn(self):
         if self._package_thread is not None:
             return
@@ -833,16 +933,29 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if not selected_rows:
             QMessageBox.information(self, "提示", "请先勾选需要删除的录音。")
             return
+        if not self._may_delete(selected_rows):
+            return
         try:
-            plans = plan_audio_record_deletion(selected_rows)
+            selected_paths = tuple(
+                (row[0], deletion_wav_path(row[0], row[1], self.recording_manager.db_path))
+                for row in selected_rows
+            )
+            plans = plan_audio_record_deletion(selected_paths)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "无法删除", f"无法确认待删除文件：{error}")
             return
         dialog = ArchiveAudioDeleteDialog(count_audio_deletion_files(plans), len(plans), self)
         if dialog.exec() != dialog.Accepted:
             return
+        if not self._may_delete(selected_rows):
+            return
 
-        paths = tuple(set(audio_record_mutation_paths(row[1] for row in selected_rows)) | {
+        selected_ids = {row[0] for row in selected_rows}
+        current_rows = tuple(row for row in self.all_audio_data if row[0] in selected_ids)
+        if {(r[0], r[1]) for r in current_rows} != {(r[0], r[1]) for r in selected_rows}:
+            QMessageBox.information(self, "提示", "录音路径已更新，请重新确认删除。")
+            return
+        paths = tuple(set(audio_record_mutation_paths(path for _, path in selected_paths)) | {
             path for plan in plans for files in plan.files.values() for path in files})
         csv_service = self.raw_audio_csv_service
         permit = csv_service.try_acquire_mutation(paths) if csv_service is not None else None
@@ -857,12 +970,16 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 QMessageBox.warning(self, "暂不能删除", "录音文件尚未释放，请稍后重试。")
                 return
             try:
-                plans = plan_audio_record_deletion(selected_rows)
+                current_plans = plan_audio_record_deletion(selected_paths)
             except (OSError, ValueError) as error:
                 QMessageBox.warning(self, "无法删除", f"无法确认待删除文件：{error}")
                 return
+            if any(old != new and classified_audio_root(Path(old.wav_path))
+                   for old, new in zip(plans, current_plans)):
+                QMessageBox.information(self, "提示", "录音文件已更新，请重新确认删除。")
+                return
             self._stop_playback_if_needed()
-            deleted_ids, errors = delete_audio_recordings(plans, self.recording_manager)
+            deleted_ids, errors = delete_audio_recordings(current_plans, self.recording_manager)
         finally:
             if permit is not None:
                 csv_service.release_mutation(permit)

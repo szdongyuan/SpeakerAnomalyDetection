@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from base.audio_record_filter import parse_audio_filter_metadata
+from base.workbench_audio_paths import classified_audio_root, saved_csv_directory
 from base.analysis_artifact_paths import sanitize_path_component
 from base.raw_audio_csv_zip import raw_csv_zip_path
 from consts.running_consts import DEFAULT_DIR
@@ -55,6 +56,18 @@ def collect_audio_package_files(wav_paths, *, application_root=DEFAULT_DIR):
 
     for raw_path in dict.fromkeys(wav_paths):
         wav_path = Path(os.path.abspath(application_root / raw_path))
+        audio = classified_audio_root(wav_path)
+        if audio is not None:
+            project = audio.parent
+            add("wav", wav_path, wav_path.relative_to(project.parent).as_posix())
+            directory = saved_csv_directory(wav_path, project)
+            if directory.resolve() != project.resolve() / directory.relative_to(project):
+                raise ValueError(f"分析 CSV 目录指向其他位置：{directory}")
+            for path in sorted(directory.glob("*.csv")):
+                if path.is_symlink():
+                    raise ValueError(f"分析 CSV 指向其他文件：{path}")
+                add("analysis_csv", path, path.relative_to(project.parent).as_posix())
+            continue
         metadata = parse_audio_filter_metadata(str(wav_path))
         if metadata.project_key is None:
             try:
@@ -85,6 +98,14 @@ def collect_audio_package_files(wav_paths, *, application_root=DEFAULT_DIR):
                     if path.suffix.lower() in suffixes:
                         add(kind, path, path.relative_to(archive_root).as_posix())
     return {kind: tuple(files.values()) for kind, files in grouped.items()}
+
+
+def package_input_names(grouped, selected_kinds):
+    # A raw sampling CSV may finish compressing while the save dialog is open.
+    return {
+        entry.source.removesuffix(".zip") if kind == "raw_csv" else entry.source
+        for kind in selected_kinds for entry in grouped[kind]
+    }
 
 
 def select_audio_package_files(grouped, selected_kinds):

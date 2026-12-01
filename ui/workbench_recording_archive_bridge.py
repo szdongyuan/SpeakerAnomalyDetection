@@ -15,29 +15,29 @@ class WorkbenchRecordingArchiveBridge(QObject):
     def __init__(self, archive, parent=None):
         super().__init__(parent)
         self._archive = archive
-        self._pending = None
+        self._pending = {}
         self._finished.connect(self._deliver, Qt.QueuedConnection)
 
     @property
     def pending(self):
-        return self._pending is not None
+        return bool(self._pending)
 
     def submit(self, completion, product_name, recorded_on, callback):
-        if self.pending:
+        if completion.request_id in self._pending:
             raise RuntimeError("A workbench archive batch is already pending")
         thread = Thread(
             target=self._write,
             args=(completion, product_name, recorded_on),
             name="workbench-recording-archive",
         )
-        self._pending = (completion.request_id, callback)
+        self._pending[completion.request_id] = callback
         started = False
         try:
             thread.start()
             started = True
         finally:
             if not started:
-                self._pending = None
+                del self._pending[completion.request_id]
 
     def _write(self, completion, product_name, recorded_on):
         failure = None
@@ -52,12 +52,11 @@ class WorkbenchRecordingArchiveBridge(QObject):
 
     @pyqtSlot(str, object)
     def _deliver(self, request_id, failure):
-        pending = self._pending
-        if pending is None or pending[0] != request_id:
+        callback = self._pending.pop(request_id, None)
+        if callback is None:
             return
-        self._pending = None
         try:
-            pending[1](request_id, failure)
+            callback(request_id, failure)
         except Exception:
             logging.getLogger("core").exception("Workbench archive result consumer failed")
         finally:

@@ -7,17 +7,18 @@ from base.audio_label_sync import AudioLabelSubmissionError, AudioLabelSyncServi
 
 class AudioLabelSyncBridge(QObject):
     changed = pyqtSignal(object)
+    relocation_ready = pyqtSignal(object, object)
     failed = pyqtSignal(object, object)
     closed = pyqtSignal()
     _finished = pyqtSignal(object, object, object)
 
-    def __init__(self, repository, parent=None):
+    def __init__(self, repository, parent=None, *, outbox=None):
         super().__init__(parent)
         self._pending = set()
         self._closing = False
         self._is_closed = False
         self._finished.connect(self._deliver, Qt.QueuedConnection)
-        self._service = AudioLabelSyncService(repository, self._finished.emit)
+        self._service = AudioLabelSyncService(repository, self._finished.emit, outbox=outbox)
         self._shutdown_timer = QTimer(self)
         self._shutdown_timer.setInterval(10)
         self._shutdown_timer.timeout.connect(self._check_closed)
@@ -25,6 +26,9 @@ class AudioLabelSyncBridge(QObject):
     @property
     def pending(self):
         return len(self._pending)
+
+    def is_saving(self, path):
+        return self._service.is_saving(path)
 
     @property
     def is_closed(self):
@@ -48,9 +52,11 @@ class AudioLabelSyncBridge(QObject):
 
     @pyqtSlot(object, object, object)
     def _deliver(self, job, update, error):
-        self._pending.remove(job.task_id)
+        # Recovered jobs originated in an earlier process.
+        self._pending.discard(job.task_id)
         if update is not None:
             self.changed.emit(update)
+            self.relocation_ready.emit(update, job)
         if error is not None:
             self.failed.emit(job, error)
 

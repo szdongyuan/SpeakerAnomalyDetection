@@ -1,6 +1,6 @@
 """Process-local ledger for saved WAV identities and first terminal results."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -39,6 +39,16 @@ class WorkbenchWavState:
                 )
                 added = True
         return added
+
+    def relocate(self, source, target, record_key):
+        for key, record in self._records.items():
+            if record_key is not None and key != record_key:
+                continue
+            ref = record.analysis_reference
+            if ref and Path(ref.wav_path) == source:
+                record.analysis_reference = replace(ref, wav_path=str(target))
+                return True
+        return False
 
     def update_result(self, request_id, station_id, items):
         """Accept a known WAV's first terminal result, including no judgement."""

@@ -23,6 +23,7 @@ from base.db_manager import DataSave
 from base.file_ops import FileOps
 from base.recording_management import RecordingManager
 from base.workbench_recording_archive import WorkbenchRecordingArchive
+from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 from base.workbench_recording_protocol import StationWav, StationWavChannel, WorkbenchRecordingCompletion
 from consts import error_code, model_consts
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
@@ -248,6 +249,100 @@ def test_collection_failure_does_not_write_or_clear_selection(archive, monkeypat
     assert window.select_wave_data == selected
     assert "unavailable directory" in warning.call_args.args[2]
     writer.assert_not_called()
+
+
+@pytest.mark.parametrize("starts_in_save_dialog", [False, True])
+def test_selected_relocation_requires_manual_package_retry(archive, audio_database, tmp_path, monkeypatch,
+                                                          starts_in_save_dialog):
+    window, files = archive
+    selected_id, = (row[0] for row in window.select_wave_data.values())
+    moving = set() if starts_in_save_dialog else {selected_id}
+    window._is_relocating = moving.__contains__
+    output = tmp_path / "export.zip"
+    choice = Mock(return_value=ArchiveAudioPackageDialog.Accepted)
+    monkeypatch.setattr(ArchiveAudioPackageDialog, "exec", choice)
+    def save(*args):
+        moving.add(selected_id)
+        return str(output), ""
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+    window.on_clicked_package_btn()
+    assert choice.call_count == int(starts_in_save_dialog)
+    assert "正在归档" in warning.call_args.args[2] and files["wav"].name in warning.call_args.args[2]
+    assert window.select_wave_data and window._package_thread is None
+    moving.remove(selected_id)
+    QTest.qWait(100)
+    assert not output.exists()
+
+    # Retry explicitly while the other (unselected) archive row is relocating.
+    moving.update(row[0] for row in window.all_audio_data if row[0] != selected_id)
+    assert moving
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(output), ""))
+    window.on_clicked_package_btn()
+    wait_for_package(window)
+    with ZipFile(output) as zipped:
+        assert set(zipped.namelist()) == {"audio_data.db", files["wav"].relative_to(tmp_path / "results").as_posix()}
+
+
+def test_package_aborts_if_confirmed_csv_disappears(archive, tmp_path, monkeypatch):
+    window, files = archive
+    def confirm(dialog):
+        dialog.checkboxes["analysis_csv"].setChecked(True)
+        return dialog.Accepted
+    output = tmp_path / "export.zip"
+    def save(*args):
+        files["analysis_csv"].unlink()
+        return str(output), ""
+    monkeypatch.setattr(ArchiveAudioPackageDialog, "exec", confirm)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+    window.on_clicked_package_btn()
+    assert files["analysis_csv"].name in warning.call_args.args[2]
+    assert not output.exists() and window._package_thread is None and window.select_wave_data
+
+
+def test_package_during_interrupted_relocation_keeps_existing_zip(qapp, tmp_path, monkeypatch):
+    wav = tmp_path / "product/audio/not_labeled/2026-12-01_12-00-00-000_S1_C1_M_001.wav"
+    wav.parent.mkdir(parents=True)
+    wav.write_bytes(b"wav")
+    csv = tmp_path / "product/csv/not_labeled" / wav.stem / "fft.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_bytes(b"fft")
+    db = tmp_path / "audio.db"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE audio_data_table(audio_data_id PRIMARY KEY, file_path UNIQUE, labels)")
+        conn.execute("INSERT INTO audio_data_table VALUES(?,?,?)", ("A", wav.as_posix(), "NG"))
+    repo = WorkbenchRecordingRelocation(db)
+    [job], _ = repo.discover()
+    row = ("A", wav.as_posix(), "M", 44100, "2026-12-01", "NG", None, None)
+    monkeypatch.setattr(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, [row]))
+    monkeypatch.setattr(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
+    output = tmp_path / "existing.zip"
+    with ZipFile(output, "w") as zipped:
+        zipped.writestr("previous", b"keep")
+    def save(*args):
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "_commit", Mock(side_effect=InterruptedError))
+            with pytest.raises(InterruptedError):
+                repo.relocate(job)
+        return str(output), ""
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
+    monkeypatch.setattr(ArchiveAudioPackageDialog, "exec", lambda dialog: dialog.Accepted)
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+    window = ArchiveAudioDataDialog(Mock())
+    try:
+        window.all_selected_checkbox.click()
+        window.on_clicked_package_btn()
+        assert job.target.is_file() and not wav.exists()
+        assert "正在归档" in warning.call_args.args[2]
+        assert window._package_thread is None
+        with ZipFile(output) as zipped:
+            assert zipped.namelist() == ["previous"]
+    finally:
+        window.close()
 
 
 def test_missing_wav_is_explained_without_counting_duplicate_records_as_missing(archive, monkeypatch):

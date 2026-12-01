@@ -1,6 +1,7 @@
 """Window assembly and the analysis-to-label shutdown boundary."""
 
 import json
+import multiprocessing
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -18,7 +19,8 @@ import main_window
 from base.audio_label_repository import (
     AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate,
 )
-from base.audio_label_sync import AudioLabelJob
+from base.audio_label_outbox import AudioLabelOutbox
+from base.audio_label_sync import AudioLabelJob, AudioLabelSyncService
 from base.db_manager import DataSave
 from base.recording_management import RecordingManager
 from base.workbench_analysis_config import AnalysisTestQueue
@@ -323,7 +325,8 @@ def test_entrypoints_bind_one_label_bridge_to_the_archive_database(
         window._init_analysis_runtime()
         repository_factory.assert_called_once_with(str(startup.database_path))
         bridge_factory.assert_called_once_with(
-            window.audio_label_sync_bridge._service._repository, window)
+            window.audio_label_sync_bridge._service._repository, window,
+            outbox=window.audio_label_sync_bridge._service._outbox)
         assert window._workbench_archive_bridge._archive._database_path == str(startup.database_path)
         assert window.workbench_controller._submit_audio_label == window.audio_label_sync_bridge.submit
     finally:
@@ -340,7 +343,7 @@ def label_runtime(startup, paired_recording_workbench, monkeypatch):
     configuration.load_active.return_value = recording.config
     monkeypatch.setattr(main_window, "MotorWorkbenchConfigRepository", lambda: configuration)
     repository = Mock()
-    repository.update.side_effect = lambda path, label: AudioLabelUpdate(path, path, label)
+    repository.update.side_effect = lambda path, label, **kwargs: AudioLabelUpdate(path, path, label)
     monkeypatch.setattr(main_window, "AudioLabelRepository", lambda _: repository, raising=False)
     window = startup.launch(lambda _: (None, None))
     window.workbench_controller.bind_recording(recording.controller._recording)
@@ -382,6 +385,153 @@ def test_success_is_delivered_on_gui_and_failure_preserves_analysis(label_runtim
     assert window.sequence_window.left_panel.station_panel.get_station_data(2)["forward"] == "NG"
 
 
+@pytest.mark.parametrize("label", ["NG", "OK"])
+def test_busy_label_is_logged_and_journaled_until_commit_then_archive_moves(startup, tmp_path, monkeypatch, label, caplog):
+    monkeypatch.setattr(main_window, "AudioLabelRepository", lambda db: AudioLabelRepository(db, timeout=0))
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    bridge = window.audio_label_sync_bridge
+    wav = tmp_path / "product" / "audio" / "not_labeled" / "A.wav"
+    wav.parent.mkdir(parents=True)
+    wav.write_bytes(b"test recording")
+    csv = wav.parents[2] / "csv" / "not_labeled" / wav.stem / "fft.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_text("FFT")
+    job = AudioLabelJob("label-test", str(wav), label)
+    moves = []
+    window.wav_relocation.moved.connect(moves.append)
+    with closing(sqlite3.connect(startup.database_path)) as db:
+        db.execute("INSERT INTO audio_data_table "
+                   "(audio_data_id,file_path,labels,product_model,sample_rate,record_date) "
+                   "VALUES ('id',?,'not_labeled','test',48000,'2026-12-01')", (wav.as_posix(),))
+        db.commit()
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            bridge.submit(job)
+            wait_until(lambda: any("数据库暂忙" in msg and str(wav) in msg for msg in caplog.messages))
+            assert list(bridge._service._outbox.recover()) == [job]
+            assert not hasattr(window, "audio_label_retry_notice")
+            assert bridge.pending == 1 and not moves and wav.exists()
+            assert db.execute("SELECT labels FROM audio_data_table").fetchone() == ("not_labeled",)
+        finally:
+            db.rollback()
+        wait_until(lambda: bool(moves))
+        assert not list(bridge._service._outbox.recover())
+        target = wav.parents[1] / label / wav.name
+        assert db.execute("SELECT labels,file_path FROM audio_data_table").fetchone() == (label, target.as_posix())
+        assert target.exists() and not wav.exists()
+        assert (csv.parents[2] / label / wav.stem / csv.name).is_file()
+
+
+def test_first_insert_busy_releases_analysis_and_registers_before_verdict(startup, tmp_path):
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    wav = tmp_path / "product" / "audio" / "not_labeled" / "A.wav"
+    wav.parent.mkdir(parents=True)
+    wav.write_bytes(b"recording")
+    channel = StationWavChannel("ch", "声音", "audio", "default", 0, 0)
+    completion = WorkbenchRecordingCompletion("round", "product", "forward", 48000, 64,
+                                              (StationWav("station", str(wav), (channel,)),))
+    analysis_started, failures = [], []
+    bridge = window.audio_label_sync_bridge
+    bridge.failed.connect(lambda job, error: failures.append(error))
+
+    def analyse(request_id, error):
+        analysis_started.append((request_id, error))
+        bridge.submit(AudioLabelJob("verdict", str(wav), "NG"))
+
+    with closing(sqlite3.connect(startup.database_path)) as lock:
+        lock.execute("BEGIN EXCLUSIVE")
+        try:
+            window._submit_recording_archive(completion, "motor", date.today(), analyse)
+            wait_until(lambda: bool(analysis_started))
+            assert analysis_started == [("round", None)]
+            assert lock.execute("SELECT count(*) FROM audio_data_table").fetchone() == (0,)
+            assert bridge.is_saving(wav)
+            assert not bridge.is_saving(wav.with_name("unrelated.wav"))
+        finally:
+            lock.rollback()
+        target = wav.parents[1] / "NG" / wav.name
+        wait_until(lambda: lock.execute("SELECT file_path,labels FROM audio_data_table").fetchall()
+                   == [(target.as_posix(), "NG")])
+        assert target.is_file() and not wav.exists() and not failures
+        assert not bridge.is_saving(wav) and not list(bridge._service._outbox.recover())
+
+
+def _stage_labels_while_locked(database, jobs, attempted):
+    class ObservedRepository(AudioLabelRepository):
+        def update(self, *args, **kwargs):
+            try:
+                return super().update(*args, **kwargs)
+            except AudioLabelPersistenceError:
+                attempted.set()
+                raise
+
+    service = AudioLabelSyncService(ObservedRepository(database, timeout=0), lambda *_: None,
+                                    outbox=AudioLabelOutbox(database))
+    service.submit(jobs[0])
+    assert attempted.wait(20)
+    for job in jobs[1:]:
+        service.submit(job)
+    # The child stays alive with its non-daemon worker until the test kills it.
+    Event().wait(60)
+
+
+@pytest.mark.parametrize("shutdown", ["kill", "normal"])
+def test_restart_recovers_locked_and_queued_verdicts(startup, tmp_path, shutdown):
+    database = startup.database_path
+    outbox = AudioLabelOutbox(database)
+    jobs = []
+    ctx = multiprocessing.get_context("spawn")
+    attempted = ctx.Event()
+    with closing(sqlite3.connect(database)) as db, db:
+        for index, label in enumerate(("NG", "OK")):
+            wav = tmp_path / "motor/audio/not_labeled" / f"{index}.wav"
+            wav.parent.mkdir(parents=True, exist_ok=True)
+            wav.write_bytes(f"audio {index}".encode())
+            csv = wav.parents[2] / "csv" / "not_labeled" / wav.stem / "fft.csv"
+            csv.parent.mkdir(parents=True)
+            csv.write_text(label)
+            db.execute("INSERT INTO audio_data_table "
+                       "(audio_data_id,file_path,labels,product_model,sample_rate,record_date) "
+                       "VALUES (?,?,'not_labeled','test',48000,'2026-12-01')", (str(index), wav.as_posix()))
+            jobs.append(AudioLabelJob(str(index), str(wav), label))
+        db.commit()
+        db.execute("BEGIN EXCLUSIVE")
+        if shutdown == "kill":
+            process = ctx.Process(target=_stage_labels_while_locked, args=(database, jobs, attempted))
+            process.start()
+            try:
+                assert attempted.wait(30)
+                wait_until(lambda: list(outbox.recover()) == jobs)
+                process.kill()
+            finally:
+                if process.is_alive():
+                    process.terminate()
+                process.join(10)
+            assert process.exitcode not in (None, 0)
+        else:
+            bridge = AudioLabelSyncBridge(AudioLabelRepository(database), outbox=outbox)
+            for job in jobs:
+                bridge.submit(job)
+            bridge.begin_shutdown()
+            wait_until(lambda: bridge.is_closed)
+            assert list(outbox.recover()) == jobs
+        assert db.execute("SELECT distinct labels FROM audio_data_table").fetchall() == [("not_labeled",)]
+
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    try:
+        targets = [Path(job.wav_path).parents[1] / job.label / Path(job.wav_path).name for job in jobs]
+        wait_until(lambda: all(target.exists() for target in targets))
+        with closing(sqlite3.connect(database)) as db:
+            wait_until(lambda: db.execute("SELECT labels,file_path FROM audio_data_table ORDER BY audio_data_id")
+                       .fetchall() == [(job.label, path.as_posix()) for job, path in zip(jobs, targets)])
+        assert not list(outbox.recover())
+        for job, wav in zip(jobs, targets):
+            assert (wav.parents[2] / "csv" / job.label / wav.stem / "fft.csv").read_text() == job.label
+    finally:
+        window.close()
+        wait_until(lambda: getattr(window, "_exit_cleanup_complete", False))
+
+
 @pytest.mark.parametrize("failure", [False, True])
 def test_closing_keeps_accepting_terminals_and_waits_without_blocking_gui(label_runtime, failure):
     window, service, repository, record = label_runtime
@@ -392,7 +542,7 @@ def test_closing_keeps_accepting_terminals_and_waits_without_blocking_gui(label_
     bridge.changed.connect(lambda update: completed.append("success"))
     bridge.failed.connect(lambda job, error: completed.append("failure"))
 
-    def update(path, label):
+    def update(path, label, **kwargs):
         entered.set()
         assert release.wait(5), "test did not release label writer"
         if failure:
@@ -720,7 +870,8 @@ def test_real_service_event_cap_keeps_polling_until_service_closed_is_consumed(
         assert bridge.is_closed and bridge.pending == 0
         window._poll_analysis_events()
         assert len(received) == 33
-        repository.update.assert_called_once_with("cap.wav", "OK")
+        repository.update.assert_called_once_with("cap.wav", "OK",
+            outbox_entry=(bridge._service._outbox.path, "cap-job"))
     finally:
         # Even a RED assertion must deliver the outstanding closure before teardown.
         window._poll_analysis_events()

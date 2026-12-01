@@ -121,13 +121,16 @@ def test_silent_sharpness_keeps_missing_values_and_failed_judgement(quality_task
     assert "CH1 测量值缺失" in prepared.issues
 
 
-def test_status_saved_by_existing_label_worker_and_read_after_restart(tmp_path):
-    from base.analysis_report_source import _build_candidate
+@pytest.mark.parametrize("verdict,complete,label", [
+    ("OK", True, "OK"), ("NG", True, "NG"),
+    ("OK", False, "not_labeled"), ("NG", False, "NG"),
+])
+def test_label_worker_commits_without_writing_judgement_csv(tmp_path, verdict, complete, label):
     root = tmp_path / "project"
-    wav = root / "model" / "sample" / "wav" / "audio.wav"
+    wav = root / "audio" / "not_labeled" / "audio.wav"
     wav.parent.mkdir(parents=True)
     wav.touch()
-    summary = judgement_summary([item("a")], [item("a"), item("b")])
+    summary = judgement_summary([item("a", verdict)], [item("a")] if complete else [item("a"), item("b")])
     calls, finished = [], Event()
     class Repository:
         def update(self, path, label):
@@ -135,16 +138,14 @@ def test_status_saved_by_existing_label_worker_and_read_after_restart(tmp_path):
             return "updated"
     service = AudioLabelSyncService(Repository(), lambda *args: finished.set())
     try:
-        service.submit(AudioLabelJob("task", str(wav), "not_labeled", str(wav.parent.parent), summary))
+        service.submit(AudioLabelJob("task", str(wav), audio_label_for_results({"judgement_summary": summary}),
+                                     str(root), summary))
         assert finished.wait(5)
     finally:
         service.begin_shutdown()
         service._thread.join(5)
-    candidate = _build_candidate(root, wav)
-    # Even a stale OK database field cannot erase the frozen completeness record.
-    assert replace(candidate, label="OK").result_text == "结果不完整"
-    assert candidate.data_status == "结果不完整"
-    assert calls == [(str(wav), "not_labeled")]
+    assert not list(root.rglob("analysis_judgement.csv"))
+    assert calls == [(str(wav), label)]
 
 
 def test_process_failure_uses_frozen_requirements(quality_task):
@@ -159,29 +160,6 @@ def test_quality_artifact_names_do_not_strip_user_channel_suffix():
     from base.analysis_artifact_names import parse_csv_artifact
     assert parse_csv_artifact(Path("custom_CH1_尖锐度汇总.csv")) == ("custom_CH1", "SHRP", "尖锐度汇总")
     assert parse_csv_artifact(Path("custom_CH1_尖锐度汇总_CH2.csv")) == ("custom_CH1", "SHRP", "尖锐度汇总")
-
-
-def test_status_save_failure_does_not_cancel_label_commit(tmp_path, monkeypatch):
-    import base.audio_label_sync as module
-    done, results, calls = Event(), [], []
-    class Repository:
-        def update(self, path, label):
-            calls.append(label)
-            return "committed"
-    def denied(*args):
-        raise OSError("read only")
-    monkeypatch.setattr(module, "write_csv_atomic", denied)
-    def complete(*args):
-        results.append(args)
-        done.set()
-    service = AudioLabelSyncService(Repository(), complete)
-    try:
-        service.submit(AudioLabelJob("id", "audio.wav", "OK", str(tmp_path), judgement_summary([item("a")])))
-        assert done.wait(5)
-    finally:
-        service.begin_shutdown()
-        service._thread.join(5)
-    assert calls == ["OK"] and results[0][1] == "committed" and isinstance(results[0][2], OSError)
 
 
 def test_daily_incomplete_results_use_three_categories_and_preserve_pass_rate():

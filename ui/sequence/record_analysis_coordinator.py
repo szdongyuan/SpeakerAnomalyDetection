@@ -1,8 +1,10 @@
 """Own record-view sessions while borrowing the host's resident analysis service."""
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
+from pathlib import Path
+from base.workbench_audio_paths import classified_audio_root
 from uuid import uuid4
 
 from base.record_analysis_request import RecordAnalysisRequestError, build_record_analysis_request
@@ -21,6 +23,7 @@ class _Session:
     presenter: object
     items: tuple = ()
     connections: list = field(default_factory=list)
+    waiting_for_file: bool = False
 
 
 @dataclass
@@ -29,6 +32,7 @@ class _Task:
     station_id: str
     condition_id: str
     session_id: str | None
+    permit: object = None
     provisional: bool = True
     buffered: list = field(default_factory=list)
 
@@ -41,7 +45,10 @@ class RecordAnalysisCoordinator:
     neither this object nor its views owns the injected service's lifecycle.
     """
 
-    def __init__(self, service, read_current_analysis, create_view, *, recent_task_capacity=128):
+    def __init__(self, service, read_current_analysis, create_view, *, recent_task_capacity=128,
+                 file_ownership=None, is_relocating_source=None):
+        self._file_ownership = file_ownership
+        self._is_relocating_source = is_relocating_source
         if type(recent_task_capacity) is not int or recent_task_capacity < 1:
             raise ValueError('recent_task_capacity must be a positive integer')
         self._service = service
@@ -67,16 +74,20 @@ class RecordAnalysisCoordinator:
             if previous.record_key == record_key:
                 previous.dialog.raise_()
                 previous.dialog.activateWindow()
+                if previous.waiting_for_file:
+                    previous.reference = reference
+                    self._retry(previous)
                 return previous.dialog
             self._close_session(previous.session_id)
         dialog, presenter = self._create_view(record, parent)
         analysis, version = self._read_current_analysis()
-        session_id, task_id = str(uuid4()), str(uuid4())
+        session_id = str(uuid4())
         session = _Session(session_id, parent_key, record_key, reference,
                            analysis, version, dialog, presenter)
         self._sessions[session_id] = session
         self._parents[parent_key] = session_id
         for signal, callback in (
+            (dialog.retry_requested, lambda: self._retry(session)),
             (dialog.view_closed, lambda: self._detach(session_id)),
             (dialog.destroyed, lambda *_: self._detach(session_id, destroyed=True)),
             (parent.destroyed, lambda *_: self._detach(session_id)),
@@ -85,22 +96,58 @@ class RecordAnalysisCoordinator:
             session.connections.append((signal, callback))
         dialog.show_record(record)
         dialog.show()
+        self._submit_view(session)
+        return dialog
+
+    def apply_wav_relocation(self, job):
+        for session in self._sessions.values():
+            if (session.waiting_for_file and job.record_key in (None, session.record_key)
+                    and Path(session.reference.wav_path) == job.source):
+                session.reference = replace(session.reference, wav_path=str(job.target))
+
+    def _retry(self, session):
+        if session.waiting_for_file and not self._closing:
+            session.waiting_for_file = False
+            session.dialog.set_retry_available(False)
+            self._submit_view(session)
+
+    def _submit_view(self, session):
+        reference, presenter = session.reference, session.presenter
+        session_id, task_id = session.session_id, str(uuid4())
         try:
-            request = build_record_analysis_request(reference, analysis, task_id)
+            request = build_record_analysis_request(reference, session.analysis, task_id)
         except RecordAnalysisRequestError as error:
             presenter.show_status('无法分析该记录', str(error))
-            return dialog
+            return
         session.items = request.items
         presenter.set_items(request.items)
         if not request.items:
             presenter.show_status('当前工况未配置分析项')
-            return dialog
+            return
         presenter.show_status('分析中')
         task = _Task(task_id, reference.station_id, reference.condition_id, session_id)
+        wav = Path(reference.wav_path)
+        if self._file_ownership is not None and classified_audio_root(wav):
+            if self._is_relocating_source and self._is_relocating_source(wav) and not wav.is_file():
+                reason = '录音正在归档，请稍后重试'
+            else:
+                task.permit = self._file_ownership.try_acquire_mutation((reference.wav_path,))
+                reason = '录音文件正在使用，请稍后重试'
+            if task.permit is None:
+                session.waiting_for_file = True
+                presenter.show_status('暂不能分析', reason)
+                session.dialog.set_retry_available(True)
+                return
         self._tasks[task_id] = task
-        receipt = self._service.submit_batch(request.payload)
+        try:
+            receipt = self._service.submit_batch(request.payload)
+        except Exception:
+            self._tasks.pop(task_id, None)
+            self._release_file(task)
+            raise
         if not receipt['accepted']:
             del self._tasks[task_id]
+            self._release_file(task)
             task.buffered.clear()
             detail = '\n'.join(
                 f"{issue.get('field_path', '')}: {issue['error_type']}: {issue['message']}"
@@ -108,12 +155,11 @@ class RecordAnalysisCoordinator:
             current = self._sessions.get(session_id)
             if current is not None:
                 current.presenter.show_status('分析未提交', detail)
-            return dialog
+            return
         task.provisional = False
         buffered, task.buffered = task.buffered, []
         for event in buffered:
             self.handle_analysis_event(event)
-        return dialog
 
     def handle_analysis_event(self, event):
         """Consume only owned task events; preserve the host's service events."""
@@ -138,6 +184,7 @@ class RecordAnalysisCoordinator:
             # Complete ownership before calling the presentation port: Qt/user
             # callbacks can reenter the host event path while content is updated.
             del self._tasks[task_id]
+            self._release_file(task)
             self._recent[task_id] = None
             while len(self._recent) > self._recent_capacity:
                 self._recent.popitem(last=False)
@@ -149,9 +196,17 @@ class RecordAnalysisCoordinator:
                 ))
         return True
 
+    def _release_file(self, task):
+        if task.permit is not None:
+            self._file_ownership.release_mutation(task.permit)
+            task.permit = None
+
     def begin_shutdown(self):
         """Detach views without shutting down or reconfiguring the borrowed service."""
         self._closing = True
+        # Shutdown stops relocation admission before detaching readers. No new move can race a final task.
+        for task in self._tasks.values():
+            self._release_file(task)
         for session_id in tuple(self._sessions):
             self._close_session(session_id)
         # Keep accepted identities until their terminal is consumed. service_closed
@@ -177,6 +232,7 @@ class RecordAnalysisCoordinator:
                 # Qt can already have deleted the emitting QObject. Its native
                 # connections are gone; our session is removed before cleanup.
                 self._logger.debug('Record analysis session %s: QObject already destroyed', session_id)
+        session.connections.clear()
         if not destroyed:
             session.presenter.dispose()
         for task in self._tasks.values():

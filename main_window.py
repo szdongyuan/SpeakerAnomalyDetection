@@ -13,8 +13,9 @@ from PyQt5.QtWidgets import QAction, QApplication, QLabel, QMainWindow, QStatusB
 from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox
 
 from base.log_manager import LogManager
-from base.db_manager import DataSave
-from base.audio_label_repository import AudioLabelRepository
+from base.db_manager import DataSave, sqlite_is_busy
+from base.audio_label_repository import AudioLabelRepository, AudioRecordNotFound
+from base.audio_label_outbox import AudioLabelOutbox
 from base.hardware_selection import restore_or_default
 from base.motor_workbench_config import MotorWorkbenchConfigRepository
 from base.workbench_round_counter import WorkbenchRoundCounter
@@ -23,7 +24,9 @@ from base.workbench_summary_store import WorkbenchSummaryStateError, WorkbenchSu
 from base.workbench_wav_details_store import WorkbenchWavDetailsStateError, WorkbenchWavDetailsStore
 from base.product_test_project_config import ProductTestProjectConfigManager
 from base.sound_device_manager import SoundDeviceManager
-from base.workbench_recording_archive import WorkbenchRecordingArchive
+from base.workbench_recording_archive import (
+    RecordingRegistration, WorkbenchRecordingArchive, WorkbenchRecordingArchiveError,
+)
 from base.workbench_recording_protocol import WorkbenchRecordingCompletion
 from consts import ui_style_const
 from consts.model_consts import DATABASE_PATH
@@ -42,6 +45,8 @@ from ui.sequence.sequence_widget import SequenceWindow
 from ui.sequence.workbench_editor_context import WorkbenchEditorContext
 from ui.vkinging_presentation import device_display_name, ve_failure_text
 from ui.workbench_recording_archive_bridge import WorkbenchRecordingArchiveBridge
+from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
+from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 
 
 class MainWindow(QMainWindow):
@@ -197,14 +202,26 @@ class MainWindow(QMainWindow):
             dialog.show_record(record)
             return dialog, RecordAnalysisPresenter(dialog)
 
-        self.workbench_controller.bind_record_analysis(RecordAnalysisCoordinator(
-            self.analysis_service, self.workbench_controller.get_current_analysis_snapshot,
-            create_record_view,
-        ))
-        self.audio_label_sync_bridge = AudioLabelSyncBridge(AudioLabelRepository(DATABASE_PATH), self)
+        self.audio_label_sync_bridge = AudioLabelSyncBridge(
+            AudioLabelRepository(DATABASE_PATH), self, outbox=AudioLabelOutbox(DATABASE_PATH))
         self.workbench_controller.bind_audio_label_sync(self.audio_label_sync_bridge.submit)
         self.audio_label_sync_bridge.failed.connect(self._on_audio_label_failed)
         self.audio_label_sync_bridge.closed.connect(self.close)
+        self.wav_relocation = WorkbenchRelocationBridge(
+            WorkbenchRecordingRelocation(DATABASE_PATH), self.raw_audio_csv_service,
+            self.workbench_controller.restored_wav_paths(), self,
+        )
+        record_analysis = RecordAnalysisCoordinator(
+            self.analysis_service, self.workbench_controller.get_current_analysis_snapshot,
+            create_record_view, file_ownership=self.raw_audio_csv_service,
+            is_relocating_source=self.wav_relocation.is_relocating_source,
+        )
+        self.workbench_controller.bind_record_analysis(record_analysis)
+        self.audio_label_sync_bridge.relocation_ready.connect(self.wav_relocation.submit)
+        self.wav_relocation.moved.connect(self.workbench_controller.apply_wav_relocation)
+        self.wav_relocation.moved.connect(record_analysis.apply_wav_relocation)
+        self.wav_relocation.failed.connect(self._on_relocation_failed)
+        self.wav_relocation.idle.connect(self.close)
         self._analysis_events_drained = False
         self._analysis_timer = QTimer(self)
         self._analysis_timer.setInterval(50)
@@ -229,9 +246,37 @@ class MainWindow(QMainWindow):
             if getattr(self, "_closing", False):
                 self.close()
 
+    def _on_relocation_failed(self, reason):
+        self.default_logger.warning("WAV 分类归档失败：%s", reason)
+        self.statusBar().showMessage(f"WAV 分类归档失败：{reason}")
+
+    def _submit_recording_archive(self, completion, product, recorded_on, callback):
+        def after_first_attempt(request_id, error):
+            if isinstance(error, WorkbenchRecordingArchiveError) and sqlite_is_busy(error.__cause__):
+                registration = RecordingRegistration.from_completion(completion, product, recorded_on)
+                self.default_logger.warning("首次入库暂忙，后台重试：%s（%s）", registration.wav_paths, error)
+                # Queue registration before analysis can submit a verdict for these WAVs.
+                try:
+                    self.audio_label_sync_bridge.submit(registration)
+                except (RuntimeError, OSError) as submit_error:
+                    error = submit_error
+                else:
+                    error = None
+            callback(request_id, error)
+
+        self._workbench_archive_bridge.submit(completion, product, recorded_on, after_first_attempt)
+
     def _on_audio_label_failed(self, job, error):
+        if isinstance(job, RecordingRegistration):
+            detail = f"录音已保存，未能加入音频管理：{'、'.join(job.wav_paths)}（{error}）"
+            self.default_logger.error("%s", detail)
+            self.statusBar().showMessage(detail)
+            return
         self.default_logger.warning("Audio label task %s (%s): %s", job.task_id, job.wav_path, error)
-        self.statusBar().showMessage(f"音频标签保存失败：{error}")
+        if isinstance(error, AudioRecordNotFound):
+            self.statusBar().showMessage(f"音频管理中没有这条录音，判定 {job.label} 未写入：{job.wav_path}")
+        else:
+            self.statusBar().showMessage(f"音频标签保存失败：{error}")
 
     def _activate_analysis_runtime(self):
         if self._analysis_timer.isActive() or getattr(self, "_closing", False):
@@ -333,7 +378,8 @@ class MainWindow(QMainWindow):
         sequence = self.sequence_window
         controller.tcp_result_callback = sequence.toolsbar.tcp_dialog.publish_result
         device = self.workbench_recording_device
-        self._workbench_archive_bridge = WorkbenchRecordingArchiveBridge(WorkbenchRecordingArchive(DATABASE_PATH), self)
+        self._workbench_archive_bridge = WorkbenchRecordingArchiveBridge(
+            WorkbenchRecordingArchive(DATABASE_PATH, timeout=0), self)
         self._workbench_archive_close_state = "new"
         self._workbench_archive_close_check.connect(self._finish_workbench_archive_close_check, Qt.QueuedConnection)
         self._workbench_archive_bridge.idle.connect(self._resume_close_after_workbench_archive)
@@ -353,7 +399,7 @@ class MainWindow(QMainWindow):
             notify_error=lambda detail: QMessageBox.warning(self, "工作台录制", detail),
             completed=self.workbench_recording_completed.emit,
             notify_cleanup_error=lambda detail: self.statusBar().showMessage(detail),
-            submit_archive=self._workbench_archive_bridge.submit,
+            submit_archive=self._submit_recording_archive,
             notify_archive_error=lambda detail: self.statusBar().showMessage(detail),
             is_closing=lambda: getattr(self, "_closing", False),
             ve_calibration_store=self.ve_calibration_store,
@@ -1042,19 +1088,31 @@ class MainWindow(QMainWindow):
         )
 
     def on_audio_manager_init(self):
+        relocation = getattr(self, "wav_relocation", None)
+        bridge = getattr(self, "audio_label_sync_bridge", None)
+        guards = {}
+        if relocation is not None:
+            guards["is_relocating"] = relocation.is_relocating
+        if bridge is not None:
+            guards["is_saving"] = lambda path: (
+                self.workbench_controller.is_saving_recording(path) or bridge.is_saving(path))
         dlg = ArchiveAudioDataDialog(
             LogManager.set_log_handler("core"),
             raw_audio_csv_service=self.raw_audio_csv_service,
-            recording_service=self.recording_bridge.service)
-        bridge = getattr(self, "audio_label_sync_bridge", None)
+            recording_service=self.recording_bridge.service,
+            **guards)
         if bridge is None:
             dlg.exec()
             return
         connection = bridge.changed.connect(dlg.apply_audio_label_update)
+        if relocation is not None:
+            relocation_connection = relocation.moved.connect(dlg.apply_wav_relocation)
         try:
             dlg.exec()
         finally:
             bridge.changed.disconnect(connection)
+            if relocation is not None:
+                relocation.moved.disconnect(relocation_connection)
 
 
     def on_ai_model_manager(self):
@@ -1269,6 +1327,9 @@ class MainWindow(QMainWindow):
         sequence = getattr(self, "sequence_window", None)
         if not getattr(self, "_closing", False):
             self._closing = True
+            relocation = getattr(self, "wav_relocation", None)
+            if relocation is not None:
+                relocation.shutdown()
             if getattr(self, "workbench_controller", None) is not None:
                 self.workbench_controller.stop_automatic_execution()
             if getattr(self, "_analysis_timer", None) is not None:
@@ -1337,6 +1398,11 @@ class MainWindow(QMainWindow):
                     f"正在保存音频标签（剩余任务 {labels.pending} 个），等待资源释放后退出…")
                 event.ignore()
                 return
+
+        relocation = getattr(self, "wav_relocation", None)
+        if relocation is not None and not relocation.shutdown():
+            event.ignore()
+            return
 
         summary_store = getattr(self, "_workbench_summary_store", None)
         details_store = getattr(self, "_workbench_wav_details_store", None)

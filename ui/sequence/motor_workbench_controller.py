@@ -28,6 +28,7 @@ from base.workbench_config_values import WorkbenchChannel, WorkbenchCondition
 from base.workbench_round_counter import WorkbenchRoundCounter
 from base.workbench_wav_details_store import WavDetailsRow, WorkbenchWavDetailsSnapshot
 from base.workbench_wav_state import WorkbenchWavState
+from base.workbench_audio_paths import analysis_root
 from base.workbench_round_store import RoundSnapshot, WorkbenchRoundStateError
 from base.workbench_summary_store import WorkbenchSummarySnapshot
 from base.workbench_configuration_loader import WorkbenchConfiguration, WorkbenchConfigurationError
@@ -170,6 +171,7 @@ class MotorWorkbenchController:
         self._analysis_active = False
         self._analysis_closing = False
         self._analysis_tasks = {}
+        self._registering_wavs = set()
         self._latest_analysis_tasks = {}
         self._recording_key = None
         self._configuration_revision = 0
@@ -478,6 +480,28 @@ class MotorWorkbenchController:
         self._last_summary_day = day
         return snapshot
 
+    def restored_wav_paths(self):
+        baseline = self._wav_details_baseline
+        return tuple(row.record.analysis_reference.wav_path for row in baseline.rows
+                     if row.record.analysis_reference is not None) if baseline else ()
+
+    def apply_wav_relocation(self, job):
+        changed = self._wav_state.relocate(job.source, job.target, job.record_key)
+        baseline = self._wav_details_baseline
+        if baseline:
+            rows = []
+            for row in baseline.rows:
+                ref = row.record.analysis_reference
+                if ref and Path(ref.wav_path) == job.source and job.record_key in (None, row.key):
+                    ref = replace(ref, wav_path=str(job.target))
+                    row = replace(row, record=replace(row.record, analysis_reference=ref))
+                    changed = True
+                rows.append(row)
+            if changed:
+                self._wav_details_baseline = replace(baseline, rows=tuple(rows))
+        if changed:
+            self._refresh_live_wav_details(datetime.now().date())
+
     def bind_wav_details(
         self, set_daily_wav_records: Callable | None, *,
         baseline: WorkbenchWavDetailsSnapshot | None = None, day: date | None = None,
@@ -568,6 +592,10 @@ class MotorWorkbenchController:
         if events:
             self.refresh_recording_state()
 
+    def is_saving_recording(self, path):
+        return (path in self._registering_wavs or
+                any(Path(context["wav_path"]) == path for context in self._analysis_tasks.values()))
+
     def _authenticated_analysis_payload(self, event, context):
         """Authenticate raw identities before forwarding merges the task context."""
         task_id = event["task_id"]
@@ -657,6 +685,7 @@ class MotorWorkbenchController:
                 task_id, context["wav_path"],
                 audio_label_for_results(payload),
                 context.get("result_directory", ""), payload.get("judgement_summary"),
+                (context["request_id"], context["station_id"]),
             ))
         if self._round_counter is not None:
             self._update_round_counter(
@@ -733,11 +762,10 @@ class MotorWorkbenchController:
             })
             return
         try:
-            # Published WAVs are under <project>/audio. Pass the project root;
-            # analysis owns the sibling csv/<WAV stem> output directory.
+            # The CSV result root is independent of the WAV category.
             directories = {
                 (context.request_id, station.station_id): str(
-                    Path(station.path).parent.parent)
+                    analysis_root(station.path))
                 for station in item.completion.stations
             }
             payload = build_analysis_payload((item,), result_directories=directories)
@@ -1200,18 +1228,26 @@ class MotorWorkbenchController:
             ) for station in result.stations},
         ):
             self._refresh_live_wav_details(datetime.now().date())
+        paths = tuple(Path(station.path) for station in result.stations)
+        self._registering_wavs.update(paths)
+
+        def finish_registration(request_id, error):
+            try:
+                self._recording_archived(request_id, result, error)
+            finally:
+                self._registering_wavs.difference_update(paths)
+
         try:
             result = replace(result, station_barcodes=attempt.round_context.station_barcodes)
             self._recording.submit_archive(
-                result, attempt.product_name, attempt.recorded_on,
-                lambda request_id, error: self._recording_archived(request_id, result, error),
+                result, attempt.product_name, attempt.recorded_on, finish_registration,
             )
         except Exception as error:
             if self._recording_requests.get(attempt.request_id) is not archiving:
                 # A synchronous callback already finished archival. Preserve consumer errors.
                 raise
             logging.getLogger("core").exception("Could not submit workbench archive %s", result.request_id)
-            self._recording_archived(result.request_id, result, error)
+            finish_registration(result.request_id, error)
 
     def _recording_archived(self, request_id, result, error):
         attempt = self._recording_requests.get(request_id)

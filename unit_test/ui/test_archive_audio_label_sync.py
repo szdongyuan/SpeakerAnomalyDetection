@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -7,6 +8,7 @@ from PyQt5.QtWidgets import QAbstractItemView
 
 from base.audio_label_repository import AudioLabelUpdate
 from base.recording_management import RecordingManager
+from base.workbench_recording_relocation import WavRelocation
 from consts import error_code
 from consts.running_consts import DEFAULT_DIR
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
@@ -300,6 +302,24 @@ def test_final_filtered_row_leaving_clears_selection_and_all_select(archive):
     assert window.model().item(0, 4).text() == "NG"
     assert not window.select_wave_data
     assert window.data_view.is_send_signal
+
+
+def test_open_archive_plays_relocated_selection(archive, tmp_path):
+    window, playback, rows, _, query = archive
+    source = tmp_path / "motor" / "audio" / "not_labeled" / "A.wav"
+    row = rows[0]
+    window.all_audio_data[0] = (row[0], str(source), *row[2:])
+    window.load_audio_data_to_view()
+    window.set_all_checkboxes_checked([0], True)
+    job = WavRelocation.from_label(AudioLabelUpdate(row[0], str(source), "NG"))
+    job.target.parent.mkdir(parents=True)
+    job.target.write_bytes(b"recording")
+    window.apply_wav_relocation(job)
+    assert Path(window.select_wave_data["0"][1]) == job.target
+    assert window.model().item(0, window._analysis_btn_col).data(Qt.UserRole) == (row[0], job.new_db_path)
+    window._on_play_button_clicked(0)
+    assert Path(playback.start_audio_playback.call_args.args[0]) == job.target
+    query.assert_not_called()
 
 
 def test_hidden_cached_record_update_refreshes_cache_without_adding_ineligible_row(archive):

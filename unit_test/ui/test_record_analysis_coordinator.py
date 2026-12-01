@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import Mock
 import weakref
 import gc
 
@@ -41,11 +42,15 @@ class Signal:
 class Dialog:
     def __init__(self):
         self.view_closed = Signal()
+        self.retry_requested = Signal()
         self.destroyed = Signal()
         self.shown = self.raised = self.activated = self.closes = 0
 
     def show_record(self, record):
         self.record = record
+
+    def set_retry_available(self, available):
+        self.retry_available = available
 
     def show(self):
         self.shown += 1
@@ -159,6 +164,53 @@ def test_wav_details_restart_opens_saved_wav_readonly(ports, restored_wav_record
     assert task['wav_path'] == ports.record.analysis_reference.wav_path
     assert (task['station_id'], task['condition_id']) == ('source', 'condition')
     assert task['persist_artifacts'] is False and task['analysis_result_directory'] is None
+
+
+@pytest.mark.parametrize('via_button', [True, False])
+def test_busy_view_retries_same_window_with_relocated_wav(ports, tmp_path, via_button):
+    old = tmp_path / 'audio' / 'not_labeled' / 'A.wav'
+    new = old.parents[1] / 'NG' / old.name
+    ref = replace(ports.record.analysis_reference, wav_path=str(old))
+    before = replace(ports.record, analysis_reference=ref)
+    after = replace(before, analysis_reference=replace(ref, wav_path=str(new)))
+    ledger = Mock()
+    ledger.try_acquire_mutation.side_effect = [None, object()]
+    ports.coordinator._file_ownership = ledger
+    dialog = ports.coordinator.open_record(before, ports.parent)
+    assert dialog.retry_available and not ports.service.payloads
+    if via_button:
+        ports.coordinator.apply_wav_relocation(SimpleNamespace(source=old, target=new, record_key=ref.record_key))
+        dialog.retry_requested.emit()
+    else:
+        assert ports.coordinator.open_record(after, ports.parent) is dialog
+    assert not dialog.retry_available
+    assert ports.coordinator.open_record(after, ports.parent) is dialog
+    payload, = ports.service.payloads
+    assert payload['tasks'][0]['wav_path'] == str(new)
+    assert ledger.try_acquire_mutation.call_count == 2
+
+
+def test_view_waits_for_relocation_of_missing_source_and_retries_on_user_click(ports, tmp_path):
+    old = tmp_path / 'audio' / 'not_labeled' / 'A.wav'
+    new = old.parents[1] / 'NG' / old.name
+    new.parent.mkdir(parents=True)
+    new.write_bytes(b'archived')
+    ref = replace(ports.record.analysis_reference, wav_path=str(old))
+    record = replace(ports.record, analysis_reference=ref)
+    ledger = Mock()
+    ports.coordinator._file_ownership = ledger
+    ports.coordinator._is_relocating_source = lambda path: path == old
+    dialog = ports.coordinator.open_record(record, ports.parent)
+    dialog.retry_requested.emit()
+    assert dialog.retry_available and '正在归档' in ports.views[0][1].statuses[-1][1]
+    ledger.try_acquire_mutation.assert_not_called()
+    ports.coordinator.apply_wav_relocation(SimpleNamespace(source=old, target=new, record_key=ref.record_key))
+    assert not ports.service.payloads
+    dialog.retry_requested.emit()
+    assert not dialog.retry_available
+    payload, = ports.service.payloads
+    assert payload['tasks'][0]['wav_path'] == str(new)
+    ledger.try_acquire_mutation.assert_called_once_with((str(new),))
 
 
 def test_wav_details_restart_reports_incompatible_config_on_open(ports, restored_wav_record):

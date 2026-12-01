@@ -188,7 +188,6 @@ class MotorDailyDetailsDialog(QDialog):
             for station_id in self._store.station_ids:
                 self.station_combo.addItem(f"工位 {station_id}", station_id)
             self.station_combo.setCurrentIndex(self.station_combo.findData(self._station_id))
-        self._page = 1
         self._show_page()
 
     def _update_summary(self):

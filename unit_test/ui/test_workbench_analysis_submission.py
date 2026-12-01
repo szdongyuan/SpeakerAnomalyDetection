@@ -152,8 +152,8 @@ def test_submit_only_after_success_and_use_published_paths(submission):
     assert {t["station_id"]: t["wav_path"] for t in payload["tasks"]} == saved
     for task in payload["tasks"]:
         wav = Path(task["wav_path"])
-        assert wav.parent.name == "audio"
-        assert task["analysis_result_directory"] == str(wav.parent.parent)
+        assert wav.parent.name == "not_labeled"
+        assert task["analysis_result_directory"] == str(wav.parents[2])
         assert "analysis_config" not in task
     w.complete()  # Duplicate recording completion must not submit again.
     assert len(service.submissions) == 1
@@ -447,7 +447,7 @@ def test_four_stations_two_conditions_read_saved_wavs(recording_workbench, tmp_p
                     assert float(row["总体声压级dB"]) == pytest.approx(value, abs=0.001)
                     csv_paths.append(path)
         assert len(set(csv_paths)) == 16
-        expected_directories = {wav.parent.parent / "csv" / wav.stem for wav in originals}
+        expected_directories = {wav.parents[2] / "csv" / "not_labeled" / wav.stem for wav in originals}
         assert {path.parent for path in csv_paths} == expected_directories
         for event in results:
             for item in event["payload"]["instance_results"]:

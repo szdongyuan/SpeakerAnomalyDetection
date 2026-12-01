@@ -11,6 +11,7 @@ from base.analysis_artifact_names import (
     split_segment_channel,
 )
 from base.audio_record_filter import natural_sort_key, parse_audio_filter_metadata
+from base.workbench_audio_paths import classified_audio_root, saved_csv_directory
 from base.spl_csv_schema import resolve_overall_spl_csv_columns
 from consts.running_consts import DEFAULT_DIR
 
@@ -91,16 +92,20 @@ def item_channels(item, scalars=()):
 def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
                                cancel_requested=None):
     wav = Path(os.path.abspath(Path(application_root) / wav_path))
-    metadata = parse_audio_filter_metadata(str(wav))
-    if metadata.project_key is None:
-        return SavedRecordingResults(str(wav), issues=("无法定位这条录音的分析结果目录",))
-    relative = wav.relative_to(Path(metadata.project_key)).parts
-    project = wav.parents[len(relative) - 1]
-    sample = project / relative[0] / relative[1]
+    audio = classified_audio_root(wav)
+    if audio is not None:
+        sample = audio.parent
+    else:
+        metadata = parse_audio_filter_metadata(str(wav))
+        if metadata.project_key is None:
+            return SavedRecordingResults(str(wav), issues=("无法定位这条录音的分析结果目录",))
+        relative = wav.relative_to(Path(metadata.project_key)).parts
+        project = wav.parents[len(relative) - 1]
+        sample = project / relative[0] / relative[1]
     states, directories, issues = {}, [], []
     for kind, directory in (
         ("分析图片", sample / "images" / wav.stem),
-        ("分析数据", sample / "csv" / wav.stem),
+        ("分析数据", saved_csv_directory(wav, sample)),
     ):
         _check_cancel(cancel_requested)
         try:

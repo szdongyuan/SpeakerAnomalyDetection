@@ -10,6 +10,7 @@ from base.analysis_csv_exporter import (
 )
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.csv_writer import write_csv_atomic
+from base.workbench_audio_paths import analysis_csv_directory
 
 from .results import error_record
 
@@ -56,7 +57,7 @@ def _csv_path(task, instance, suffix):
     if not root.is_absolute():
         raise ValueError("分析结果目录必须是绝对路径")
     # The supplied directory is a result root, independent of the WAV parent.
-    directory = root / "csv" / Path(task.wav_path).stem
+    directory = analysis_csv_directory(task.wav_path, root)
     label = _item_file_label(instance.config_key)
     # Windows ignores case; distinct item names may also sanitize to one label.
     if any(

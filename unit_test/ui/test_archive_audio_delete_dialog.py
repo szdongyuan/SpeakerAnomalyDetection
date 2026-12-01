@@ -1,4 +1,6 @@
 import os
+import sqlite3
+from contextlib import closing
 from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -9,7 +11,9 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox
 
 from base.audio_record_filter import parse_audio_filter_metadata
+from base.raw_audio_csv_tasks import CsvTaskLedger
 from base.recording_management import RecordingManager
+from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 from consts import error_code
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
 from ui.archive_audio_delete_dialog import ArchiveAudioDeleteDialog
@@ -80,6 +84,39 @@ def test_only_missing_files_use_short_remove_prompt(qapp, recording_count):
     dialog.close()
 
 
+@pytest.mark.parametrize("busy_at", ["open", "confirm", "other_record"])
+@pytest.mark.parametrize("operation", ["save", "relocate"])
+def test_delete_checks_selected_record_before_and_after_confirmation(archive, monkeypatch, busy_at, operation):
+    window, first, second, database_delete = archive
+    first_key, second_key = (first["wav"], second["wav"]) if operation == "save" else (0, 1)
+    busy = {second_key}
+    if busy_at == "open":
+        busy.add(first_key)
+    if operation == "save":
+        window._is_saving = busy.__contains__
+    else:
+        window._is_relocating = busy.__contains__
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+
+    def confirm(dialog):
+        assert busy_at != "open"
+        if busy_at == "confirm":
+            busy.add(first_key)
+        return dialog.Accepted
+
+    monkeypatch.setattr(ArchiveAudioDeleteDialog, "exec", confirm)
+    window.on_clicked_delete_btn()
+    if busy_at == "other_record":
+        database_delete.assert_called_once_with([0])
+        assert not first["wav"].exists()
+    else:
+        expected = "结果正在保存" if operation == "save" else "正在归档"
+        assert first["wav"].is_file() and expected in warning.call_args.args[-1]
+        database_delete.assert_not_called()
+    assert second["wav"].is_file()
+
+
 def test_cancel_changes_no_files_records_selection_or_playback(archive, monkeypatch):
     window, first, second, database_delete = archive
     selected = dict(window.select_wave_data)
@@ -91,6 +128,48 @@ def test_cancel_changes_no_files_records_selection_or_playback(archive, monkeypa
     assert all(path.exists() for path in (*first.values(), *second.values()))
     database_delete.assert_not_called()
     stop.assert_not_called()
+
+
+def test_relocation_during_confirmation_requires_new_confirmation(qapp, tmp_path, monkeypatch):
+    wav = tmp_path / "product" / "audio" / "not_labeled" / "2026-12-01_12-00-00-000_S1_C1_M_001.wav"
+    wav.parent.mkdir(parents=True)
+    wav.write_bytes(b"wav")
+    csv = tmp_path / "product" / "csv" / "not_labeled" / wav.stem / "fft.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_text("FFT")
+    db = tmp_path / "audio.db"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE audio_data_table(audio_data_id PRIMARY KEY, file_path UNIQUE, labels)")
+        conn.execute("INSERT INTO audio_data_table VALUES(?,?,?)", ("A", wav.as_posix(), "NG"))
+    row = ("A", wav.as_posix(), "M", 44100, "2026-12-01", "NG", None, None)
+    monkeypatch.setattr(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, [row]))
+    monkeypatch.setattr(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
+    window = ArchiveAudioDataDialog(Mock(), raw_audio_csv_service=CsvTaskLedger())
+    window.recording_manager.db_path = str(db)
+    repo = WorkbenchRecordingRelocation(db)
+    [job], _ = repo.discover()
+    prompts = []
+    def confirm(dialog):
+        prompts.append(" ".join(label.text() for label in dialog.findChildren(QLabel)))
+        if len(prompts) == 1:
+            repo.relocate(job)
+        return dialog.Accepted
+    monkeypatch.setattr(ArchiveAudioDeleteDialog, "exec", confirm)
+    notice = Mock()
+    monkeypatch.setattr(QMessageBox, "information", notice)
+    try:
+        window.all_selected_checkbox.click()
+        window.on_clicked_delete_btn()
+        assert "重新确认" in notice.call_args.args[-1]
+        assert job.target.is_file() and repo._row(job) == (job.new_db_path, "NG")
+        window.on_clicked_delete_btn()
+        assert len(prompts) == 2 and prompts[0] == prompts[1]
+        assert "录音 WAV：1 个文件" in prompts[1]
+        assert "分析结果数据（CSV）：1 个文件" in prompts[1]
+        assert repo._row(job) is None and not job.target.exists()
+        assert not (csv.parents[2] / "NG" / wav.stem / csv.name).exists()
+    finally:
+        window.close()
 
 
 @pytest.mark.parametrize("missing_wav", [False, True])

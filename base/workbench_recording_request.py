@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import PureWindowsPath
 
 from base.file_ops import FileOps
+from base.workbench_audio_paths import UNLABELED
 from base.play_and_record import resolve_startup_trim_samples
 from base.product_model_validation import validate_product_model
 from base.recording_calibration_snapshot import build_recording_wav_calibration_metadata
@@ -226,7 +227,7 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         wav_directory = os.path.join(
             _recording_root(result_root_directory),
             _safe_name(project_name, "产品"),
-            "audio",
+            "audio", UNLABELED,
         )
         timestamp = recorded_at.strftime("%Y-%m-%d_%H-%M-%S-") + f"{recorded_at.microsecond // 1000:03d}"
         names = tuple(_station_wav_names(

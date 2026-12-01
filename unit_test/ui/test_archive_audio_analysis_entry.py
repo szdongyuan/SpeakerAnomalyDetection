@@ -3,16 +3,82 @@ from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QMessageBox
 
 from base.recording_management import RecordingManager
+from base.raw_audio_csv_tasks import CsvTaskLedger
+from base.workbench_recording_relocation import relocation_journal
 from consts import error_code
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
 from unit_test.base.test_audio_analysis_result_source import recording
 from unit_test.ui.archive_audio_filter_fakes import use_legacy_filter_metadata
 from unit_test.ui.test_archive_audio_analysis_dialog import wait_until, close_view
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_open_csv_view_holds_wav_until_loader_closes(ui_qapp, tmp_path, monkeypatch, queued):
+    use_legacy_filter_metadata(monkeypatch)
+    wav = tmp_path / "product" / "audio" / "not_labeled" / "A.wav"
+    wav.parent.mkdir(parents=True)
+    if queued:
+        wav.touch()
+    relocation_journal(wav.parents[1], "id" if queued else "other-id").touch()
+    rows = [("id", str(wav), "m", 44100, "2026-11-30", "not_labeled", None, None)]
+    monkeypatch.setattr(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, rows))
+    monkeypatch.setattr(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
+    ledger = CsvTaskLedger()
+    notice = Mock()
+    monkeypatch.setattr(QMessageBox, "information", notice)
+    window = ArchiveAudioDataDialog(Mock(), raw_audio_csv_service=ledger, is_relocating=lambda record_id: queued)
+    try:
+        window._show_saved_analysis(window.model().index(0, window._analysis_btn_col))
+        dialog = window._analysis_dialog
+        assert dialog is not None
+        notice.assert_not_called()
+        assert ledger.try_acquire_mutation((str(wav),)) is None
+        close_view(dialog)
+        permit = ledger.try_acquire_mutation((str(wav),))
+        assert permit is not None
+        ledger.release_mutation(permit)
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_moved_wav_blocks_reads_before_file_permit(ui_qapp, tmp_path, monkeypatch, restarted):
+    use_legacy_filter_metadata(monkeypatch)
+    old = tmp_path / "product" / "audio" / "not_labeled" / "A.wav"
+    pending = {"B"} if restarted else {"A"}
+    if restarted:
+        old.parent.mkdir(parents=True)
+        relocation_journal(old.parents[1], "A").touch()
+    other = old.with_name("B.wav")
+    rows = [(key, str(path), "m", 44100, "2026-12-01", "NG", None, None)
+            for key, path in (("B", other), ("A", old))]
+    monkeypatch.setattr(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, rows))
+    monkeypatch.setattr(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
+    notice = Mock()
+    monkeypatch.setattr(QMessageBox, "information", notice)
+    ownership = Mock(wraps=CsvTaskLedger())
+    window = ArchiveAudioDataDialog(Mock(), raw_audio_csv_service=ownership, is_relocating=pending.__contains__)
+    try:
+        window.is_filter_flag = True
+        window.filter_audio_data = [rows[1]]
+        window.load_audio_data_to_view()
+        notice.assert_not_called()
+        start = Mock()
+        monkeypatch.setattr(window.playback_controller, "start_audio_playback", start)
+        window._on_play_button_clicked(0)
+        window._show_saved_analysis(window.model().index(0, window._analysis_btn_col))
+        assert [call.args[-1] for call in notice.call_args_list] == ["这条录音的文件位置尚未更新，请稍后重试。"] * 2
+        start.assert_not_called()
+        assert window._analysis_dialog is None
+        ownership.try_acquire_mutation.assert_not_called()
+    finally:
+        window.close()
 
 
 def test_current_row_after_filter_order_and_all_display(tmp_path, monkeypatch):

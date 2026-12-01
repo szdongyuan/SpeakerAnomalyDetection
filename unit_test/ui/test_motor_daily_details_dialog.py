@@ -224,7 +224,7 @@ def test_paging_and_filters_reset_scroll_and_recalculate_pages(make_dialog, qt_a
     assert dialog.table.rowCount() == 1
 
 
-def test_refresh_replaces_summary_options_and_resets_page_preserving_conditions(make_dialog, qt_app):
+def test_refresh_replaces_summary_options_and_preserves_page_and_filters(make_dialog, qt_app):
     dialog, store, _ = make_dialog(123)
     dialog.station_combo.setCurrentIndex(dialog.station_combo.findData(1))
     dialog.result_combo.setCurrentIndex(dialog.result_combo.findData("OK"))
@@ -237,11 +237,11 @@ def test_refresh_replaces_summary_options_and_resets_page_preserving_conditions(
     store.replace(records, day)
     dialog.refresh_records()
     qt_app.processEvents()
-    assert dialog._page == 1
+    assert dialog._page == 2
     assert dialog.station_combo.currentData() == 1
     assert dialog.result_combo.currentData() == "OK"
     assert dialog.search_edit.text() == " cAsE "
-    assert dialog.page_label.text() == "1 / 2"
+    assert dialog.page_label.text() == "2 / 2"
     assert dialog.date_label.text() == "2026-11-03"
     assert [dialog.total_label.text(), dialog.ok_label.text(), dialog.ng_label.text(),
             dialog.unmarked_label.text(), dialog.rate_label.text()] == ["66", "22", "22", "22", "33.3%"]
@@ -263,6 +263,18 @@ def test_refresh_replaces_summary_options_and_resets_page_preserving_conditions(
     assert dialog.empty_label.isVisible()
     assert dialog.total_label.text() == "0"
     assert dialog.rate_label.text() == "--"
+
+
+def test_refresh_clamps_removed_page_to_last_remaining_page(make_dialog):
+    dialog, store, _ = make_dialog(45)
+    dialog.next_button.click()
+    dialog.next_button.click()
+    assert dialog.page_label.text() == "3 / 3"
+    day = store.record_date
+    store.replace(make_daily_wav_records(25, day), day)
+    dialog.refresh_records()
+    assert dialog.page_label.text() == "2 / 2"
+    assert dialog.table.rowCount() == 5
 
 
 def test_refresh_search_is_literal_and_order_keeps_duplicate_records(make_dialog):
