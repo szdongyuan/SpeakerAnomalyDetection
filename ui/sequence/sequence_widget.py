@@ -83,7 +83,6 @@ from ui.sequence.channel_plot_workspace import ChannelPlotWorkspace
 from ui.sequence.sequence_tools_bar import SequenceToolsBar
 from ui.sequence.sn_regex_manage_dialog import SnRegexManageDialog
 from ui.signal_analysis_window import AnalysisResultSummaryWindow, get_class_mapping
-from base.i18n import tr_
 from base.polarity_messages import reason_text
 from base.polarity_reference import validate_polarity_setup
 from ui.sequence.sequencement_count_board import SequenceCountBoard
@@ -2619,7 +2618,7 @@ class SequenceWindow(QWidget):
                         self.sequence_config[0]["seq1"]["acq"]["mode"], DEFAULT_DIR,
                         int(input_channels[0]))
                 except (ValueError, OSError, KeyError, RuntimeError) as error:
-                    raise ValueError(tr_("极性检测") + ": " + reason_text(error)) from error
+                    raise ValueError("极性检测" + ": " + reason_text(error)) from error
         except Exception as e:
             self.default_logger.error(f"reset_work_pram_error: {e}")
             self._clear_pending_recorded_count()

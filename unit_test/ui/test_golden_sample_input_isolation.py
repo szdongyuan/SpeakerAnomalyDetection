@@ -231,7 +231,7 @@ def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accept
     operation.analysis_cfg.clear()
     operation.analysis_cfg.update(display_sequence=["POL1"], POL1={"type": "POL", "golden_sample_checked": True})
     operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
-    operation.namespace.update(tr_=lambda text: text, reason_text=str,
+    operation.namespace.update(reason_text=str,
                                create_reference_metadata=create_reference_metadata,
                                reference_wav_path_for_json=reference_wav_path_for_json,
                                is_supported_polarity_stimulus=is_supported_polarity_stimulus)
@@ -303,7 +303,7 @@ def test_pol_golden_save_across_drives_preserves_readable_wav(tmp_path):
     operation.analysis_cfg.clear()
     operation.analysis_cfg.update(display_sequence=["POL1"], POL1={"type": "POL", "golden_sample_checked": True})
     operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
-    operation.namespace.update(tr_=lambda text: text, reason_text=str,
+    operation.namespace.update(reason_text=str,
         create_reference_metadata=create_reference_metadata,
         is_supported_polarity_stimulus=is_supported_polarity_stimulus,
         reference_wav_path_for_json=reference_wav_path_for_json)

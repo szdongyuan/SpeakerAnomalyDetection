@@ -8,7 +8,6 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout
 
 from base.core_algorithm.polarity import compare_polarity, indeterminate
 from base.data_struct.data_deal_struct import DataDealStruct
-from base.i18n import tr_
 from base.polarity_messages import STATUS_LABELS, reason_text
 from base.polarity_reference import load_reference
 from consts.running_consts import DEFAULT_DIR
@@ -30,7 +29,7 @@ class PolarityAnalysisWindow(QWidget):
         self.plot = pg.PlotWidget()
         self.plot.setBackground("white")
         self.plot.addLegend()
-        self.plot.setLabel("bottom", tr_("时间"), units="s")
+        self.plot.setLabel("bottom", "时间", units="s")
         layout.addWidget(self.plot)
 
     def calculate_polarity(self):
@@ -49,10 +48,10 @@ class PolarityAnalysisWindow(QWidget):
             # Downsample only the preview; preserve both signs and original levels.
             step = max(1, len(golden) // 5000)
             time = np.arange(len(golden))[::step] / self.data_struct.sample_rate
-            self.plot.plot(time, golden[::step], pen=pg.mkPen("#2274a5"), name=tr_("黄金波形"))
+            self.plot.plot(time, golden[::step], pen=pg.mkPen("#2274a5"), name="黄金波形")
             offset = (self.result.get("delay_ms") or 0) / 1000
             self.plot.plot(np.arange(len(measured))[::step] / self.data_struct.sample_rate - offset,
-                           measured[::step], pen=pg.mkPen("#d95f02"), name=tr_("待测波形"))
+                           measured[::step], pen=pg.mkPen("#d95f02"), name="待测波形")
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, OverflowError) as error:
             reason = "invalid_parameters" if isinstance(error, OverflowError) else str(error)
             self.result = indeterminate(reason if reason in ("invalid_parameters", "invalid_reference",

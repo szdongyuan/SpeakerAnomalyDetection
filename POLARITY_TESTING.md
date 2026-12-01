@@ -21,8 +21,6 @@ Changing the stimulus waveform, sample rate or input channel requires a matching
 
 TCP and MES retain the existing overall OK/NG protocol. The analysis window shows the reason for NG. Excel's selected POL test output contains polarity, result, correlation, delay and reason. Existing configurations without POL are unaffected.
 
-The optional `SPEAKER_LANGUAGE=en_US` environment variable selects English translations for the new polarity controls; the rest of the application's existing UI keeps its current language.
-
 ## Build and diagnostics
 
 Build with the existing project environment from the feature branch:
@@ -31,6 +29,6 @@ Build with the existing project environment from the feature branch:
 .venv/Scripts/python.exe tools/build_test_exe.py
 ```
 
-The script creates a new `dist/polarity-release-fixes-20261201/SpeakerPolarityTest` folder and refuses to overwrite an existing bundle unless `--rebuild` is specified. Keep its `_internal` folder alongside the executable. `BUILD_INFO.json` identifies the branch and source commit.
+The script creates a new `dist/polarity-cn-20261201/SpeakerPolarityTest` folder and refuses to overwrite an existing bundle unless `--rebuild` is specified. Keep its `_internal` folder alongside the executable. `BUILD_INFO.json` identifies the branch and source commit.
 
 `SpeakerPolarityTest.exe --smoke-test` imports the packaged application modules, checks normal/reversed numerical cases and renders the POL settings without recording or playback. It writes `smoke-report.json` and a settings screenshot in the current directory. Set `SPEAKER_SMOKE_REPORT` to choose another report path.

@@ -66,7 +66,6 @@ from ui.signal_analysis_window import get_class_mapping
 from ui.ui_analysis_config.excel_config_dialog import ExcelConfigWindow
 from ui.ui_analysis_config.polarity_config_dialog import PolarityConfigWindow
 from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG
-from base.i18n import tr_
 from base.polarity_messages import POLARITY_ITEM_LABEL, reason_text
 from base.polarity_reference import (
     create_reference_metadata, is_supported_polarity_stimulus, reference_wav_path_for_json,
@@ -518,14 +517,14 @@ class AnalysisModelSelect(QDialog):
         polarity_keys = [key for key in item_sort_list if analysis_cfg.get(key, {}).get("type") == "POL"]
         if polarity_keys:
             if seq.mode != "PLAY_AND_RECORD":
-                MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_mode"))
+                MessageBox.warning(self, "极性检测", reason_text("unsupported_mode"))
                 return
             stimulus_method = (detail.get("stimulus_info") or {}).get("stimulus_method", "")
             if not is_supported_polarity_stimulus(stimulus_method):
-                MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_stimulus"))
+                MessageBox.warning(self, "极性检测", reason_text("unsupported_stimulus"))
                 return
-            answer = MessageBox.question(self, tr_("确认极性黄金样品"),
-                tr_("请确认黄金样品已知正接，且麦克风位置、功放和采集链路固定。是否开始录制？"),
+            answer = MessageBox.question(self, "确认极性黄金样品",
+                "请确认黄金样品已知正接，且麦克风位置、功放和采集链路固定。是否开始录制？",
                 defaultButton=MessageBox.No)
             if answer != MessageBox.Yes:
                 return
@@ -733,7 +732,7 @@ class AnalysisModelSelect(QDialog):
                 metadata["wav_path"] = reference_wav_path_for_json(recorded_wav_path, json_path)
                 payload["polarity_reference"] = metadata
             except (ValueError, OSError, RuntimeError) as error:
-                MessageBox.warning(self, tr_("极性检测"), reason_text(error))
+                MessageBox.warning(self, "极性检测", reason_text(error))
                 return
 
         try:
@@ -1507,7 +1506,7 @@ class OptionList(ListView):
 
     def set_new_analysis_config(self, item_text):
         if item_text == POLARITY_ITEM_LABEL and self.config[0].mode != "PLAY_AND_RECORD":
-            MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_mode"))
+            MessageBox.warning(self, "极性检测", reason_text("unsupported_mode"))
             return
         count = 1
         item_exist = self.model().findItems(item_text + f"{count}")
