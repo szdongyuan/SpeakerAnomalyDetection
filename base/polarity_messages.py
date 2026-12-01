@@ -19,6 +19,7 @@ REASON_LABELS = {
     "narrowband_reference": tr_("黄金波形频带过窄，无法可靠检测极性"),
     "low_correlation": tr_("与黄金波形的相关度不足"),
     "delay_at_boundary": tr_("延迟达到搜索边界，请检查工装或调整范围"),
+    "delay_out_of_range": tr_("更强匹配位于允许延迟范围外，请检查工装或调整范围"),
     "ambiguous_delay": tr_("存在多个相近相关峰，延迟定位不明确"),
     "invalid_reference": tr_("黄金样本未包含已确认正接的极性参考"),
     "reference_mismatch": tr_("黄金样本采样率或采集通道不匹配"),

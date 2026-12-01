@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,15 @@ from consts.frequency_stepped_consts import FREQUENCY_STEPPED_METHOD
 
 def is_supported_polarity_stimulus(method):
     return normalize_stimulus_method(method) in {"chirp", "step", FREQUENCY_STEPPED_METHOD}
+
+
+def reference_wav_path_for_json(wav_path, json_path):
+    """Prefer portable relative paths; Windows volumes require absolute paths."""
+    try:
+        path = os.path.relpath(wav_path, os.path.dirname(os.path.abspath(json_path)))
+    except ValueError:
+        path = os.path.abspath(wav_path)
+    return path.replace("\\", "/")
 
 
 def waveform_digest(data):

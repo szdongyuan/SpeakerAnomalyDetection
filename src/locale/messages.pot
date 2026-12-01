@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: SpeakerAnomalyDetection\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-01 10:04+0800\n"
+"POT-Creation-Date: 2026-12-01 11:48+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -65,6 +65,9 @@ msgid "无法读取极性黄金样本，请检查文件"
 msgstr ""
 
 msgid "时间"
+msgstr ""
+
+msgid "更强匹配位于允许延迟范围外，请检查工装或调整范围"
 msgstr ""
 
 msgid "最低有效电平"

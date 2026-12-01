@@ -68,7 +68,9 @@ from ui.ui_analysis_config.polarity_config_dialog import PolarityConfigWindow
 from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG
 from base.i18n import tr_
 from base.polarity_messages import POLARITY_ITEM_LABEL, reason_text
-from base.polarity_reference import create_reference_metadata, is_supported_polarity_stimulus
+from base.polarity_reference import (
+    create_reference_metadata, is_supported_polarity_stimulus, reference_wav_path_for_json,
+)
 from ui.ui_src import ui_resources
 
 GOLDEN_SAMPLE_ANALYSIS_TYPES_REQUIRING_V2PA = {"SPLF", "PRB"}
@@ -728,7 +730,7 @@ class AnalysisModelSelect(QDialog):
             try:
                 metadata = create_reference_metadata(recorded_wav_path, golden_context.stimulus_data,
                     golden_context.sample_rate, input_channels[0])
-                metadata["wav_path"] = os.path.relpath(recorded_wav_path, os.path.dirname(json_path)).replace("\\", "/")
+                metadata["wav_path"] = reference_wav_path_for_json(recorded_wav_path, json_path)
                 payload["polarity_reference"] = metadata
             except (ValueError, OSError, RuntimeError) as error:
                 MessageBox.warning(self, tr_("极性检测"), reason_text(error))

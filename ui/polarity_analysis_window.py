@@ -53,8 +53,8 @@ class PolarityAnalysisWindow(QWidget):
             offset = (self.result.get("delay_ms") or 0) / 1000
             self.plot.plot(np.arange(len(measured))[::step] / self.data_struct.sample_rate - offset,
                            measured[::step], pen=pg.mkPen("#d95f02"), name=tr_("待测波形"))
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
-            reason = str(error)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, OverflowError) as error:
+            reason = "invalid_parameters" if isinstance(error, OverflowError) else str(error)
             self.result = indeterminate(reason if reason in ("invalid_parameters", "invalid_reference",
                 "reference_mismatch", "stimulus_mismatch", "reference_changed") else "reference_error")
         status = STATUS_LABELS[self.result["status"]]

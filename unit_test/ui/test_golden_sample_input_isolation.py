@@ -8,6 +8,7 @@ import copy
 import json
 import os
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -203,7 +204,9 @@ class GoldenOperation:
 @pytest.mark.parametrize("accepted", [True, False])
 @pytest.mark.parametrize("method", ["chirp", "step", "frequency_stepped"])
 def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accepted, method):
-    from base.polarity_reference import create_reference_metadata, load_reference, is_supported_polarity_stimulus
+    from base.polarity_reference import (
+        create_reference_metadata, load_reference, is_supported_polarity_stimulus, reference_wav_path_for_json,
+    )
 
     operation = GoldenOperation(tmp_path)
     operation.dialog.default_logger.info = lambda message: None
@@ -230,6 +233,7 @@ def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accept
     operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
     operation.namespace.update(tr_=lambda text: text, reason_text=str,
                                create_reference_metadata=create_reference_metadata,
+                               reference_wav_path_for_json=reference_wav_path_for_json,
                                is_supported_polarity_stimulus=is_supported_polarity_stimulus)
     message_box = operation.namespace["MessageBox"]
     message_box.Yes, message_box.No = 1, 0
@@ -288,6 +292,36 @@ def test_saved_b_supports_a_minus_b_repeat_and_c_minus_b(tmp_path):
     operation.run()
     operation.assert_ordinary_unchanged()
     _assert_normal_comparisons(operation)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Native Windows golden save across drive letters")
+def test_pol_golden_save_across_drives_preserves_readable_wav(tmp_path):
+    from base.polarity_reference import (
+        create_reference_metadata, load_reference, is_supported_polarity_stimulus, reference_wav_path_for_json,
+    )
+    operation = GoldenOperation(tmp_path)
+    operation.analysis_cfg.clear()
+    operation.analysis_cfg.update(display_sequence=["POL1"], POL1={"type": "POL", "golden_sample_checked": True})
+    operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
+    operation.namespace.update(tr_=lambda text: text, reason_text=str,
+        create_reference_metadata=create_reference_metadata,
+        is_supported_polarity_stimulus=is_supported_polarity_stimulus,
+        reference_wav_path_for_json=reference_wav_path_for_json)
+    box = operation.namespace["MessageBox"]
+    box.Yes, box.No = 1, 0
+    box.question = lambda *args, **kwargs: box.Yes
+    with tempfile.TemporaryDirectory(dir=REPO_ROOT / "tmp", prefix="polarity-cross-drive-") as capture_root:
+        assert Path(capture_root).resolve().is_relative_to((REPO_ROOT / "tmp").resolve())
+        if os.path.splitdrive(capture_root)[0].lower() == os.path.splitdrive(str(tmp_path))[0].lower():
+            pytest.skip("Test output and workspace reside on the same drive")
+        operation.namespace["DEFAULT_DIR"] = capture_root
+        operation.run()
+        assert operation.warnings == operation.errors == []
+        payload = json.loads(operation.output.read_text(encoding="utf-8"))
+        assert os.path.isabs(payload["polarity_reference"]["wav_path"])
+        audio, _ = load_reference(operation.output, operation.context.stimulus_data, operation.sr, 2)
+        np.testing.assert_array_equal(audio, operation.b)
+        operation.assert_ordinary_unchanged()
 
 
 @pytest.mark.parametrize("state", ["golden_first", "manual_ok_cleared", "manual_ng_cleared",
