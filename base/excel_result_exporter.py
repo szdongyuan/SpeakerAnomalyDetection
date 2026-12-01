@@ -929,6 +929,11 @@ def _extract_curve_xy(result: dict[str, Any]) -> tuple[list[Any], list[Any]] | N
     if not isinstance(result, dict):
         return None
 
+    if result.get("status") in ("same", "inverted", "indeterminate") and "correlation" in result:
+        return (["Polarity", "Result", "Correlation", "Delay (ms)", "Reason"],
+                [result["status"], "OK" if result.get("passed") else "NG",
+                 result.get("correlation"), result.get("delay_ms"), result.get("reason", "")])
+
     candidates = [
         ("frequency_list", "fr_raw"),
         ("frequency_list", "fr"),

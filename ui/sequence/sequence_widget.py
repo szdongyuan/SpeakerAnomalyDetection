@@ -83,6 +83,9 @@ from ui.sequence.channel_plot_workspace import ChannelPlotWorkspace
 from ui.sequence.sequence_tools_bar import SequenceToolsBar
 from ui.sequence.sn_regex_manage_dialog import SnRegexManageDialog
 from ui.signal_analysis_window import AnalysisResultSummaryWindow, get_class_mapping
+from base.i18n import tr_
+from base.polarity_messages import reason_text
+from base.polarity_reference import validate_polarity_setup
 from ui.sequence.sequencement_count_board import SequenceCountBoard
 from ui.tcp_config_dialog import TcpConfigDialog
 from ui.ui_src import ui_resources
@@ -700,7 +703,7 @@ class SequenceWindow(QWidget):
             if not isinstance(item_cfg, dict):
                 continue
             t = item_cfg.get("type")
-            if t == "AI":
+            if t in ("AI", "POL"):
                 candidates.append(key)
                 continue
             if t in ("SPL", "SPLF", "FFT", "FR", "HD", "RB", "PRB"):
@@ -2605,6 +2608,18 @@ class SequenceWindow(QWidget):
             else:
                 pending_count = self._ensure_pending_recorded_count()
                 stimulus_dict, recorded_dict, sample_rate = self.reset_work_pram(label, count=pending_count)
+            polarity_config = getattr(self, "analysis_config", {}) or {}
+            if recorded_dict is not None and any(
+                isinstance(value, dict) and value.get("type") == "POL"
+                for value in polarity_config.values()
+            ):
+                input_channels = recorded_dict.get("input_channels") or [0]
+                try:
+                    validate_polarity_setup(self.data_struct, polarity_config,
+                        self.sequence_config[0]["seq1"]["acq"]["mode"], DEFAULT_DIR,
+                        int(input_channels[0]))
+                except (ValueError, OSError, KeyError, RuntimeError) as error:
+                    raise ValueError(tr_("极性检测") + ": " + reason_text(error)) from error
         except Exception as e:
             self.default_logger.error(f"reset_work_pram_error: {e}")
             self._clear_pending_recorded_count()
@@ -2844,6 +2859,9 @@ class SequenceWindow(QWidget):
                     result = instance.calculate_fba()
                     if not result:
                         continue
+                    instance.show()
+                elif hasattr(instance, "calculate_polarity"):
+                    instance.calculate_polarity()
                     instance.show()
                 elif hasattr(instance, "calculate_loudness"):
                     result = instance.calculate_loudness()
@@ -3373,6 +3391,10 @@ class SequenceWindow(QWidget):
                     self.analysis_window.append(class_instance)
                     return
                 class_instance = cls_map(key)
+                if type == "POL":
+                    params = dict(params)
+                    channels = getattr(self, "_active_input_channels", None) or [0]
+                    params["polarity_input_channel"] = int(channels[0])
                 # Bind analysis key for geometry restore/persist
                 setattr(class_instance, "_sequence_analysis_key", key)
                 raw_channel = 0

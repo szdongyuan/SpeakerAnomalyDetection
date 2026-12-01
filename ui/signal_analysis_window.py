@@ -94,6 +94,7 @@ from ui.curve_style import resolve_curve_colors
 from ui.graph_widget import plot_2d_image, custom_log_tick_strings, LimitPlotUtils
 from ui.plot_view import apply_plot_view_range, resolve_plot_view_config
 from ui.reference_spectrum_analysis_window import ReferenceSpectrumCompareWindow
+from ui.polarity_analysis_window import PolarityAnalysisWindow
 from ui.ui_analysis_config.manual_limit_segments import (
     ManualLimitValidationError,
     limits_from_manual_segments,
@@ -183,6 +184,7 @@ def get_class_mapping():
         dict: A dictionary containing the class mapping, in the format {"identifier": class}.
     """
     class_mapping = {
+        "POL": PolarityAnalysisWindow,
         "SPL": Spl,
         "SPLF": SplFrequency,
         "FFT": FftAnalysis,
@@ -780,7 +782,9 @@ class AnalysisResultSummaryWindow(QWidget):
         self._table.setRowCount(len(items))
         for row, (name, (ok, deviation)) in enumerate(items):
             name_item = QTableWidgetItem(str(name))
-            if "SPL" in name:
+            if isinstance(deviation, str):
+                pass
+            elif "SPL" in name:
                 deviation = f"{deviation:.2f} dB"
             elif "FR" in name:
                 deviation = f"{deviation:.2f} dB"

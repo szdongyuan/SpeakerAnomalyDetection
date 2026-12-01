@@ -64,6 +64,11 @@ from ui.ui_analysis_config.fft_config_dialog import FftConfigWindow
 from ui.ui_analysis_config.loudness_config_dialog import LoudnessConfigWindow
 from ui.signal_analysis_window import get_class_mapping
 from ui.ui_analysis_config.excel_config_dialog import ExcelConfigWindow
+from ui.ui_analysis_config.polarity_config_dialog import PolarityConfigWindow
+from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG
+from base.i18n import tr_
+from base.polarity_messages import POLARITY_ITEM_LABEL, reason_text
+from base.polarity_reference import create_reference_metadata
 from ui.ui_src import ui_resources
 
 GOLDEN_SAMPLE_ANALYSIS_TYPES_REQUIRING_V2PA = {"SPLF", "PRB"}
@@ -315,6 +320,7 @@ class AnalysisModelSelect(QDialog):
 
         analysis_item_item = QStandardItem("音频分析")
         analysis_items = [
+            POLARITY_ITEM_LABEL,
             "声压级 (SPL) ",
             "声压级-频率 (SPLF) ",
             "快速傅里叶变换 (FFT) ",
@@ -507,6 +513,20 @@ class AnalysisModelSelect(QDialog):
         # 录音前预检查：未勾选“使用黄金样本”的分析项则直接提示，避免白录一遍
         analysis_cfg = getattr(seq, "analysis_list", {}) or {}
         item_sort_list = analysis_cfg.get("display_sequence", [])
+        polarity_keys = [key for key in item_sort_list if analysis_cfg.get(key, {}).get("type") == "POL"]
+        if polarity_keys:
+            if seq.mode != "PLAY_AND_RECORD":
+                MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_mode"))
+                return
+            stimulus_method = (detail.get("stimulus_info") or {}).get("stimulus_method", "")
+            if str(stimulus_method).lower() != "chirp":
+                MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_stimulus"))
+                return
+            answer = MessageBox.question(self, tr_("确认极性黄金样品"),
+                tr_("请确认黄金样品已知正接，且麦克风位置、功放和采集链路固定。是否开始录制？"),
+                defaultButton=MessageBox.No)
+            if answer != MessageBox.Yes:
+                return
         if not item_sort_list:
             MessageBox.warning(self, "提示", "当前序列没有可分析项目")
             return
@@ -518,7 +538,7 @@ class AnalysisModelSelect(QDialog):
             if not key_config.get(GOLDEN_SAMPLE_CHECKED_KEY, False):
                 continue
             item_type = key_config.get("type")
-            if item_type not in {"SPLF", "FR", "HD", "RB", "PRB"}:
+            if item_type not in {"SPLF", "FR", "HD", "RB", "PRB", "POL"}:
                 continue
             has_any_golden_checked = True
             break
@@ -703,6 +723,16 @@ class AnalysisModelSelect(QDialog):
             "recorded_wav_path": recorded_wav_path,
             "items": items_out,
         }
+
+        if polarity_keys:
+            try:
+                metadata = create_reference_metadata(recorded_wav_path, golden_context.stimulus_data,
+                    golden_context.sample_rate, input_channels[0])
+                metadata["wav_path"] = os.path.relpath(recorded_wav_path, os.path.dirname(json_path)).replace("\\", "/")
+                payload["polarity_reference"] = metadata
+            except (ValueError, OSError, RuntimeError) as error:
+                MessageBox.warning(self, tr_("极性检测"), reason_text(error))
+                return
 
         try:
             FileOps.ensure_directory_exists(json_path)
@@ -1087,6 +1117,8 @@ class OptionList(ListView):
             model = LoudnessConfigWindow(config_manager, name, available_channels=available_channels)
         elif type == "Excel":
             model = ExcelConfigWindow(config_manager, name)
+        elif type == "POL":
+            model = PolarityConfigWindow(config_manager, name)
         return model
 
     def init_config_info(self, config_file):
@@ -1472,6 +1504,9 @@ class OptionList(ListView):
         self.model().insertRow(0, list_item)
 
     def set_new_analysis_config(self, item_text):
+        if item_text == POLARITY_ITEM_LABEL and self.config[0].mode != "PLAY_AND_RECORD":
+            MessageBox.warning(self, tr_("极性检测"), reason_text("unsupported_mode"))
+            return
         count = 1
         item_exist = self.model().findItems(item_text + f"{count}")
         while item_exist:
@@ -1488,9 +1523,15 @@ class OptionList(ListView):
     def get_item_default_config(self, item_text, list_item_text):
         if not item_text or not list_item_text:
             return
-        type = "".join(re.findall(r"[A-Za-z]", item_text))
+        type = "POL" if item_text == POLARITY_ITEM_LABEL else "".join(re.findall(r"[A-Za-z]", item_text))
         default_config_file = DEFAULT_DIR + "ui/ui_config/analysis_default_config.json"
         code, data = LoadUiConfig.load_data_from_json(default_config_file)
+        if type == "POL":
+            values = dict(DEFAULT_POLARITY_CONFIG)
+            if code == 0 and isinstance(data, dict):
+                values.update(data.get("POL", {}))
+            self.config[0].analysis_list[list_item_text] = dict(values, type="POL", golden_sample_checked=True)
+            return
         if code != 0:
             self.default_logger.error(f"Failed to load the default config file. {data}")
             return

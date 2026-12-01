@@ -168,6 +168,8 @@ def is_deviation_output_available(config: object) -> bool:
     """Return whether golden-sample deviation display is currently enabled."""
     if not isinstance(config, Mapping):
         return False
+    if config.get("type") == "POL":
+        return False
     return bool(config.get(GOLDEN_SAMPLE_CHECKED_KEY, False)) and (
         GOLDEN_SAMPLE_DISPLAY_DEVIATION
         in normalize_golden_sample_display_modes(config)

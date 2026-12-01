@@ -1,0 +1,134 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the SpeakerAnomalyDetection package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: SpeakerAnomalyDetection\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-01 07:53+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "与黄金波形的相关度不足"
+msgstr ""
+
+msgid ""
+"使用已确认正接的黄金样品和相同扫频激励。\n"
+"请在测试队列中录制黄金样本；反极性和无法判定均输出 NG。"
+msgstr ""
+
+msgid "分析开始时间"
+msgstr ""
+
+msgid "分析结束时间（0 表示末尾）"
+msgstr ""
+
+msgid "反极性"
+msgstr ""
+
+msgid "同极性"
+msgstr ""
+
+msgid "存在多个相近相关峰，延迟定位不明确"
+msgstr ""
+
+msgid "延迟达到搜索边界，请检查工装或调整范围"
+msgstr ""
+
+msgid "录音与黄金波形长度不一致"
+msgstr ""
+
+msgid "录音包含无效数据"
+msgstr ""
+
+msgid "录音存在削波"
+msgstr ""
+
+msgid "录音电平过低"
+msgstr ""
+
+msgid "待测波形"
+msgstr ""
+
+msgid "无法判定"
+msgstr ""
+
+msgid "无法读取极性黄金样本，请检查文件"
+msgstr ""
+
+msgid "时间"
+msgstr ""
+
+msgid "最低有效电平"
+msgstr ""
+
+msgid "最低相关度"
+msgstr ""
+
+msgid "有效录音长度不足"
+msgstr ""
+
+msgid "极性检测"
+msgstr ""
+
+msgid "极性检测 (POL) "
+msgstr ""
+
+msgid "极性检测仅支持播放并录制模式"
+msgstr ""
+
+msgid "极性检测参数无效"
+msgstr ""
+
+msgid "极性检测第一版仅支持宽带扫频激励"
+msgstr ""
+
+msgid "极性检测配置"
+msgstr ""
+
+msgid "残余延迟搜索范围（±）"
+msgstr ""
+
+msgid "激励已变化，请重新录制黄金样本"
+msgstr ""
+
+msgid "确认极性黄金样品"
+msgstr ""
+
+msgid "请先录制并保存极性黄金样本"
+msgstr ""
+
+msgid ""
+"请确认黄金样品已知正接，且麦克风位置、功放和采集链路固定。是否开始录制？"
+msgstr ""
+
+msgid "采样率无效"
+msgstr ""
+
+msgid "黄金录音已变化，请重新录制黄金样本"
+msgstr ""
+
+msgid "黄金样本未包含已确认正接的极性参考"
+msgstr ""
+
+msgid "黄金样本采样率或采集通道不匹配"
+msgstr ""
+
+msgid "黄金波形"
+msgstr ""
+
+msgid "黄金波形频带过窄，无法可靠检测极性"
+msgstr ""
+
+msgid ""
+"默认参数用于试测，需用实物正反接样本验证。\n"
+"同极性：相关系数 ≥ 阈值；反极性：相关系数 ≤ −阈值。"
+msgstr ""
