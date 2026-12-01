@@ -25,7 +25,7 @@ class PolarityConfigWindow(SemanticAnalysisConfigDialogBase):
         self._build_sections()
 
     def _build_sections(self):
-        help_label = Label(tr_("使用已确认正接的黄金样品和相同扫频激励。\n请在测试队列中录制黄金样本；反极性和无法判定均输出 NG。"))
+        help_label = Label(tr_("使用已确认正接的黄金样品和相同扫频或步进激励。\n请在测试队列中录制黄金样本；反极性和无法判定均输出 NG。"))
         help_label.setWordWrap(True)
         self.add_semantic_section("reference", widget=help_label)
         panel = QWidget(self)

@@ -15,7 +15,7 @@ def build():
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
     sys.argv[0] = str(root / "main_window_Launcher.py")
-    tag = "polarity-20261201"
+    tag = "polarity-steps-20261201"
     destination = root / "dist" / tag
     target = destination / "SpeakerPolarityTest"
     prepare_only = "--prepare-only" in sys.argv
@@ -57,16 +57,30 @@ def build():
     detail = dict(stimulus_info=stimulus, stimulus_signal_path=None, load_stimulus_signal_path=None,
                   use_streaming_recording=False, recording_start_delay_ms=100.0)
     name = "极性检测 (POL) 1"
-    sequence = [{"seq1": {"acq": {"name": "播放与录制", "mode": "PLAY_AND_RECORD", "detail": detail},
-        "analysis_list": {"display_sequence": [name], "auto_analysis": True,
-            name: dict(DEFAULT_POLARITY_CONFIG, type="POL", golden_sample_checked=True)}}}]
+    def trial_sequence(stimulus_detail):
+        return [{"seq1": {"acq": {"name": "播放与录制", "mode": "PLAY_AND_RECORD", "detail": stimulus_detail},
+            "analysis_list": {"display_sequence": [name], "auto_analysis": True,
+                name: dict(DEFAULT_POLARITY_CONFIG, type="POL", golden_sample_checked=True)}}}]
+
+    sequence = trial_sequence(detail)
+    step_detail = dict(detail, stimulus_info=dict(stimulus, stimulus_method="step", num_steps=10))
+    from base.stimulus_signal.frequency_stepped import generate_frequency_stepped
+    stepped = generate_frequency_stepped(sample_rate=48000, min_duration=.03, min_cycles=3,
+        frequency_mode="custom_log", start_freq=100, stop_freq=8000, num_steps=10, generate_waveform=False)
+    sc_detail = dict(detail, stimulus_info=dict(stepped.metadata,
+        voltage=.1, voltage_type="RMS", use_custom_stimulus=False))
     files = {
         "polarity_trial.json": sequence,
+        "polarity_step_trial.json": trial_sequence(step_detail),
+        "polarity_sc_trial.json": trial_sequence(sc_detail),
         "sequence_config.json": sequence,
         "none_path.json": [],
         "analysis_default_config.json": {"POL": dict(DEFAULT_POLARITY_CONFIG, golden_sample_checked=True)},
         "default_stimulus.json": detail,
-        "sequence_config_registry.json": {"极性试测": "ui/ui_config/polarity_trial.json", "using_config_path": "ui/ui_config/polarity_trial.json"},
+        "sequence_config_registry.json": {"极性试测-扫频": "ui/ui_config/polarity_trial.json",
+            "极性试测-步进": "ui/ui_config/polarity_step_trial.json",
+            "极性试测-step(sc)": "ui/ui_config/polarity_sc_trial.json",
+            "using_config_path": "ui/ui_config/polarity_trial.json"},
         "recorded_number.json": {"product_model": "polarity_trial", "current_recorded_count": 0,
             "scanner_barcode": "", "scanner_barcode_check": False, "datetime": "2026-12-01"},
         "mark_result.json": {"total": 0, "ok": 0, "ng": 0, "not_labels": 0, "datatime": "2026-12-01"},
@@ -90,7 +104,7 @@ def build():
                    else dict(username="polarity_test", password=secrets.token_urlsafe(12), role="Engineer"))
     password_hash = hashlib.sha1((get_mac_address() + credentials["username"] + credentials["password"]).encode("utf-8")).hexdigest()
     database.connection.execute("INSERT OR REPLACE INTO system_info_table(name, value) VALUES (?, ?)",
-                                ("current_version", "2026.12.01-POL-trial"))
+                                ("current_version", "2026.12.01-POL-step-trial"))
     database.connection.execute("INSERT OR REPLACE INTO users_table(user_name, password, access_level) VALUES (?, ?, ?)",
         (credentials["username"], password_hash, credentials["role"]))
     database.connection.commit()

@@ -8,6 +8,12 @@ import numpy as np
 import soundfile as sf
 
 from base.core_algorithm.polarity import compare_polarity, validate_config
+from base.stimulus_signal.methods import normalize_stimulus_method
+from consts.frequency_stepped_consts import FREQUENCY_STEPPED_METHOD
+
+
+def is_supported_polarity_stimulus(method):
+    return normalize_stimulus_method(method) in {"chirp", "step", FREQUENCY_STEPPED_METHOD}
 
 
 def waveform_digest(data):
@@ -67,7 +73,7 @@ def validate_polarity_setup(data_struct, analysis_config, mode, reference_root, 
     if mode != "PLAY_AND_RECORD":
         raise ValueError("unsupported_mode")
     info = data_struct.stimulus_info or {}
-    if str(info.get("stimulus_method", "")).lower() != "chirp":
+    if not is_supported_polarity_stimulus(info.get("stimulus_method", "")):
         raise ValueError("unsupported_stimulus")
     reference = analysis_config.get("golden_sample_result_path")
     if not reference:

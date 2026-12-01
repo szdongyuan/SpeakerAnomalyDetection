@@ -58,6 +58,24 @@ def run():
         golden = .2 * chirp(t, 100, .5, 9000) * np.hanning(len(t))
         assert compare_polarity(golden, golden, 24000)["passed"]
         assert compare_polarity(golden, -golden, 24000)["status"] == "inverted"
+        from base.pre_processing.swept_sine_chirps import StimulusSignal
+        from base.stimulus_signal.frequency_stepped import generate_frequency_stepped
+        from base.polarity_reference import is_supported_polarity_stimulus
+        for method in ("step", "frequency_stepped"):
+            assert is_supported_polarity_stimulus(method)
+            if method == "step":
+                raw, _ = StimulusSignal.generate_steps(sample_rate=24000, total_time=.6,
+                    start_freq=100, stop_freq=8000, num_steps=10, stimulus_type="linear")
+            else:
+                generated = generate_frequency_stepped(sample_rate=24000, min_duration=.03, min_cycles=3,
+                    frequency_mode="custom_log", start_freq=100, stop_freq=8000, num_steps=10)
+                raw = generated.data[:generated.metadata["alignment_sample_count"]]
+            step = .2 * raw
+            shifted = np.fft.irfft(np.fft.rfft(step) *
+                np.exp(-2j * np.pi * np.fft.rfftfreq(len(step)) * .5), n=len(step))
+            assert compare_polarity(step, shifted, 24000)["passed"]
+            assert compare_polarity(step, -shifted, 24000)["status"] == "inverted"
+        report["stepped_polarity_checked"] = True
         manager = SimpleNamespace(load_config=lambda: {}, save_default_config=lambda *args: True)
         config = PolarityConfigWindow(manager, "POL1")
         config.show()

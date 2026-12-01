@@ -1,7 +1,7 @@
 """Signed, delay-tolerant comparison of paired loudspeaker recordings."""
 
 import numpy as np
-from scipy.signal import correlate
+from scipy.signal import correlate, resample
 from scipy.optimize import minimize_scalar
 
 
@@ -98,13 +98,27 @@ def compare_polarity(reference, measured, sample_rate, config=None):
     correlations = np.divide(raw, denom, out=np.zeros_like(raw), where=denom > np.finfo(float).tiny)
     spectrum = np.fft.rfft(y)
     frequencies = np.fft.rfftfreq(len(y))
+    # Search between samples before selecting the two signed candidates. A
+    # stepped waveform's true sub-sample peak can be weaker on the integer
+    # grid than a distant half-cycle alias, even when it is an exact match.
+    oversampling = 8
+    circular = np.fft.irfft(spectrum * np.conj(np.fft.rfft(template, n=len(y))), n=len(y))
+    fine_raw = resample(circular, len(y) * oversampling)[:2 * margin * oversampling + 1]
+    fine_offsets = np.arange(len(fine_raw)) / oversampling
+    fine_denom = np.interp(fine_offsets, np.arange(len(denom)), denom)
+    fine_correlations = np.divide(fine_raw, fine_denom, out=np.zeros_like(fine_raw),
+                                  where=fine_denom > np.finfo(float).tiny)
     candidates = []
     # Refine both signs: an inverted narrow sweep may otherwise lock onto the
     # neighboring positive half-cycle and be incorrectly accepted as normal.
-    for peak in {int(np.argmax(correlations)), int(np.argmin(correlations))}:
+    for fine_peak in {int(np.argmax(fine_correlations)), int(np.argmin(fine_correlations))}:
+        location = float(fine_offsets[fine_peak])
+        peak = int(round(location))
         rho = float(np.clip(correlations[peak], -1, 1))
         fractional = 0.0
-        if 0 < peak < len(correlations) - 1:
+        lower = max(-peak, location - peak - 1 / oversampling)
+        upper = min(2 * margin - peak, location - peak + 1 / oversampling)
+        if upper > lower:
             def fractional_correlation(offset):
                 shifted = np.fft.irfft(spectrum * np.exp(2j * np.pi * frequencies * offset), n=len(y))
                 segment = shifted[peak:peak + count]
@@ -113,7 +127,7 @@ def compare_polarity(reference, measured, sample_rate, config=None):
                 return float(np.dot(segment, template) / energy) if energy > 0 else 0.0
 
             optimum = minimize_scalar(lambda offset: -abs(fractional_correlation(offset)),
-                                      bounds=(-0.75, 0.75), method="bounded", options={"xatol": 0.01})
+                                      bounds=(lower, upper), method="bounded", options={"xatol": 0.001})
             refined = fractional_correlation(optimum.x)
             if abs(refined) > abs(rho):
                 fractional, rho = float(optimum.x), float(np.clip(refined, -1, 1))
@@ -126,16 +140,15 @@ def compare_polarity(reference, measured, sample_rate, config=None):
     if any(value[3] * rho < 0 and value[0] >= abs(rho) * 0.95 for value in candidates):
         result["reason"] = "ambiguous_delay"
         return result
-    if margin and peak in (0, 2 * margin):
-        result["reason"] = "delay_at_boundary"
-        return result
-
     # Separated competing peaks indicate periodicity or an ambiguous alignment.
     exclusion = max(2, int(np.ceil(sr / bandwidth)))
     competitors = np.abs(correlations).copy()
     competitors[max(0, peak - exclusion):peak + exclusion + 1] = 0
     if np.max(competitors) >= abs(rho) * 0.95:
         result["reason"] = "ambiguous_delay"
+        return result
+    if margin and (peak + fractional < 0.01 or peak + fractional > 2 * margin - 0.01):
+        result["reason"] = "delay_at_boundary"
         return result
     result.update(status="same" if rho > 0 else "inverted", passed=bool(rho > 0), reason="")
     return result
