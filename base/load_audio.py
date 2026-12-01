@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import os
 
 import numpy as np
@@ -62,7 +63,7 @@ def get_pre_labeled_audios_from_dict(pre_labeled_dict, **kwargs):
     fs = []
     labels = []
     for key, value in pre_labeled_dict.items():
-        path = running_consts.DEFAULT_DIR + key
+        path = resolve_data_path(key, running_consts.DEFAULT_DIR)
         signal_file = os.path.basename(path)
         if "OK" == value[1]:
             label = 1

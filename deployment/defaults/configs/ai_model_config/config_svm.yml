@@ -1,0 +1,39 @@
+# DO NOT MOVE, UNLESS NECESSARY!!!
+
+- module_name: "preprocess"
+
+  module_config:
+    preprocess_method: "sequence_process"
+    preprocess_param:
+      processor_list:
+        - preprocess_method: "data_padding"
+          preprocess_param:
+            maxlen: 132300
+        - preprocess_method: "stack_process"
+          preprocess_param:
+            processor_list:
+              - preprocess_method: "mfcc"
+                preprocess_param:
+                  extraction_kwargs:
+                    n_mfcc: 20
+                    n_fft: 2048
+                    hop_length: 256
+                  flatten: True
+
+- module_name: "model"
+
+  module_config:
+
+    model_name: "EnsembleSVC" # only SimpleSVC and EnsembleSVC are supported at this moment
+
+    model_init_config:
+      n_models: 10
+      param:
+        dual: False
+        max_iter: 5000
+
+    model_fit_config:
+      balance_sample_number: True
+
+    model_predict_config:
+      acc_req: 0.8

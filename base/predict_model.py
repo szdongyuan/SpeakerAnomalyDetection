@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import json
 
 from base.load_audio import get_audio_files_and_labels
@@ -28,7 +29,7 @@ def predict_from_audio(signals,
                        model=None,
                        **kwargs):
     file_len = len(file_names)
-    config_path = kwargs.get("config_path", model_consts.DEFAULT_DIR + model_consts.CONFIG_PATH)
+    config_path = kwargs.get("config_path", resolve_data_path(model_consts.CONFIG_PATH, model_consts.DEFAULT_DIR))
     preprocess_config = load_config(config_path=config_path, module_name="preprocess")
     x_test = preprocess_raw_signals(signals, fs, preprocess_config)
     if load_model_path:

@@ -9,6 +9,8 @@ from re import _parser as re_parser
 
 from consts import error_code
 from consts.running_consts import DEFAULT_DIR, SEQUENCE_CONFIG_REGISTRY_PATH, SN_REGEX_RULES_JSON_PATH
+from consts.app_paths import resolve_data_path, stored_path
+from base.deployment.state import atomic_json
 from base.file_ops import FileOps
 from base.log_manager import LogManager
 from base.stimulus_signal.methods import normalize_stimulus_method
@@ -407,8 +409,7 @@ class LoadUiConfig(object):
         """Save ``config_data`` (the inner analysis_list dict) back to json file using the new format."""
         os.makedirs(os.path.dirname(json_file_path), exist_ok=True)
         try:
-            with open(json_file_path, "w", encoding="utf-8") as f:
-                json.dump(config_data, f, indent=6, ensure_ascii=False)
+            atomic_json(json_file_path, config_data)
             return True
         except Exception as e:
             return False
@@ -428,7 +429,8 @@ class LoadUiConfig(object):
                 return {}
             with open(registry_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            return data if isinstance(data, dict) else {}
+            return {key: resolve_data_path(value, DEFAULT_DIR) if isinstance(value, str) and value else value
+                    for key, value in data.items()} if isinstance(data, dict) else {}
         except Exception:
             # Treat as empty registry on any parse/read error
             return {}
@@ -439,8 +441,9 @@ class LoadUiConfig(object):
         registry_path = registry_path or SEQUENCE_CONFIG_REGISTRY_PATH
         try:
             os.makedirs(os.path.dirname(registry_path), exist_ok=True)
-            with open(registry_path, "w", encoding="utf-8") as f:
-                json.dump(registry or {}, f, indent=6, ensure_ascii=False)
+            portable = {key: stored_path(resolve_data_path(value, DEFAULT_DIR), DEFAULT_DIR)
+                        if isinstance(value, str) and value else value for key, value in (registry or {}).items()}
+            atomic_json(registry_path, portable)
             return True
         except Exception:
             return False
@@ -640,10 +643,9 @@ class ConfigManager(object):
             self.config[type] = config_data
         try:
             FileOps.ensure_directory_exists(self.config_file)
-            with open(self.config_file, "w", encoding="utf-8") as f:
-                json.dump(self.config, f, indent=4)
-                self.default_logger.info(f"The config info for {type} analysis has been saved to {self.config_file}.")
-                return True
+            atomic_json(self.config_file, self.config)
+            self.default_logger.info(f"The config info for {type} analysis has been saved to {self.config_file}.")
+            return True
         except Exception as e:
             self.default_logger.error(f"The config info for {type} analysis save failed. {e}")
             return False
@@ -654,20 +656,18 @@ class ConfigManager(object):
         try:
             FileOps.ensure_directory_exists(default_config_file)
             if not os.path.exists(default_config_file):
-                with open(default_config_file, "w", encoding="utf-8") as f:
-                    json.dump(default_config, f, indent=4)
+                atomic_json(default_config_file, default_config)
             with open(default_config_file, "r", encoding="utf-8") as f:
                 default_config = json.load(f)
                 if type in default_config:
                     default_config[type].update(config_data)
                 else:
                     default_config[type] = config_data
-            with open(default_config_file, "w", encoding="utf-8") as f:
-                json.dump(default_config, f, indent=4)
-                self.default_logger.info(
-                    f"The config info for {type} analysis has been saved to {default_config_file}."
-                )
-                return True
+            atomic_json(default_config_file, default_config)
+            self.default_logger.info(
+                f"The config info for {type} analysis has been saved to {default_config_file}."
+            )
+            return True
         except Exception as e:
             self.default_logger.error(f"Failed to load the default config file. {e}")
             return False

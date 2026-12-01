@@ -13,7 +13,7 @@ class LogManager(object):
     @staticmethod
     def set_log_handler(thread_holder):
         if not os.path.exists(LOG_DIR):
-            os.mkdir(LOG_DIR)
+            os.makedirs(LOG_DIR, exist_ok=True)
 
         logger = logging.getLogger(thread_holder)
         log_info = LOG_MAPPING.get(thread_holder, DEFAULT_LOG)

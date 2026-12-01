@@ -1,0 +1,80 @@
+"""Exercise a fresh frozen deployment in temporary storage without audio I/O."""
+
+from contextlib import closing
+import importlib
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import tempfile
+import traceback
+
+
+def run():
+    report = {"success": False, "audio_io": False}
+    output = Path(os.environ.get("SPEAKER_SMOKE_REPORT", "deployment-smoke-report.json")).resolve()
+    original = {key: os.environ.get(key) for key in ("SPEAKER_DATA_ROOT", "SPEAKER_USER_ROOT", "QT_QPA_PLATFORM")}
+    try:
+        with tempfile.TemporaryDirectory(prefix="speaker-deployment-") as temporary:
+            os.environ["SPEAKER_USER_ROOT"] = str(Path(temporary) / "user")
+            os.environ["SPEAKER_DATA_ROOT"] = str(Path(temporary) / "business data")
+            os.environ["QT_QPA_PLATFORM"] = "offscreen"
+            from consts.app_paths import AppPaths
+            from base.deployment.bootstrap import prepare, provision_administrator
+            from base.deployment.state import deployment_lock
+            paths = AppPaths.current()
+            with deployment_lock(paths):
+                assert prepare(paths) == "needs_account"
+                password = secrets.token_urlsafe(24)
+                provision_administrator(paths, "deployment-smoke", password)
+                assert prepare(paths) == "ready"
+                from PyQt5.QtWidgets import QApplication
+                from PyQt5.QtGui import QFontDatabase
+                app = QApplication.instance() or QApplication([])
+                font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/simsun.ttc"
+                if font.exists():
+                    QFontDatabase.addApplicationFont(str(font))
+                from consts.running_consts import MODULES_LOAD
+                report["imported"] = []
+                for _, module in MODULES_LOAD:
+                    if module:
+                        importlib.import_module(module)
+                        report["imported"].append(module)
+                from ui.login_window import LoginWindow
+                login = LoginWindow()
+                login.access_selection.setCurrentText("管理员")
+                login.username_input.setText("deployment-smoke")
+                login.password_input.setText(password)
+                assert login.check_credentials(), "Existing login workflow rejected target-PC credentials"
+                login.close()
+                from main_window import MainWindow
+                from base.sound_device_manager import SoundDeviceManager
+                from ui.custom_ui_widget.widgets import MessageBox
+                LoginWindow.on_exec = lambda self: ("Admin", "deployment-smoke")
+                SoundDeviceManager.get_startup_devices = lambda self: {"device_available": False, "mic_channels": []}
+                MessageBox.exec_ = lambda self: MessageBox.Ok
+                MainWindow._schedule_startup_device_recovery_if_needed = lambda self: None
+                main = MainWindow()
+                assert main.sequence_window.sequence_config
+                main.showNormal()
+                main.resize(1280, 800)
+                app.processEvents()
+                main.grab().save(str(output.with_suffix(".png")))
+                main.close()
+                app.processEvents()
+                report.update(success=True, initialized=True, existing_login_verified=True, main_window_initialized=True)
+                # Logging handlers keep files open on Windows; close them before cleanup.
+                import logging
+                logging.shutdown()
+    except Exception:
+        report["error"] = traceback.format_exc()
+    finally:
+        for key, value in original.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if report["success"] else 1
