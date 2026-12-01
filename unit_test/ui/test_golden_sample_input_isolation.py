@@ -200,6 +200,33 @@ class GoldenOperation:
         return result
 
 
+@pytest.mark.parametrize("accepted", [True, False])
+def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accepted):
+    from base.polarity_reference import create_reference_metadata, load_reference
+
+    operation = GoldenOperation(tmp_path)
+    operation.items.clear()
+    operation.analysis_cfg.clear()
+    operation.analysis_cfg.update(display_sequence=["POL1"], POL1={"type": "POL", "golden_sample_checked": True})
+    operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
+    operation.namespace.update(tr_=lambda text: text, reason_text=str,
+                               create_reference_metadata=create_reference_metadata)
+    message_box = operation.namespace["MessageBox"]
+    message_box.Yes, message_box.No = 1, 0
+    message_box.question = lambda *args, **kwargs: int(accepted)
+    operation.run()
+    operation.assert_ordinary_unchanged()
+    if accepted:
+        reference, metadata = load_reference(operation.output, operation.context.stimulus_data, operation.sr, 2)
+        np.testing.assert_array_equal(reference, operation.b)
+        assert metadata["known_positive"] is True
+        assert operation.analysis_cfg["golden_sample_result_path"] == str(operation.output).replace("\\", "/")
+        assert not operation.warnings
+    else:
+        assert operation.events == []
+        assert not operation.output.exists()
+
+
 def test_existing_recording_then_golden_uses_b_and_preserves_a(tmp_path):
     operation = GoldenOperation(tmp_path)
     operation.run()

@@ -69,5 +69,13 @@ class MainWindowLauncher(object):
 
 
 if __name__ == "__main__":
+    if getattr(sys, "frozen", False):
+        import os
+        os.chdir(os.path.dirname(sys.executable))
+    from multiprocessing import freeze_support
+    freeze_support()
+    if "--smoke-test" in sys.argv:
+        from tools.frozen_smoke import run
+        sys.exit(run())
     mwl = MainWindowLauncher()
     mwl.run()

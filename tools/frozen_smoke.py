@@ -1,0 +1,73 @@
+"""Non-interactive frozen-package diagnostic; never starts audio acquisition."""
+
+import importlib
+import json
+import os
+from pathlib import Path
+import sys
+import traceback
+
+
+def run():
+    report = dict(success=False, frozen=bool(getattr(sys, "frozen", False)), imported=[])
+    output = Path(os.environ.get("SPEAKER_SMOKE_REPORT", "smoke-report.json")).resolve()
+    try:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from PyQt5.QtWidgets import QApplication
+        from PyQt5.QtGui import QFontDatabase
+        app = QApplication.instance() or QApplication([])
+        font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/simsun.ttc"
+        if font.exists():
+            QFontDatabase.addApplicationFont(str(font))
+        from consts.running_consts import MODULES_LOAD
+        for _, module in MODULES_LOAD:
+            if module:
+                importlib.import_module(module)
+                report["imported"].append(module)
+        if getattr(sys, "frozen", False):
+            from ui.sequence.sequence_widget import SequenceWindow
+            selected, _ = SequenceWindow.get_sequence_config_from_registry()
+            assert selected and Path(selected).is_file(), "Bundled trial configuration was not resolved"
+            report["trial_config"] = selected
+            from base.db_manager import ensure_system_database_ready
+            ensure_system_database_ready()
+            from ui.login_window import LoginWindow
+            account = json.loads(Path("TEST_ACCOUNT.json").read_text(encoding="utf-8"))
+            login = LoginWindow()
+            login.access_selection.setCurrentText("工程师")
+            login.username_input.setText(account["username"])
+            login.password_input.setText(account["password"])
+            assert login.check_credentials(), "Trial account could not log in"
+            login.close()
+            from main_window import MainWindow
+            from ui.custom_ui_widget.widgets import MessageBox
+            LoginWindow.on_exec = lambda self: ("Engineer", account["username"])
+            MessageBox.exec_ = lambda self: MessageBox.Ok
+            MainWindow._schedule_startup_device_recovery_if_needed = lambda self: None
+            main = MainWindow()
+            assert main.sequence_window.sequence_config, "Main window did not load the trial sequence"
+            report["main_window_initialized"] = True
+            main.close()
+        import numpy as np
+        from scipy.signal import chirp
+        from types import SimpleNamespace
+        from base.core_algorithm.polarity import compare_polarity
+        from ui.ui_analysis_config.polarity_config_dialog import PolarityConfigWindow
+        from ui.polarity_analysis_window import PolarityAnalysisWindow
+        t = np.arange(12000) / 24000
+        golden = .2 * chirp(t, 100, .5, 9000) * np.hanning(len(t))
+        assert compare_polarity(golden, golden, 24000)["passed"]
+        assert compare_polarity(golden, -golden, 24000)["status"] == "inverted"
+        manager = SimpleNamespace(load_config=lambda: {}, save_default_config=lambda *args: True)
+        config = PolarityConfigWindow(manager, "POL1")
+        config.show()
+        window = PolarityAnalysisWindow("POL1")
+        app.processEvents()
+        config.grab().save(str(output.with_suffix(".png")))
+        report.update(success=True, defaults=config.get_default_config())
+        config.close()
+        window.close()
+    except Exception:
+        report["error"] = traceback.format_exc()
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if report["success"] else 1
