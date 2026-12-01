@@ -1,3 +1,4 @@
+from consts.app_paths import resolve_data_path
 import json
 import math
 import os.path
@@ -2477,7 +2478,7 @@ class StimulusWindow(QDialog):
                 self.load_stimulus_signal_path = None
                 self._legacy_external_wav_loaded_by_user = False
             elif result.get("load_stimulus_signal_path"):
-                self.load_stimulus_signal_path = DEFAULT_DIR + result["load_stimulus_signal_path"]
+                self.load_stimulus_signal_path = resolve_data_path(result["load_stimulus_signal_path"], DEFAULT_DIR)
                 self._legacy_external_wav_loaded_by_user = True
             elif self._is_missing_legacy_external_path_payload(info, result):
                 self._clear_loaded_legacy_external_paths()
@@ -2589,7 +2590,7 @@ class StimulusWindow(QDialog):
             and self.stimulus_info.get("stimulus_method") != FREQUENCY_STEPPED_METHOD
             and stimulus_data.get("load_stimulus_signal_path")
         ):
-            self.load_stimulus_signal_path = DEFAULT_DIR + stimulus_data.get("load_stimulus_signal_path")
+            self.load_stimulus_signal_path = resolve_data_path(stimulus_data.get("load_stimulus_signal_path"), DEFAULT_DIR)
             self._legacy_external_wav_loaded_by_user = True
 
     @staticmethod
