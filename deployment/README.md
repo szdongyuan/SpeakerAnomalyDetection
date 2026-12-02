@@ -73,6 +73,8 @@
 
 验证目标为 Windows 10/11 x64、CPython 3.12。使用干净环境安装锁定依赖，按下列流程构建。`deployment/defaults/` 是受版本管理的干净模板，不从打包机现场数据取默认值；未指定交付模型时，安装后由用户导入/训练模型。
 
+绘图库固定为 PyQtGraph 0.13.7。自适应波形组件使用 0.13 系列的数据处理接口，0.12.4 不会执行其尾部分组与非有限值保护逻辑。开发和打包环境都应按锁文件安装，构建脚本会检查实际版本。
+
 ```powershell
 py -3.12 -m venv .venv-release
 .venv-release/Scripts/python.exe -m pip install -r deployment/requirements-win-py312.lock
@@ -91,7 +93,7 @@ py -3.12 -m venv .venv-release
 ## 验证
 
 ```powershell
-# 使用隔离临时目录验证初始化、原账号规则和主界面，不录放音。
+# 使用隔离临时目录验证初始化、原账号规则、波形尾部尖峰和主界面，不录放音。
 $env:SPEAKER_SMOKE_REPORT = 'D:/checks/deployment-smoke-report.json'
 dist/release/SpeakerAnomalyDetection/SpeakerAnomalyDetection.exe --deployment-smoke-test
 ```

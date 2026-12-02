@@ -35,6 +35,17 @@ def run():
                 font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/simsun.ttc"
                 if font.exists():
                     QFontDatabase.addApplicationFont(str(font))
+                import numpy as np
+                import pyqtgraph as pg
+                from ui.adaptive_waveform import AdaptiveWaveformItem
+                samples = np.zeros(101)
+                samples[-1] = 7.0
+                waveform = AdaptiveWaveformItem(np.arange(101, dtype=float), samples, streaming=True)
+                waveform.setDownsampling(ds=12, auto=False, method="peak")
+                assert 7.0 in waveform.getData()[1], "Frozen waveform display dropped the final partial peak bucket"
+                assert np.array_equal(waveform.getOriginalDataset()[1], samples), "Frozen waveform changed original samples"
+                waveform.clear()
+                report.update(pyqtgraph_version=pg.__version__, tail_peak_preserved=True)
                 from consts.running_consts import MODULES_LOAD
                 report["imported"] = []
                 for _, module in MODULES_LOAD:

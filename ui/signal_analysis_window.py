@@ -1047,15 +1047,25 @@ class AnalysisGraphWidget(QWidget):
         analysis_config = getattr(self, "analysis_config", None) or {}
         plots = tuple(self.iter_analysis_plots())
         dual_golden_plots = len(self.golden_plot_widgets) == 2
-        for plot_widget in plots:
-            apply_plot_view_range(
-                plot_widget,
-                analysis_config,
-                self.plot_view_allow_x,
-                False if dual_golden_plots else self.plot_view_allow_y,
-            )
-            if dual_golden_plots:
-                plot_widget.enableAutoRange(axis=pg.ViewBox.YAxis)
+        # PyQtGraph 0.13 propagates linked range changes in both directions.
+        # Block both views while restoring configured ranges so transient axis
+        # widths cannot feed a geometry-adjusted range back into the first plot.
+        link_states = [(plot.getViewBox(), plot.getViewBox().linksBlocked) for plot in plots] if dual_golden_plots else []
+        for view_box, _ in link_states:
+            view_box.blockLink(True)
+        try:
+            for plot_widget in plots:
+                apply_plot_view_range(
+                    plot_widget,
+                    analysis_config,
+                    self.plot_view_allow_x,
+                    False if dual_golden_plots else self.plot_view_allow_y,
+                )
+                if dual_golden_plots:
+                    plot_widget.enableAutoRange(axis=pg.ViewBox.YAxis)
+        finally:
+            for view_box, was_blocked in link_states:
+                view_box.blockLink(was_blocked)
 
     def showEvent(self, event):
         super().showEvent(event)

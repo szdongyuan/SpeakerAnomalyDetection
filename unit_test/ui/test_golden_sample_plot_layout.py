@@ -425,6 +425,34 @@ def test_visible_response_first_dual_render_restores_log_x_range(qapp):
         _close(widget)
 
 
+def test_configured_dual_x_range_survives_asymmetric_axis_geometry(qapp):
+    widget = GoldenPlotWidget()
+    try:
+        widget.analysis_config = _fixed_xy_plot_config(golden_checked=True)
+        plots = widget.configure_golden_sample_plots(
+            (GOLDEN_SAMPLE_DISPLAY_DEVIATION, GOLDEN_SAMPLE_DISPLAY_ENVELOPE)
+        )
+        widget.show()
+        for plot in plots.values():
+            plot.setLogMode(x=True, y=False)
+            plot.plot([100.0, 1000.0], [1.0, 10.0])
+        widget._finalize_plot_view_ranges_after_render()
+        QApplication.processEvents()
+        primary, secondary = tuple(widget.iter_analysis_plots())
+        primary.getAxis("left").setWidth(45)
+        secondary.getAxis("left").setWidth(95)
+        QApplication.processEvents()
+
+        widget._apply_plot_view_range_policy()
+
+        for plot in (primary, secondary):
+            assert plot.getViewBox().viewRange()[0] == pytest.approx([2.0, 3.0])
+            assert plot.getViewBox().linksBlocked is False
+        assert secondary.getViewBox().linkedView(ViewBox.XAxis) is primary.getViewBox()
+    finally:
+        _close(widget)
+
+
 def test_reconfiguration_removes_stale_secondary_and_restores_primary(qapp):
     widget = GoldenPlotWidget()
     try:
