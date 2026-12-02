@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from base.analysis_display_format import format_analysis_measurement
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.audio_label_policy import aggregate_judgements, result_status
 from ui.sequence.workbench_units import format_workbench_spl_unit
@@ -16,7 +17,8 @@ def _metric_text(metrics, key, unit=None):
     if unit is None:
         unit = (format_workbench_spl_unit(metrics["weighting"])
                 if "weighting" in metrics else (metrics.get("unit") or ""))
-    return f"{value:.2f} {unit}".strip()
+    kind = "FLUC" if unit == "vacil" else ""
+    return f"{format_analysis_measurement(value, kind)} {unit}".strip()
 
 
 def selected_station_scalars(instances):

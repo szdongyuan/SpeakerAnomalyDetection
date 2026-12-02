@@ -1,5 +1,6 @@
 """Resolve workbench WAV and analysis CSV locations for new and historical recordings."""
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
 
 UNLABELED = "not_labeled"
 VERDICTS = ("OK", "NG")
@@ -43,3 +44,9 @@ def companion_names_taken(wav):
         audio.parent / "csv" / wav.stem,
         *(audio.parent / "csv" / label / wav.stem for label in (UNLABELED, *VERDICTS)),
     ))
+
+
+def recording_project_folder_name(name, fallback="产品"):
+    """Use the recording writer's Windows-safe project directory identity."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name or "")).strip(" .") or fallback
+    return "_" + name if PureWindowsPath(name).is_reserved() else name

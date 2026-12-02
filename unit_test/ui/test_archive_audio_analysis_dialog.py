@@ -95,8 +95,9 @@ def test_default_channels_segments_scalars_only_and_zoom(view):
     assert dialog.image_view.transform().m11() > before
     assert not dialog.image_view.fitting
     dialog.channel_combo.setCurrentIndex(2)
+    wait_until(lambda: dialog.loader._thread is None)
     assert "70.10" in table_text(dialog)
-    assert dialog.status_label.text() == "未保存分析图片"
+    assert dialog.status_label.text() == "未保存曲线"
     assert not dialog.image_view.scene().items()
     assert not dialog.fit_button.isEnabled()
 
@@ -127,7 +128,7 @@ def test_late_image_does_not_replace_new_channel_and_gui_keeps_running(view, mon
             assert release.wait(5)
         return original(kind, payload, cancel_requested)
     monkeypatch.setattr(loading, "load_result", delayed)
-    dialog.loader.completed.connect(lambda *args: delivered.append(threading.get_ident()))
+    dialog.loader.completed.connect(lambda seq, kind, result, error: delivered.append((kind, threading.get_ident())))
     ticks = []
     timer = QTimer()
     timer.setInterval(10)
@@ -139,14 +140,16 @@ def test_late_image_does_not_replace_new_channel_and_gui_keeps_running(view, mon
         wait_until(lambda: len(ticks) >= 3)
         dialog.channel_combo.setCurrentIndex(0)
         dialog.channel_combo.setCurrentIndex(2)
-        assert dialog.status_label.text() == "未保存分析图片"
+        assert dialog.status_label.text() == "正在加载…"
+        assert not dialog.scalar_table.isVisible()  # Never show the previous channel under a new name.
     finally:
         release.set()
         wait_until(lambda: dialog.loader._thread is None)
         timer.stop()
     assert thread_ids and all(i != threading.get_ident() for i in thread_ids)
-    assert not delivered  # The obsolete channel image must be discarded.
-    assert dialog.status_label.text() == "未保存分析图片"
+    assert delivered and all(kind == "selection" for kind, _ in delivered)
+    assert all(thread == threading.get_ident() for _, thread in delivered)
+    assert dialog.status_label.text() == "未保存曲线"
     assert "70.10" in table_text(dialog)
 
 
@@ -251,15 +254,15 @@ def test_segment_summary_preserves_values_judgements_and_single_table(view):
     dialog._show_scalars((SavedScalar("CH1", "", "", "总体声压级", "39.64028471", "dB(A)", "OK"),))
     assert table.isVisible() and not dialog.scalar_area.isVisible()
     assert table.rowCount() == 2 and table.columnCount() == 2
-    assert table_text(dialog) == "总体声压级（dB(A)）\n39.64\n判定\nOK"
+    assert table_text(dialog) == "总体声压级（dB(A)）\n判定\n39.64\nOK"
     assert table.item(1, 1).foreground().color() == QColor("#27804b")
     QApplication.processEvents()
     assert table.height() == 52
-    assert table.width() == 360
+    assert table.width() == dialog.stack.width()
     assert table.x() == dialog.stack.x()
     dialog.resize(960, 680)
     QApplication.processEvents()
-    assert table.width() == 360
+    assert table.width() == dialog.stack.width()
     assert table.x() == dialog.stack.x()
     assert table.horizontalScrollBar().maximum() == 0
     assert table.verticalScrollBar().maximum() == 0
@@ -276,7 +279,7 @@ def test_single_summary_preserves_missing_value_and_saved_judgement(view, judgem
     dialog, _ = view
     dialog._show_scalars((SavedScalar("CH1", "", "", "总体声压级", "数值不可用", "dB(Z)", judgement),))
     table = dialog.scalar_table
-    assert table.item(0, 1).text() == "数值不可用"
+    assert table.item(1, 0).text() == "数值不可用"
     assert table.item(1, 1).text() == (judgement or "—")
     if judgement == "NG":
         assert table.item(1, 1).foreground().color() == QColor("#bc3535")

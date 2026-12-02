@@ -11,14 +11,21 @@ from PyQt5.QtCore import Qt
 
 from ui.plotting.sampled_curve import SampledPlotCurve
 
+PEN_STYLES = {
+    'solid': Qt.SolidLine, 'dashed': Qt.DashLine,
+    'dotted': Qt.DotLine, 'dash_dot': Qt.DashDotLine,
+}
 
-def analysis_curve_pen(role, colors, analysis_type=''):
+
+def analysis_curve_pen(role, colors, analysis_type='', *, channel_style=None):
     """Use the analysis-window pens; FFT has a distinct exceedance emphasis."""
     if role == 'baseline':
         return pg.mkPen('#808080', width=2)
     if role == 'exceedance':
         return pg.mkPen('#F44336' if analysis_type == 'FFT' else 'r',
                         width=3 if analysis_type == 'FFT' else 2)
+    if role == 'curve' and channel_style is not None:
+        return pg.mkPen(channel_style.color, width=2, style=PEN_STYLES[channel_style.line_style])
     field = 'main_curve_color' if role == 'curve' else role + '_limit_color'
     return pg.mkPen(colors[field], width=2,
                     style=Qt.SolidLine if role == 'curve' else Qt.DashLine)

@@ -79,10 +79,12 @@ def test_unsupported_ai_and_broken_scalar_csv(tmp_path):
     ])
     write_csv(data / "声压级_总体声压级.csv", [["通道", "错误列"], ["CH1", "55"]])
     (data / "其他.csv").write_text("unrecognized", encoding="utf-8")
+    (data / "analysis_judgement.csv").write_text("historical judgement", encoding="utf-8")
     result = discover_recording_results(str(wav))
     assert "暂不支持" in result.issues[0]
     assert all(i.name != "AI" for i in result.items)
     assert any("AI_模型输出.csv" in issue for issue in result.issues)
+    assert all("analysis_judgement.csv" not in issue for issue in result.issues)
     broken = read_item_scalars(next(i for i in result.items if i.name == "声压级"))
     assert not broken.values and "数值读取失败" in broken.issues[0]
 

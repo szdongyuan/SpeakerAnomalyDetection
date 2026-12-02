@@ -10,6 +10,7 @@ from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from base.analysis_curve_style import resolve_curve_colors, show_threshold_lines
+from base.analysis_display_format import format_analysis_measurement
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting import heatmap, renderers
 from ui.sequence.spectrogram_data import bin_edges
@@ -375,7 +376,7 @@ class RecordAnalysisRenderer:
             for key, label, measurement_unit in (*measurements, *bounds):
                 value = metrics.get(key)
                 if isinstance(value, Real) and not isinstance(value, bool) and np.isfinite(value):
-                    values.append(f'{label}：{value:.2f}' +
+                    values.append(f'{label}：{format_analysis_measurement(value, result.analysis_type)}' +
                                   (f' {measurement_unit}' if measurement_unit else ''))
             prefix = f'CH{channel.wav_channel}  ' if len(result.channels) > 1 else ''
             if values:
@@ -384,7 +385,7 @@ class RecordAnalysisRenderer:
                 content.diagnostics.append(content.label(channel.diagnostic))
             for card in channel.summary_cards:
                 content.card_labels.append(content.label(
-                    f'{prefix}{card["label"]}：{card["value"]:.2f} {card["unit"]}'))
+                    f'{prefix}{card["label"]}：{format_analysis_measurement(card["value"], result.analysis_type)} {card["unit"]}'))
         grouped = {}
         for channel in result.channels:
             for panel in channel.panels:

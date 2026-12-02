@@ -13,6 +13,8 @@ from base.analysis_artifact_names import (
 from base.audio_record_filter import natural_sort_key, parse_audio_filter_metadata
 from base.workbench_audio_paths import classified_audio_root, saved_csv_directory
 from base.spl_csv_schema import resolve_overall_spl_csv_columns
+from base.saved_analysis_csv_reader import describe_saved_csv, file_signature, read_saved_csv
+from base.saved_analysis_models import SavedPlotStyle, SavedSelectionResult
 from consts.running_consts import DEFAULT_DIR
 
 
@@ -30,6 +32,10 @@ class SavedAnalysisItem:
     images: tuple = ()
     csv_files: tuple = ()
     channels: tuple = ()
+    artifacts: tuple = ()
+    analysis_type: str = ""
+    plot_style: SavedPlotStyle | None = None
+    style_note: str = ""
 
 
 @dataclass(frozen=True)
@@ -130,33 +136,46 @@ def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
                 state["images"].append(SavedImage(str(path), channel, label))
                 state["channels"].append((channel, label))
             elif kind == "分析数据" and path.suffix.lower() == ".csv":
-                parsed = parse_csv_artifact(path)
-                if parsed is None:
-                    if path.name.lower() != "channel_mapping.csv":
+                artifact, channels, problems = describe_saved_csv(path, cancel_requested=cancel_requested)
+                issues.extend(problems)
+                if artifact is None:
+                    if path.name.lower() not in {"channel_mapping.csv", "analysis_judgement.csv"}:
                         issues.append(f"暂不支持查看的结果文件：{path.name}")
                     continue
-                key, _, role = parsed
+                key = artifact.item_key
+                parsed = parse_csv_artifact(path)
+                role = parsed[2] if parsed else artifact.role
                 state = states.setdefault(key, {"name": key, "images": [], "csv": [], "channels": []})
                 state["csv"].append((role, str(path)))
-                # Curve channels are encoded in the header. Do not read curve rows.
-                if role != "总体声压级":
-                    try:
-                        with path.open(encoding="utf-8-sig", newline="") as stream:
-                            header = next(csv.reader(stream), [])
-                        for value in header:
-                            _, channel, label = _channel(value)
-                            if channel:
-                                state["channels"].append((channel, label))
-                    except (OSError, UnicodeError, csv.Error) as error:
-                        issues.append(f"CSV 表头读取失败：{path.name}（{error}）")
+                state["channels"].extend(channels)
+                state.setdefault("artifacts", []).append(artifact)
+                state.setdefault("artifact_channels", {})[artifact.path] = channels
             elif path.name.lower() != "channel_mapping.csv":
                 issues.append(f"暂不支持查看的结果文件：{path.name}")
-    items = tuple(
-        SavedAnalysisItem(key, state["name"], tuple(state["images"]),
-                          tuple(state["csv"]), tuple(state["channels"]))
-        for key, state in sorted(states.items(), key=lambda pair: natural_sort_key(pair[1]["name"]))
-    )
-    return SavedRecordingResults(str(wav), tuple(directories), items, tuple(issues))
+    items = []
+    for key, state in sorted(states.items(), key=lambda pair: natural_sort_key(pair[1]["name"])):
+        artifacts = tuple(state.get("artifacts", ()))
+        kinds = sorted({a.analysis_type for a in artifacts if a.analysis_type})
+        if len(kinds) <= 1:
+            items.append(SavedAnalysisItem(key, state["name"], tuple(state["images"]),
+                                           tuple(state["csv"]), tuple(state["channels"]),
+                                           artifacts, kinds[0] if kinds else ""))
+            continue
+        # Same display name is not sufficient evidence to combine different types.
+        issues.append(f"{key} 包含不同分析类型，已分别显示；图片不自动关联")
+        for kind in kinds:
+            selected = tuple(a for a in artifacts if a.analysis_type == kind)
+            paths = {a.path for a in selected}
+            channels = tuple(channel for a in selected
+                             for channel in state["artifact_channels"][a.path])
+            items.append(SavedAnalysisItem(f"{kind}:{key}", f"{key}（{kind}）", (),
+                                           tuple(pair for pair in state["csv"] if pair[1] in paths),
+                                           channels, selected, kind))
+        if state["images"]:
+            items.append(SavedAnalysisItem(f"image:{key}", f"{key}（历史图片）",
+                                           tuple(state["images"]), channels=tuple(
+                                               (i.channel_id, i.channel_label) for i in state["images"])))
+    return SavedRecordingResults(str(wav), tuple(directories), tuple(items), tuple(issues))
 
 
 def _saved_number(value):
@@ -196,3 +215,40 @@ def read_item_scalars(item, *, cancel_requested=None):
         except (OSError, UnicodeError, csv.Error, ValueError) as error:
             issues.append(f"数值读取失败：{Path(filename).name}（{error}）")
     return ScalarReadResult(tuple(values), tuple(dict.fromkeys(issues)))
+
+
+def read_saved_selection(item, channel_id, *, cancel_requested=None, read_file=None):
+    """Read only selected files and preserve partial results, without changing data."""
+    curves, metrics, issues = [], [], []
+    groups, versions = {}, {}
+    for artifact in item.artifacts:
+        if artifact.channel_id and artifact.channel_id != channel_id:
+            continue
+        _check_cancel(cancel_requested)
+        try:
+            versions[artifact.path] = file_signature(artifact.path)
+        except OSError:
+            pass  # The file reader supplies the detailed, local error below.
+        result = (read_file(artifact, cancel_requested) if read_file is not None else
+                  read_saved_csv(artifact, cancel_requested=cancel_requested))
+        issues.extend(result.issues)
+        selected = result.curves if artifact.role == "curve" else result.metrics
+        for value in selected:
+            if value.channel_id == channel_id:
+                group = groups.setdefault((artifact.role, value.segment_label), {})
+                group.setdefault(artifact.path, []).append(value)
+    for (role, segment), files in groups.items():
+        if len(files) > 1:
+            issues.append(f"{channel_id} {segment} 存在重复{ '曲线' if role == 'curve' else '汇总'}文件，未自动合并："
+                          + "、".join(Path(path).name for path in files))
+        else:
+            (curves if role == "curve" else metrics).extend(next(iter(files.values())))
+    for path, before in versions.items():
+        try:
+            unchanged = before == file_signature(path)
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            return SavedSelectionResult(item.key, channel_id, issues=("文件在读取期间发生变化，请重新打开",))
+    _check_cancel(cancel_requested)
+    return SavedSelectionResult(item.key, channel_id, tuple(curves), tuple(metrics), tuple(dict.fromkeys(issues)))
