@@ -93,16 +93,20 @@ def main():
     lock = None
     try:
         from base.deployment.ui import open_deployment
-        deployment = open_deployment()
+        install_setup = "--install-setup" in sys.argv
+        configure_only = install_setup or "--configure-deployment" in sys.argv
+        deployment = open_deployment(configure=configure_only, migrate=install_setup and "--migrate-data" in sys.argv)
         if deployment is None:
-            return 0
+            return 2 if install_setup else 0
         lock, paths = deployment
+        if install_setup:
+            return 0
         if "--configure-deployment" in sys.argv:
-            QMessageBox.information(None, "部署配置", "业务数据和初始账号已就绪，可以正常启动程序。")
+            QMessageBox.information(None, "部署配置", "业务数据和账号数据库已就绪，可以正常启动程序。")
             return 0
         MainWindowLauncher().run()
     except Exception as exc:
-        QMessageBox.critical(None, "部署检查失败", f"{exc}\n\n请恢复备份或重新定位原业务数据目录。详细操作见部署说明。")
+        QMessageBox.critical(None, "部署检查失败", f"{exc}\n\n请保留原数据，按部署说明检查或重新运行安装包完成配置。")
         try:
             from consts.app_paths import AppPaths
             from base.deployment.state import atomic_json

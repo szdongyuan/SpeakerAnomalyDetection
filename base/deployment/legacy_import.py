@@ -73,7 +73,26 @@ def paired_references(payload):
             yield from paired_references(value)
 
 
-def import_legacy(paths, source, business_only=False):
+def copy_referenced_file(resolved, source, target, report):
+    """Collect an existing internal reference outside the standard directories."""
+    resolved = resolved.resolve()
+    if not resolved.is_relative_to(target):
+        return
+    relative = resolved.relative_to(target)
+    original = source / relative
+    if original.is_symlink() or not original.resolve().is_relative_to(source):
+        raise DeploymentError(f"Linked legacy file requires explicit handling: {original}")
+    if not original.is_file():
+        return
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(original, resolved)
+    checksum = digest(resolved)
+    if checksum != digest(original):
+        raise DeploymentError(f"Imported file checksum mismatch: {relative}")
+    report["files"][relative.as_posix()] = checksum
+
+
+def import_legacy(paths, source, business_only=False, allow_missing=False, replace_existing=False, activate=True):
     """Caller must hold target deployment locks and stop the source application."""
     source = Path(source).resolve()
     target = paths.data_root
@@ -88,11 +107,11 @@ def import_legacy(paths, source, business_only=False):
     if existing_state:
         from base.deployment.state import read_json
         state = read_json(paths.state_file)
-        if state.get("data_root") != str(source) or state.get("status") not in ("ready", "needs_account"):
+        if (state.get("data_root") != str(source) and not replace_existing) or state.get("status") not in ("ready", "needs_account"):
             raise DeploymentError("Restore existing deployment state before importing data")
     target.mkdir(parents=True, exist_ok=True)
     ensure_empty_import_target(target)
-    report = {"version": 1, "source": str(source), "target": str(target), "status": "copying", "files": {}, "business_only": business_only}
+    report = {"version": 1, "source": str(source), "target": str(target), "status": "copying", "files": {}, "business_only": business_only, "allow_missing": allow_missing}
     report_file = target / "import-report.json"
     atomic_json(report_file, report)
     try:
@@ -127,6 +146,8 @@ def import_legacy(paths, source, business_only=False):
                 for value in paired_references(updated):
                     reference = Path(value) if Path(value).is_absolute() else path.parent / value
                     if not reference.is_file():
+                        copy_referenced_file(reference, source, target, report)
+                    if not reference.is_file():
                         missing.append({"json": path.relative_to(target).as_posix(), "path": value})
         for path in (target / "ui/ui_config").glob("*_path.txt"):
             path.write_text(remap_reference(path.read_text(encoding="utf-8").strip(), source), encoding="utf-8")
@@ -147,11 +168,14 @@ def import_legacy(paths, source, business_only=False):
                         if mapped:
                             resolved = Path(mapped) if Path(mapped).is_absolute() else target / mapped
                             if not resolved.is_file():
+                                copy_referenced_file(resolved, source, target, report)
+                            if not resolved.is_file():
                                 missing.append({"table": table, "column": column, "path": mapped})
             connection.commit()
         report["missing_references"] = missing
-        if missing:
+        if missing and not allow_missing:
             raise DeploymentError(f"Legacy import has {len(missing)} missing audio/model references; see import-report.json")
+        report["warnings"] = [f"{len(missing)} referenced files are unavailable; database records were retained"] if missing else []
         if business_only:
             with closing(sqlite3.connect(target / "database/system_data.db")) as connection:
                 connection.execute("DELETE FROM users_table")
@@ -163,7 +187,8 @@ def import_legacy(paths, source, business_only=False):
         status = prepare(paths, activate=False, adopt=True)
         report["status"] = "complete"
         atomic_json(report_file, report)
-        write_state(paths, status)
+        if activate:
+            write_state(paths, status)
         return report
     except BaseException as exc:
         report["status"] = "failed"

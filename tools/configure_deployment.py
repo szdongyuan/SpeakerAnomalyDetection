@@ -3,7 +3,6 @@
 import argparse
 from contextlib import ExitStack
 from dataclasses import replace
-import getpass
 import json
 import os
 from pathlib import Path
@@ -18,7 +17,9 @@ def main(argv=None):
     parser.add_argument("--data-root", type=Path)
     parser.add_argument("--import-from", type=Path)
     parser.add_argument("--business-only", action="store_true", help="Explicitly exclude legacy accounts when importing business data to a new PC")
-    parser.add_argument("--create-admin", action="store_true")
+    parser.add_argument("--allow-missing-files", action="store_true", help="Keep missing references in the report and continue importing available files")
+    parser.add_argument("--replace-deployment", action="store_true", help="Switch an existing deployment to a new empty import target while preserving its old data")
+    parser.add_argument("--account-database", type=Path, help="Use a separately supplied system_data.db when there are no existing accounts")
     parser.add_argument("--relocate", action="store_true", help="Explicitly locate an established data root moved outside the application; does not copy files")
     parser.add_argument("--restore-backup", type=Path)
     parser.add_argument("--confirm-restore", action="store_true", help="Confirm that the application is closed and a full backup restore is intended")
@@ -26,7 +27,7 @@ def main(argv=None):
     if args.user_root:
         os.environ["SPEAKER_USER_ROOT"] = str(args.user_root.resolve())
     from consts.app_paths import AppPaths
-    from base.deployment.bootstrap import prepare, provision_administrator, validate_root
+    from base.deployment.bootstrap import install_account_database, prepare, validate_root
     from base.deployment.backup import restore
     from base.deployment.legacy_import import import_legacy
     from base.deployment.state import DeploymentError, FileLock, deployment_lock, atomic_json, read_json
@@ -50,9 +51,11 @@ def main(argv=None):
             write_state(paths, status)
         if args.business_only and not args.import_from:
             raise DeploymentError("--business-only requires --import-from")
+        if (args.allow_missing_files or args.replace_deployment) and not args.import_from:
+            raise DeploymentError("Import options require --import-from")
         if args.import_from:
             stack.enter_context(FileLock(args.import_from.resolve() / ".deployment.lock"))
-            import_legacy(paths, args.import_from, args.business_only)
+            import_legacy(paths, args.import_from, args.business_only, args.allow_missing_files, args.replace_deployment, activate=False)
         if args.restore_backup:
             if not args.confirm_restore:
                 raise DeploymentError("Restore requires --confirm-restore; preserve any newer business records first")
@@ -65,14 +68,12 @@ def main(argv=None):
             status = prepare(paths, activate=False, adopt=True)
             from base.deployment.bootstrap import write_state
             write_state(paths, status)
-        status = prepare(paths)
-        if args.create_admin:
-            username = input("Initial administrator username: ").strip()
-            password = getpass.getpass("Initial administrator password: ")
-            if password != getpass.getpass("Confirm password: "):
-                raise DeploymentError("Passwords do not match")
-            provision_administrator(paths, username, password)
-            status = "ready"
+        status = prepare(paths, activate=not bool(args.import_from), adopt=bool(args.import_from))
+        if args.account_database:
+            status = install_account_database(paths, args.account_database, activate=not bool(args.import_from), adopt=bool(args.import_from))
+        if args.import_from:
+            from base.deployment.bootstrap import write_state
+            write_state(paths, status)
         print(json.dumps({"status": status, "data_root": str(paths.data_root)}, ensure_ascii=False))
     return 0
 

@@ -66,7 +66,7 @@ def write_state(paths, status):
     atomic_json(paths.state_file, {"version": 1, "data_root": str(paths.data_root), "status": status})
 
 
-def prepare(paths, activate=True, adopt=False):
+def prepare(paths, activate=True, adopt=False, allow_upgrade=True):
     """Call while holding both deployment locks; never reset established data."""
     validate_root(paths)
     root = paths.data_root
@@ -77,6 +77,8 @@ def prepare(paths, activate=True, adopt=False):
     if import_report.exists() and not adopt and read_json(import_report).get("status") != "complete":
         raise DeploymentError("Incomplete legacy import cannot be activated; preserve its report and retry into an empty directory")
     if (root / ".upgrade.json").exists():
+        if not allow_upgrade:
+            raise DeploymentError("业务数据有未完成的升级，请重新运行安装包完成恢复和升级。")
         # Verified pending recovery may repair missing/corrupt files, but never downgrade readable newer data.
         for name in DATABASES:
             try:
@@ -128,6 +130,8 @@ def prepare(paths, activate=True, adopt=False):
             raise DeploymentError("Existing business data requires explicit legacy import")
         missing_defaults = any(not (root / relative).exists() for relative in templates())
         if any(value < SCHEMA_VERSION for value in versions.values()) or missing_defaults or not (root / ".deployment.json").exists():
+            if not allow_upgrade:
+                raise DeploymentError("业务数据格式需要升级，请重新运行安装包完成升级，普通启动不会迁移数据。")
             planned = list(templates()) + [".deployment.json"]
             backup = snapshot(root, planned, state)
             atomic_json(root / ".upgrade.json", {"version": 1, "status": "running", "backup": backup.relative_to(root).as_posix()})
@@ -168,6 +172,26 @@ def prepare(paths, activate=True, adopt=False):
     if activate:
         write_state(paths, status)
     return status
+
+
+def install_account_database(paths, source, activate=True, adopt=False):
+    """Import supplied accounts while retaining all existing business tables."""
+    source = Path(source).resolve()
+    inspect_database(source, DATABASES["system_data.db"])
+    if prepare(paths, activate=False, adopt=adopt) != "needs_account":
+        raise DeploymentError("Existing accounts must not be replaced by an installation database")
+    destination = paths.data_root / "database/system_data.db"
+    with closing(readonly(source)) as supplied:
+        columns = "user_id,user_name,password,access_level,user_created_time,user_updated_time"
+        accounts = supplied.execute(f"SELECT {columns} FROM users_table").fetchall()
+        if not accounts:
+            raise DeploymentError("交付的账号数据库没有账号，请联系交付方提供可用的 system_data.db。")
+        with closing(sqlite3.connect(destination)) as copied, copied:
+            copied.execute("BEGIN IMMEDIATE")
+            if copied.execute("SELECT COUNT(*) FROM users_table").fetchone()[0]:
+                raise DeploymentError("Existing accounts must not be replaced by an installation database")
+            copied.executemany(f"INSERT INTO users_table({columns}) VALUES (?,?,?,?,?,?)", accounts)
+    return prepare(paths, activate=activate, adopt=adopt)
 
 
 def provision_administrator(paths, username, password, password_encoder=None):

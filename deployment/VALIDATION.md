@@ -105,3 +105,24 @@ An offsite screenshot showed `Import target must be empty; preserve failed impor
 Version `0.26.12.03` checks the selected target before publishing the business root or taking locks. An occupied target produces a Chinese explanation with its full path and any existing import-report path, then allows another directory selection or cancellation. Repeated occupied selections remain protected. The importer repeats the check under its lock, so bypassing the GUI or a target becoming occupied after preflight cannot overwrite existing files. Existing deployment records still follow the regular reuse path.
 
 Deployment integration tests: **47 passed**, including six new occupied-target UI/core regressions. Existing file bytes, failed reports and unactivated state were checked explicitly. Independent source review found no P1/P2 findings. This fixes the blocked target-selection flow; missing source references or another original import error still require their own diagnosis using the preserved report. Frozen bundle verification and installer SHA-256 are recorded in the versioned build receipt.
+
+## Installation-only migration and supplied accounts on 2026-12-02
+
+Version `0.26.12.04` supersedes the earlier first-start onboarding and administrator-provisioning flow. Installation/update asks whether to import old data, defaulting to keeping the current deployment. After installing files, Setup waits for `--install-setup` configuration, optionally with `--migrate-data`, before its completion page. Successful configuration enables normal application launch; cancellation or failure explains how to resume through the installer and does not launch the application. Silent installation performs neither interactive configuration nor migration.
+
+Ordinary startup has no migration, data-configuration or account-creation prompts and does not perform data-format upgrades or interrupted-upgrade recovery. A configured compatible database reaches the original login workflow. Unconfigured, missing or outdated data requires installation configuration. No deployment UI or CLI asks for a username/password or creates an administrator: installations without accounts select a separately supplied `system_data.db`. Its users are imported transactionally into an empty account table while retaining the current hardware, calibration and metadata tables. Existing accounts cannot be replaced through this operation. Password hashes and original MAC-bound login behavior remain unchanged.
+
+GUI import continues when referenced files are unavailable, preserving all database records and listing missing paths in the report. Strict import remains the CLI default unless `--allow-missing-files` is supplied. Existing referenced files outside standard directories, including root-level model files, are collected. Corrupt databases/configuration, unsafe links and copy errors still stop import. Import selection is committed only after the full GUI configuration succeeds, preserving an earlier deployment on cancellation or account-database validation failure.
+
+| Check | Result |
+| --- | --- |
+| Deployment, supplied-account and startup-routing integration tests | 71 passed |
+| Offsite missing-file shape | 47 missing audio references and one missing model imported with all records and 48 report entries retained |
+| Supplied-account safety | Existing users protected; empty/corrupt/newer supplied databases rejected; hardware/calibration/metadata preserved |
+| Cancelled/failed replacement deployment | Previous bootstrap selection retained through account-selection cancellation and validation failure |
+| Ordinary startup | No installation/credential prompts; format migration deferred; compatible supplied database recognized |
+| Inno control-flow harness | 16 passed across two languages, import/no-import, successful/cancelled/failed configuration and silent installation |
+| Source smoke with missing audio/model records | Existing login and main-window initialization passed |
+| Independent source review | No remaining P1/P2 findings after pointer-commit and account-table fixes |
+
+`tools/validate_installer_flow.py` compiles the production Pascal logic and messages, with process execution and silent-state queries stubbed. It verifies command routing, waiting for configuration, launch eligibility, default import refusal, cancellation handling and repeatable finished-page layout. It is not an independent interactive-PC acceptance test. Final frozen smoke, packaged-code/integrity checks and installer hashes are recorded in the versioned build receipt. Actual sound-card operation and independent target-PC acceptance remain pending.

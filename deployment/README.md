@@ -10,39 +10,39 @@
 | 用户部署记录 | `%LOCALAPPDATA%\SpeakerAnomalyDetection\bootstrap.json` |
 | 数据库、配置、模型、音频、业务日志和备份 | `%LOCALAPPDATA%\SpeakerAnomalyDetection\data` |
 
-首次启动可以选择专用的其他本地数据目录，例如 `D:\AcousticData`。整套数据共用一个根目录，保留 `database/`、`ui/ui_config/`、`configs/`、`models/`、`audio_data/` 和 `log/` 结构。不能选安装目录、磁盘根目录或网络共享。数据目录不可用时应重新连接数据盘或恢复原目录，不能新建空库代替历史数据。
+安装配置时可以选择专用的其他本地数据目录，例如 `D:\AcousticData`。整套数据共用一个根目录，保留 `database/`、`ui/ui_config/`、`configs/`、`models/`、`audio_data/` 和 `log/` 结构。不能选安装目录、磁盘根目录或网络共享。数据目录不可用时应重新连接数据盘或恢复原目录，不能新建空库代替历史数据。
 
 ## 新电脑首次部署
 
 1. 使用目标 Windows 用户运行安装包。默认按用户安装，无需管理员权限。
-2. 安装完成页保留勾选“立即配置新数据或迁移旧数据”，点击“完成”后进入部署引导。新用户选择“新建数据”，保留默认数据目录或选择专用空目录；已有旧版数据的用户选择“导入旧数据”，按下文迁移。
-3. 程序自动创建两个数据库和干净的默认配置。
-4. 在目标电脑配置初始管理员；输入用户名和密码并确认密码。密码按当前电脑的原 MAC 绑定规则保存，不写入明文文件。
-5. 进入现有登录窗口，选择管理员并登录。通过现有界面选择声卡、通道并完成适用的校准。
+2. 安装或更新过程中选择是否迁移旧数据。默认“不迁移”：已有部署沿用原数据，新部署配置全新数据；选择“需要迁移”时按下文导入。
+3. 程序文件安装后，安装器等待数据配置完成。新部署在此步骤选择数据目录，创建两个数据库和默认配置。
+4. 软件不创建管理员，也不要求客户设置用户名或密码。已有账号数据库直接沿用；没有旧数据库时，由交付方另行提供适用于目标电脑的 `system_data.db`，在安装配置步骤选择该文件。校验后事务性导入账号、权限和密码摘要，保留当前系统库中的硬件、校准和其他业务表。
+5. 安装配置成功后显示完成页，可启动软件进入原有登录流程。普通启动（包括首次启动）不询问迁移，也不要求设置用户名和密码。通过原界面选择声卡、通道并完成适用的校准。
 
-已有账号的部署继续使用原登录流程。初始账号工具不能用于重置已有账号；已有账号的管理仍需通过原权限流程。MAC 无法获取时，先修复目标机器网卡环境，再重新启动配置。
+已有账号的部署继续使用原登录流程。交付数据库仅可用于当前尚无账号的部署，不会替换已有账号；已有账号的管理仍通过原权限流程。交付方需按原 MAC 绑定规则准备适用于目标电脑的账号数据库，软件不会修改该规则。
 
-安装完成页可以取消勾选启动操作；稍后从快捷方式启动时仍会进入尚未完成的部署流程。取消部署选择不会创建新数据。静默安装不会自动启动软件，首次手动启动时按同一流程配置。
+安装完成页可以取消勾选启动软件。如果安装配置取消或失败，程序文件保留，完成页说明需要重新运行安装包，且不会自动启动软件。普通启动不会补做配置；未完成配置时会提示重新运行安装包。静默安装不询问迁移、不运行交互式配置，也不启动软件；部署人员须通过下方工具显式完成初始化、交付数据库导入和必要升级。
 
 驱动按实际硬件交付：USB 声卡、ASIO 和其他厂商驱动独立检查与安装。软件安装和冻结烟测不能代替实际录放及校准验收。
 
 ## 导入旧版本数据
 
-先退出旧软件并停止采集，保留原目录。首次启动选择“导入旧数据”，明确选择旧程序/数据目录，再选择新的空数据目录。导入复制数据库、配置、模型、音频和配套参考文件，转换已知内部路径，校验后才激活新目录。源文件不会被删除。
+先退出旧软件并停止采集，保留原目录。运行安装包，在业务数据页面选择“需要迁移”；程序文件安装后选择旧程序/数据目录，再选择新的空数据目录。导入复制数据库、配置、模型、音频和配套参考文件，转换已知内部路径，校验后才激活新目录。源文件不会被删除。已有部署选择再次迁移时，新目标必须为空；成功后切换部署记录，原业务目录保留，失败或取消时仍使用原部署记录。
 
-同一电脑迁移保留原账号和密码摘要。新电脑不能直接沿用另一台电脑绑定的账号；如需跨机复制业务数据，使用下面的显式业务导入选项，然后在目标电脑创建初始账号。更换设备后核验设备匹配和校准，不能仅按旧设备序号继续测试。
+同一电脑迁移保留原账号和密码摘要。新电脑不能直接沿用另一台电脑绑定的账号；如需跨机复制业务数据，使用下面的显式业务导入选项，并导入交付方为目标电脑提供的账号数据库。更换设备后核验设备匹配和校准，不能仅按旧设备序号继续测试。
 
-迁移失败时保留目标中的 `import-report.json` 和源文件。文件缺失或目标非空时不会激活新数据。修复缺失引用后，选择另一个专用空目标重试，或先人工归档失败目标。
+安装界面的迁移允许引用文件缺失：继续复制现有文件，保留全部数据库记录，并在 `import-report.json` 的 `missing_references` 中列出缺失路径。完成后提示缺失数量和报告位置；缺失文件暂时不可用，可稍后按路径补齐。旧根目录中被引用的现有文件（例如 `test_model.keras`）也会收集。数据库损坏、无效配置、文件复制失败等错误仍会停止迁移，保留失败报告和源文件。命令行默认仍严格检查，使用 `--allow-missing-files` 才允许缺失。
 
 如果目标目录已有文件，图形引导会显示该目录的完整路径，并让用户重新选择另一个专用空目录；取消则退出导入。已有内容和失败报告不会被清空或覆盖。原先的失败目标无需删除，可保留用于排查；再次选择非空目录时会继续提示。已发现的导入报告路径也会显示在提示中。
 
 ## 升级与恢复
 
-升级前退出软件；新安装包替换程序文件，保留用户部署记录及业务目录。新版本在开放登录/采集前检查数据库和配置格式，必要时创建 `backups/<批次>/` 一致快照并迁移。已有账号、校准、生产参数、队列、模型和录音不由默认模板覆盖。
+升级前退出软件；新安装包替换程序文件，保留用户部署记录及业务目录。在安装配置步骤检查数据库和配置格式，必要时创建 `backups/<批次>/` 一致快照并升级。已有账号、校准、生产参数、队列、模型和录音不由默认模板覆盖。
 
-检测到现有部署记录时，安装完成页显示“启动软件，沿用现有数据和配置”。启动后直接检查并使用记录中的数据目录，不再显示新建/导入选择。记录损坏或原数据目录不可用时会提示检查失败，不会改用空数据。安装完成页只识别部署记录是否存在，实际完整性检查由程序执行。
+每次安装或更新都提供是否迁移旧数据的选择，默认沿用现有数据。普通启动只检查并使用已配置的数据目录，不显示新建/导入或账号创建窗口。记录损坏、目录不可用或数据格式待升级时会提示检查失败，要求修复原目录或重新运行安装包，不会自动迁移、升级或改用空数据。若已配置的目录原先尚无账号，交付方直接放入兼容版本的有效账号数据库后，普通启动可以识别该数据库并进入原有登录流程。
 
-两个数据库各有结构版本；程序版本来自随包的 `deployment/version.json`。旧程序遇到不支持的新数据版本会拒绝写入。未完成迁移保留 `.upgrade.json`；下一次启动先恢复完整迁移前快照，再重新检查，禁止使用混合版本。
+两个数据库各有结构版本；程序版本来自随包的 `deployment/version.json`。旧程序遇到不支持的新数据版本会拒绝写入。未完成格式升级保留 `.upgrade.json`；重新运行安装包，在配置步骤恢复完整升级前快照并重新检查，普通启动拒绝使用混合版本。
 
 备份仅复制数据库、配置和可能修改的元数据，不在每次升级时复制全部历史音频。它是升级恢复点，不是完整灾备；定期另行备份整个业务数据目录和外部引用文件。备份不会自动清理。
 
@@ -50,12 +50,12 @@
 
 ## 开发与部署人员命令
 
-以下示例使用源码环境；安装后的成品使用同目录的 `SpeakerDeployment.exe` 替换 `.venv/Scripts/python.exe tools/configure_deployment.py`，不需要 Python。密码通过隐藏输入读取，不能以命令行参数或脚本明文传递。Windows 成品也提供“首次部署配置”快捷方式，或运行 `SpeakerAnomalyDetection.exe --configure-deployment`。
+以下示例使用源码环境；安装后的成品使用同目录的 `SpeakerDeployment.exe` 替换 `.venv/Scripts/python.exe tools/configure_deployment.py`，不需要 Python。部署工具只接受交付数据库文件，不设置用户名或密码。Windows 成品也提供“首次部署配置”快捷方式，或运行 `SpeakerAnomalyDetection.exe --configure-deployment`。
 
 ```powershell
-# 初始化默认数据目录；需要时单独创建初始管理员。
+# 初始化默认数据目录，并导入另行交付的账号数据库。
 .venv/Scripts/python.exe tools/configure_deployment.py
-.venv/Scripts/python.exe tools/configure_deployment.py --create-admin
+.venv/Scripts/python.exe tools/configure_deployment.py --account-database D:/Delivery/system_data.db
 
 # 首次选择自定义业务根目录。
 .venv/Scripts/python.exe tools/configure_deployment.py --data-root D:/AcousticData
@@ -63,8 +63,11 @@
 # 同机导入或迁移整个根目录：停止旧软件，目标必须为空。
 .venv/Scripts/python.exe tools/configure_deployment.py --data-root D:/AcousticData --import-from D:/OldApplication
 
-# 跨机业务导入：明确排除旧账号，然后在目标电脑配置管理员。
-.venv/Scripts/python.exe tools/configure_deployment.py --data-root D:/AcousticData --import-from D:/OldApplication --business-only --create-admin
+# 允许缺失文件；已有部署改用另一来源时显式增加 --replace-deployment，原数据保留。
+.venv/Scripts/python.exe tools/configure_deployment.py --data-root D:/NewAcousticData --import-from D:/OldApplication --allow-missing-files --replace-deployment
+
+# 跨机业务导入：明确排除旧账号，使用交付方提供的目标电脑账号数据库。
+.venv/Scripts/python.exe tools/configure_deployment.py --data-root D:/AcousticData --import-from D:/OldApplication --business-only --allow-missing-files --account-database D:/Delivery/system_data.db
 
 # 显式恢复同一数据目录中的迁移快照；先保存新增业务数据。
 .venv/Scripts/python.exe tools/configure_deployment.py --restore-backup D:/AcousticData/backups/BATCH_ID --confirm-restore
@@ -99,6 +102,12 @@ py -3.12 -m venv .venv-release
 ## 验证
 
 ```powershell
+# 部署、账号数据库导入及安装/普通启动分流测试。
+.venv/Scripts/python.exe -m pytest unit_test/base/test_deployment.py unit_test/base/test_deployment_onboarding.py -q
+
+# 原生 Inno 控件/流程测试；外部进程执行和静默状态用桩替代。
+.venv/Scripts/python.exe tools/validate_installer_flow.py --iscc 'C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+
 # 使用隔离临时目录验证初始化、原账号规则、波形尾部尖峰和主界面，不录放音。
 $env:SPEAKER_SMOKE_REPORT = 'D:/checks/deployment-smoke-report.json'
 dist/release/SpeakerAnomalyDetection/SpeakerAnomalyDetection.exe --deployment-smoke-test
