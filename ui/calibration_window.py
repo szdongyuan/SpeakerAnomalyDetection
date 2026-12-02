@@ -12,7 +12,6 @@ from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
     QApplication,
-    QDialog,
     QComboBox,
     QGroupBox,
     QGridLayout,
@@ -20,8 +19,8 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QLabel,
 )
-from PyQt5.QtWidgets import QMessageBox, QVBoxLayout, QPushButton, QSpacerItem
-from PyQt5.QtWidgets import QSizePolicy, QWidget, QRadioButton
+from PyQt5.QtWidgets import QMessageBox, QVBoxLayout, QPushButton
+from PyQt5.QtWidgets import QWidget, QRadioButton
 
 from base.calibration_precision import format_calibration_factor, normalize_calibration_factor
 from base.log_manager import LogManager
@@ -48,6 +47,7 @@ from base.soundcard_calibration_manager import (
     save_mic_channel_factor,
 )
 from ui.calibration_coefficient_editor import CalibrationCoefficientEditor
+from ui.config_dialog_base import ConfigDialogBase
 from consts import ui_style_const, error_code
 from consts.acoustic_analysis.common_consts import REFERENCE_PRESSURE_PA
 from consts.running_consts import DEFAULT_DIR
@@ -59,7 +59,7 @@ from ui.vkinging_presentation import device_display_name, ve_failure_text
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
 
-class CalibrationWindow(QDialog):
+class CalibrationWindow(ConfigDialogBase):
 
     def __init__(self, input_device=None, input_channels=None, *, recording_bridge=None,
                  ve_profile_store=None, ve_calibration_store=None, test_full_scale_peak_volts=None):
@@ -83,9 +83,11 @@ class CalibrationWindow(QDialog):
         self.setWindowTitle("校准窗口")
         self.setWindowFlag(Qt.WindowCloseButtonHint, False)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        self.setMinimumSize(500, 550)
-        self.setMaximumSize(600, 580)
+        self.setMinimumWidth(460)
+        self.resize(540, 540)
         cal_wnd_layout = QVBoxLayout()
+        cal_wnd_layout.setContentsMargins(14, 12, 14, 12)
+        cal_wnd_layout.setSpacing(12)
 
         self.input_calibration_flag = False
 
@@ -98,6 +100,7 @@ class CalibrationWindow(QDialog):
             test_full_scale_peak_volts=self.test_full_scale_peak_volts,
         )
         input_panel = QGroupBox(self)
+        input_panel.setObjectName("calibrationPanel")
         panel_layout = QVBoxLayout(input_panel)
         panel_layout.setContentsMargins(0, 0, 0, 0)
         panel_layout.addWidget(self.input_cal_wnd)
@@ -115,7 +118,26 @@ class CalibrationWindow(QDialog):
         cal_wnd_layout.addWidget(input_panel)
         cal_wnd_layout.addLayout(btn_layout)
         self.setLayout(cal_wnd_layout)
-        self.setStyleSheet(ui_style_const.qpushbutton_style + ui_style_const.qgroupbox_style)
+        self.apply_config_dialog_theme(f"""
+            QGroupBox {{
+                background: {ui_style_const.COLOR_CARD_BG};
+                border: 1px solid {ui_style_const.COLOR_BORDER};
+                border-radius: 6px;
+                padding: 29px 3px 3px;
+            }}
+            QGroupBox::title {{
+                subcontrol-origin: margin;
+                left: 12px;
+                top: 8px;
+                color: {ui_style_const.COLOR_PRIMARY};
+            }}
+            QGroupBox#calibrationPanel {{ border: none; padding: 0; background: transparent; }}
+            QLabel#calibrationTime {{ color: {ui_style_const.COLOR_PRIMARY}; }}
+            QPushButton#calibrate:enabled {{
+                color: white; background: {ui_style_const.COLOR_PRIMARY};
+            }}
+            QPushButton#calibrate:enabled:hover {{ background: {ui_style_const.COLOR_PRIMARY_HOVER}; }}
+        """)
         for surface in (self, input_panel):
             self.input_cal_wnd.coefficient_editor.register_confirmation_surface(surface)
 
@@ -136,13 +158,11 @@ class CalibrationWindow(QDialog):
         for button, action in ((self.cal_btn, "calibrate"), (self.reset_btn, "reset"),
                                (cancel_btn, "exit")):
             self.input_cal_wnd.coefficient_editor.register_action(button, action)
-        h_spacer_btn1 = QSpacerItem(10, 10, QSizePolicy.Expanding, QSizePolicy.Minimum)
-        h_spacer_btn2 = QSpacerItem(10, 10, QSizePolicy.Expanding, QSizePolicy.Minimum)
-        btn_layout.addWidget(self.cal_btn)
-        btn_layout.addItem(h_spacer_btn1)
+        self.cal_btn.setObjectName("calibrate")
         btn_layout.addWidget(self.reset_btn)
-        btn_layout.addItem(h_spacer_btn2)
+        btn_layout.addStretch()
         btn_layout.addWidget(cancel_btn)
+        btn_layout.addWidget(self.cal_btn)
         return btn_layout
 
     def clicked_calibration_button(self):
@@ -660,45 +680,21 @@ class InputCalibration(QWidget):
         This method sets up the window title, window properties, and size constraints.
         It also initializes the UI layout and applies custom stylesheets to various widgets.
         """
-        self.setMinimumSize(305, 373)
-        self.setMaximumSize(520, 500)
         self.standard_spl_flag = True
         self.recorded_flag = False
 
-        input_device_box = self.create_input_device_box()
-        standard_spl_box = self.create_standard_spl_box()
-        recorded_box = self.create_recorded_box()
-        v2pa_factor_box = self.create_v2pa_factor_box()
-
-        v_spacer_1 = QSpacerItem(30, 30, QSizePolicy.Minimum, QSizePolicy.Expanding)
-        v_spacer_2 = QSpacerItem(30, 30, QSizePolicy.Minimum, QSizePolicy.Expanding)
-        v_spacer_3 = QSpacerItem(30, 30, QSizePolicy.Minimum, QSizePolicy.Expanding)
-
-        layout = QVBoxLayout()
-        layout.addWidget(input_device_box)
-        layout.addWidget(standard_spl_box)
-        layout.addItem(v_spacer_1)
-        layout.addWidget(recorded_box)
-        layout.addItem(v_spacer_2)
-        layout.addWidget(v2pa_factor_box)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.addWidget(self.create_input_device_box())
+        layout.addWidget(self.create_standard_spl_box())
+        layout.addWidget(self.create_recorded_box())
+        layout.addWidget(self.create_v2pa_factor_box())
         if self._ve_input:
             reminder = QLabel("更换麦克风后请清除该通道旧校准并重新校准")
             reminder.setWordWrap(True)
             layout.addWidget(reminder)
-        layout.addItem(v_spacer_3)
-        layout.setContentsMargins(12, 20, 12, 25)
-
-        self.setLayout(layout)
-        self.setStyleSheet(
-            ui_style_const.qcombobox_style
-            + ui_style_const.qpushbutton_style
-            + ui_style_const.qspinbox_style
-            + ui_style_const.qdoublespinbox_style
-            + ui_style_const.qgroupbox_style
-            + ui_style_const.qlabel_style
-            + ui_style_const.qlineedit_style
-            + ui_style_const.qradiobutton_style
-        )
+        layout.addStretch()
 
     def create_input_device_box(self):
         input_device_box = QGroupBox("校准输入")
@@ -710,7 +706,9 @@ class InputCalibration(QWidget):
                                else str(getter("name") or device_name))
 
         self.input_device_label = QLabel(device_name)
+        self.input_device_label.setTextFormat(Qt.PlainText)
         self.input_device_label.setWordWrap(True)
+        self.input_device_label.setToolTip(device_name)
         self.channel_combo_box = QComboBox()
         for channel in self.input_channels:
             self.channel_combo_box.addItem(f"In{channel + 1}", channel)
@@ -718,6 +716,7 @@ class InputCalibration(QWidget):
             self._on_channel_changed
         )
         self.channel_status_label = QLabel("状态: 未校准")
+        self.channel_status_label.setWordWrap(True)
 
         input_device_layout = QGridLayout()
         input_device_layout.addWidget(self.input_device_label, 0, 0, 1, 2)
@@ -740,14 +739,8 @@ class InputCalibration(QWidget):
         v2pa_factor_box = QGroupBox("校准结果")
         v2pa_factor_label = QLabel("校准系数（Pa/V）：")
         self.v2pa_factor_lineedit = QLineEdit()
-        self.v2pa_factor_lineedit.setStyleSheet("background-color: white;")
         self.v2pa_factor_lineedit.setReadOnly(True)
 
-        standard_v2pa_factor_layout = QHBoxLayout()
-        h_spacer_v2pa_factor_center = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
-        standard_v2pa_factor_layout.addWidget(v2pa_factor_label)
-        standard_v2pa_factor_layout.addItem(h_spacer_v2pa_factor_center)
-        standard_v2pa_factor_layout.addWidget(self.v2pa_factor_lineedit)
         self.full_scale_spl_label = QLabel("量程上限")
         self.full_scale_spl_lineedit = QLineEdit("—")
         self.full_scale_spl_lineedit.setReadOnly(True)
@@ -759,14 +752,16 @@ class InputCalibration(QWidget):
                        "不代表设备实际无失真测量上限。")
         else:
             tooltip = "当前测试量程不可用，无法换算量程上限；不影响输入校准。"
-        full_scale_layout = QHBoxLayout()
         for control in (self.full_scale_spl_label, self.full_scale_spl_lineedit,
                         self.full_scale_spl_unit_label):
             control.setToolTip(tooltip)
-            full_scale_layout.addWidget(control)
-        result_layout = QVBoxLayout()
-        result_layout.addLayout(standard_v2pa_factor_layout)
-        result_layout.addLayout(full_scale_layout)
+        result_layout = QGridLayout()
+        result_layout.setColumnStretch(1, 1)
+        result_layout.addWidget(v2pa_factor_label, 0, 0)
+        result_layout.addWidget(self.v2pa_factor_lineedit, 0, 1)
+        result_layout.addWidget(self.full_scale_spl_label, 1, 0)
+        result_layout.addWidget(self.full_scale_spl_lineedit, 1, 1)
+        result_layout.addWidget(self.full_scale_spl_unit_label, 1, 2)
         v2pa_factor_box.setLayout(result_layout)
 
         return v2pa_factor_box
@@ -781,22 +776,13 @@ class InputCalibration(QWidget):
         recorded_box = QGroupBox("录制音频")
         recorded_label = QLabel("录制时间：")
         self.recorded_label = QLabel()
-        self.recorded_label.setFixedSize(70, 30)
-        self.recorded_label.setAlignment(Qt.AlignCenter)
+        self.recorded_label.setObjectName("calibrationTime")
         self.recorded_time = 10
-        self.recorded_label.setText(
-            f"<span style='color: red;'>{self.recorded_time} </span>" f"<span style='color: black;'>s</span>"
-        )
-
-        self.recorded_label.setStyleSheet(
-            "background-color: white;" "border: 1px solid rgb(122, 122, 122);" "border-radius: 3px;"
-        )
-
+        self.recorded_label.setText(f"{self.recorded_time} s")
         recorded_layout = QHBoxLayout()
-        h_spacer_v2pa_factor_center = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
         recorded_layout.addWidget(recorded_label)
-        recorded_layout.addItem(h_spacer_v2pa_factor_center)
         recorded_layout.addWidget(self.recorded_label)
+        recorded_layout.addStretch()
         recorded_box.setLayout(recorded_layout)
 
         return recorded_box
@@ -820,13 +806,11 @@ class InputCalibration(QWidget):
         self.standard_spl_ii.clicked.connect(self.set_standard_spl)
         self.standard_spl_i.setChecked(True)
 
-        h_spacer_standard_center = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
-
         standard_spl_layout = QHBoxLayout()
         standard_spl_layout.addWidget(self.standard_spl_i)
-        standard_spl_layout.addItem(h_spacer_standard_center)
+        standard_spl_layout.addSpacing(18)
         standard_spl_layout.addWidget(self.standard_spl_ii)
-        standard_spl_layout.setContentsMargins(30, 0, 30, 0)
+        standard_spl_layout.addStretch()
         standard_spl_box.setLayout(standard_spl_layout)
 
         return standard_spl_box
@@ -1286,10 +1270,7 @@ class InputCalibration(QWidget):
         """
         if self.recorded_time > 0 and not self.stop_timer:
             self.recorded_time -= 1
-            # Update the time display on the interface, showing the remaining time in red and the unit "s" in black.
-            self.recorded_label.setText(
-                f"<span style='color: red;'>{self.recorded_time} </span>" f"<span style='color: black;'>s</span>"
-            )
+            self.recorded_label.setText(f"{self.recorded_time} s")
         else:
             self.update_ui_timer.stop()
             # Reset time for next calibration
@@ -1339,9 +1320,7 @@ class InputCalibration(QWidget):
         self.stop_timer = False
 
         self.recorded_time = 10
-        self.recorded_label.setText(
-            f"<span style='color: red;'>{self.recorded_time} </span>" f"<span style='color: black;'>s</span>"
-        )
+        self.recorded_label.setText(f"{self.recorded_time} s")
         try:
             changed = clear_mic_channel_calibrations(
                 self.input_device,
