@@ -134,3 +134,9 @@ Version `0.26.12.05` restores the legacy application's actual pixel-size baselin
 The default project scale is now deterministically 1.0, preserving the existing scaling API while removing screen-height and import-order dependence. Tests cover application present/absent at 720, 1080, 1440 and 2160 screen heights, plus actual custom-control fonts. Existing control-height, count-board splitter and deployment regressions also passed: **119 tests passed**. Source smoke now creates QApplication before importing business UI, matching production, and verifies scale 1.0, 20-pixel control fonts and 180-by-80 count buttons. Login, missing-file startup and main-window initialization passed. Independent review found no P1/P2 issues.
 
 Installer, account and migration behavior remain as described for `0.26.12.04`. Final frozen measurements, source/bundle integrity and installer SHA-256 are recorded in the versioned build receipt.
+
+## Updated develop release on 2026-12-02
+
+Version `0.26.12.06` includes develop commit `855416c8350a3311789b1cd938a707f5b92e45f9`, which preserves scalar polarity fields in the production CSV spool and rebuilt Excel output. The local packaging branch retains the confirmed installation-only migration, supplied-account database workflow, missing-file reports and legacy UI scale fixes.
+
+Related export, deployment, custom-control and layout tests: **264 passed**. Production deployment smoke now exercises CSV spool export and Excel reconstruction using the bundled exporter, checking polarity, result, correlation and delay values in addition to startup, login, missing-file tolerance and legacy control dimensions. Final installer extraction, bundle/source integrity, hashes and transfer ZIP verification are recorded in the versioned build receipt. Physical hardware and independent target-PC acceptance remain pending.
