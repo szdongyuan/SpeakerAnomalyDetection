@@ -43,13 +43,19 @@ def _analog_channels(routes, name):
     channels = []
     for route in routes:
         if not isinstance(route, str) or not route.startswith(name + "/"):
-            raise ValueError("channels route does not belong to enumerated device")
+            raise ValueError(f"channels route does not belong to enumerated device: {route!r}")
         terminal = route[len(name) + 1:]
-        if re.fullmatch(r"(?:MIN|DIN|RAWAIN)[1-9][0-9]*", terminal):
+        if re.fullmatch(r"AIN[1-9][0-9]*", terminal):
+            channels.append(int(terminal[3:]) - 1)
             continue
-        if not re.fullmatch(r"AIN[1-9][0-9]*", terminal):
-            raise ValueError("channels contains a malformed analog route")
-        channels.append(int(terminal[3:]) - 1)
+        if terminal.upper().startswith("AIN"):
+            raise ValueError(f"channels contains a malformed analog route: {route!r}")
+        if re.fullmatch(r"(?:AOUT|MIN|DIN|RAWAIN)[1-9][0-9]*", terminal):
+            continue
+        # SDK inventories also contain other channel types. They must not hide
+        # valid inputs or turn a successful discovery into a GUI failure.
+        LogManager.set_log_handler("core").warning(
+            "Skipping unsupported VK channel in input discovery: %r", route)
     return validate_physical_channels(channels)
 
 

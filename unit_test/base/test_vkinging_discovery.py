@@ -94,6 +94,47 @@ def test_analog_only_preserves_inventory_order_and_multiple_devices():
     assert result.diagnostics == ()
 
 
+def test_sixteen_input_device_with_output_routes_is_discovered():
+    routes = tuple(f"dev1/AIN{i}" for i in range(1, 17)) + (
+        "dev1/MIN1", "dev1/MIN2", "dev1/DIN1", "dev1/AOUT1", "dev1/AOUT2",
+    )
+    sdk = DiscoverySDK([discovery_record(name="dev1", channels=routes)])
+    result = discovery.discover_devices(sdk)
+    assert result.diagnostics == ()
+    assert len(result.devices) == 1
+    assert result.devices[0]["physical_channels"] == tuple(range(16))
+    assert result.devices[0]["max_input_channels"] == 16
+    assert discovery.resolve_device(sdk, "machine-1", (15, 0))["physical_channels"] == (15, 0)
+
+
+def test_unknown_route_is_logged_without_excluding_valid_inputs(caplog):
+    sdk = DiscoverySDK([discovery_record(channels=(
+        "Dev1/AIN16", "Dev1/FUTURE1", "Dev1/AIN2",
+    ))])
+    result = discovery.discover_devices(sdk)
+    assert result.diagnostics == ()  # Warnings must not become GUI discovery failures.
+    assert result.devices[0]["physical_channels"] == (15, 1)
+    assert "Dev1/FUTURE1" in caplog.text
+
+
+def test_output_only_device_is_not_an_input_device():
+    result = discovery.discover_devices(DiscoverySDK([discovery_record(
+        channels=("Dev1/AOUT1", "Dev1/AOUT2"),
+    )]))
+    assert result.devices == ()
+
+
+@pytest.mark.parametrize("route", [
+    "Dev1/AIN0", "Dev1/AIN01", "Dev1/ain2", "Dev1/AIN2x", "Dev2/AIN2",
+])
+def test_bad_input_route_is_not_hidden_by_valid_inputs(route):
+    result = discovery.discover_devices(DiscoverySDK([discovery_record(
+        channels=("Dev1/AIN1", route),
+    )]))
+    assert result.devices == ()
+    assert route in " ".join(result.diagnostics)
+
+
 @pytest.mark.parametrize("channels", [
     (), ("Dev1/MIN1", "Dev1/DIN1", "Dev1/RAWAIN1"),
     ("Dev1/AIN0",), ("Dev1/AIN01",),
