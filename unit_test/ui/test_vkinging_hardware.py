@@ -204,6 +204,31 @@ def test_driver_selects_vk_inventory_and_gates_channels(controls, ui_qapp):
     assert controller.model.state.speaker_channels == []
 
 
+def test_mixed_vk_inventory_shows_device_and_sixteen_input_choices(controls, ui_qapp):
+    from base.vkinging_discovery import discover_devices
+    from unit_test.base.vkinging_fakes import DiscoverySDK, discovery_record
+
+    routes = tuple(f"dev1/AIN{i}" for i in range(1, 17)) + (
+        "dev1/MIN1", "dev1/MIN2", "dev1/DIN1", "dev1/AOUT1", "dev1/AOUT2",
+        "dev1/FUTURE1",
+    )
+    result = discover_devices(DiscoverySDK([discovery_record(name="dev1", channels=routes)]))
+    controller = controls.create(hardware_ui.HardwareSelectionState(api_name="MME"))
+    view = controller.view
+    view.driver_combo.setCurrentText("vkinging")
+    view.ve_controls.discovery.service.deliver(result.devices, diagnostics=result.diagnostics)
+    ui_qapp.processEvents()
+    assert view.mic_device_table.model().rowCount() == 1
+    assert view.mic_device_table.model().item(0).text() == "dev1"
+    select_device(controller, "machine-1")
+    channels = view.mic_channel_table.model()
+    assert channels.rowCount() == 16
+    assert [channels.item(i).data(Qt.UserRole) for i in range(16)] == list(range(16))
+    channels.item(15).setCheckState(Qt.Checked)
+    assert controller.model.state.mic_channels == [15]
+    assert not view.ve_status_label.text()
+
+
 def test_refresh_discards_unsaved_device_and_cancel_returns_entry_snapshot(controls, ui_qapp, monkeypatch):
     initial = hardware_ui.HardwareSelectionState(api_name="MME", mic_device=controls.old_mic,
         mic_channels=[1], speaker_device=controls.speaker, speaker_channels=[1, 0])
