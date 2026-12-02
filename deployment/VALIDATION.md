@@ -126,3 +126,11 @@ GUI import continues when referenced files are unavailable, preserving all datab
 | Independent source review | No remaining P1/P2 findings after pointer-commit and account-table fixes |
 
 `tools/validate_installer_flow.py` compiles the production Pascal logic and messages, with process execution and silent-state queries stubbed. It verifies command routing, waiting for configuration, launch eligibility, default import refusal, cancellation handling and repeatable finished-page layout. It is not an independent interactive-PC acceptance test. Final frozen smoke, packaged-code/integrity checks and installer hashes are recorded in the versioned build receipt. Actual sound-card operation and independent target-PC acceptance remain pending.
+
+## Legacy UI scale regression on 2026-12-02
+
+Version `0.26.12.05` restores the legacy application's actual pixel-size baseline. Comparison with old source `3f9e772` confirmed that the QSS, compiled Qt resources and scale module were unchanged. The deployment launcher created QApplication earlier, however: the old launcher imported custom widgets before application creation and cached a scale of 1.0, while the new ordering calculated scale from screen height. A 2160-pixel screen could therefore change a 20-pixel font to 30 pixels and a 180-pixel button to 270 pixels. This was a startup regression, not a missing migrated theme.
+
+The default project scale is now deterministically 1.0, preserving the existing scaling API while removing screen-height and import-order dependence. Tests cover application present/absent at 720, 1080, 1440 and 2160 screen heights, plus actual custom-control fonts. Existing control-height, count-board splitter and deployment regressions also passed: **119 tests passed**. Source smoke now creates QApplication before importing business UI, matching production, and verifies scale 1.0, 20-pixel control fonts and 180-by-80 count buttons. Login, missing-file startup and main-window initialization passed. Independent review found no P1/P2 issues.
+
+Installer, account and migration behavior remain as described for `0.26.12.04`. Final frozen measurements, source/bundle integrity and installer SHA-256 are recorded in the versioned build receipt.

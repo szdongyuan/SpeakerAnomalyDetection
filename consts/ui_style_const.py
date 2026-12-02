@@ -1,27 +1,12 @@
 import re
 
-from PyQt5.QtWidgets import QApplication
-
-
-_BASE_SCREEN_HEIGHT = 1080
-_MIN_FONT_SCALE = 0.70
-_MAX_FONT_SCALE = 1.50
 CUSTOM_WIDGET_CONTROL_VERTICAL_PADDING_PX = 8
 CUSTOM_WIDGET_BUTTON_VERTICAL_PADDING_PX = 10
 
 
 def _get_font_scale():
-    app = QApplication.instance()
-    if app is None:
-        return 1.0
-    screen = app.primaryScreen()
-    if screen is None:
-        return 1.0
-    size = screen.size()
-    if size.width() <= 0 or size.height() <= 0:
-        return 1.0
-    scale = size.height() / float(_BASE_SCREEN_HEIGHT)
-    return max(_MIN_FONT_SCALE, min(scale, _MAX_FONT_SCALE))
+    """Keep legacy pixel sizes independent of screen and import order."""
+    return 1.0
 
 
 _FONT_SCALE = _get_font_scale()
