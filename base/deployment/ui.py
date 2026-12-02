@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from base.deployment.bootstrap import prepare, provision_administrator, validate_root
-from base.deployment.legacy_import import import_legacy
+from base.deployment.legacy_import import ImportTargetNotEmpty, ensure_empty_import_target, import_legacy
 from base.deployment.state import DeploymentError, deployment_lock
 from consts.app_paths import AppPaths
 
@@ -34,6 +34,17 @@ def open_deployment():
             if not selected:
                 return None
             paths = replace(paths, data_root=Path(selected).resolve())
+        if source:
+            while True:
+                try:
+                    ensure_empty_import_target(paths.data_root)
+                    break
+                except ImportTargetNotEmpty as exc:
+                    QMessageBox.warning(None, "请选择空的导入目标目录", str(exc))
+                    selected = QFileDialog.getExistingDirectory(None, "选择另一个专用的空目录；取消将退出导入")
+                    if not selected:
+                        return None
+                    paths = replace(paths, data_root=Path(selected).resolve())
     # Publish the selected root before any cached business constants are imported.
     os.environ["SPEAKER_DATA_ROOT"] = str(paths.data_root)
     validate_root(paths)
