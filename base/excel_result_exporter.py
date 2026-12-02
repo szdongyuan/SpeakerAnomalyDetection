@@ -1453,6 +1453,25 @@ def _prepare_csv_rows(
                     row=[sn, date_text, label, ok_score, ng_score, model_name],
                 )
             )
+        elif item_type == "POL":
+            # Polarity exports named scalar fields, not numeric curve coordinates.
+            # Keep all fields even when the curve point limit is smaller.
+            for result_name, field_names, values in resolved_curves.get(item_name, []):
+                prepared.append(
+                    _PreparedCsvRow(
+                        sheet_name=_sanitize_sheet_name(result_name),
+                        header=CURVE_SHEET_HEADER_PREFIX + field_names,
+                        row=[sn, date_text] + [
+                            _format_csv_payload_field(
+                                value,
+                                decimal_places,
+                                item_name=item_name,
+                                field_role=str(field_name),
+                            )
+                            for field_name, value in zip(field_names, values)
+                        ],
+                    )
+                )
         else:
             for curve_name, curve_x, curve_y in resolved_curves.get(item_name, []):
                 x, y = _downsample_xy(
