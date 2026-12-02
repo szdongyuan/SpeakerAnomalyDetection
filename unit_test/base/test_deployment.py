@@ -197,6 +197,115 @@ def test_cross_pc_business_import_excludes_accounts_only_when_explicit(paths, tm
     assert read_json(paths.state_file)["status"] == "needs_account"
 
 
+@pytest.mark.parametrize("audio_count,paired_missing", [(1, True), (47, False)])
+def test_allow_missing_import_retains_records_report_and_available_data(paths, tmp_path, audio_count, paired_missing):
+    source = replace(paths, user_root=tmp_path / "old-user", data_root=tmp_path / "old-data")
+    initialize(source)
+    admin(source)
+    db_execute(source, "audio_data.db", "INSERT INTO audio_data_table(audio_data_id,file_path,product_model,sample_rate,record_date) VALUES ('missing','audio_data/missing.wav','model',48000,'2026-12-02')")
+    for index in range(1, audio_count):
+        db_execute(source, "audio_data.db", "INSERT INTO audio_data_table(audio_data_id,file_path,product_model,sample_rate,record_date) VALUES (?,?,'model',48000,'2026-12-02')", (f"missing-{index}", f"audio_data/missing-{index}.wav"))
+    db_execute(source, "audio_data.db", "INSERT INTO training_model_table(model_id,model_name,model_path,config_path,input_dim,output_dim,update_date) VALUES ('model','missing model','test_model.keras','ui/ui_config/sequence_config.json','(1,)',1,'2026-12-02')")
+    if paired_missing:
+        atomic_json(source.data_root / "audio_data/stored_sample/missing.json", {"recorded_wav_path": "lost.wav"})
+    with deployment_lock(paths):
+        report = import_legacy(paths, source.data_root, allow_missing=True)
+    assert report["status"] == "complete" and len(report["missing_references"]) == audio_count + 1 + int(paired_missing)
+    assert report["warnings"] and report["allow_missing"]
+    assert read_json(paths.data_root / "import-report.json") == report
+    assert db_execute(paths, "audio_data.db", "SELECT file_path FROM audio_data_table WHERE audio_data_id='missing'") == [("audio_data/missing.wav",)]
+    assert db_execute(paths, "audio_data.db", "SELECT COUNT(*) FROM audio_data_table") == [(audio_count,)]
+    assert db_execute(paths, "audio_data.db", "SELECT model_path FROM training_model_table") == [("test_model.keras",)]
+    assert db_execute(source, "audio_data.db", "SELECT COUNT(*) FROM audio_data_table") == [(audio_count,)]
+    assert (paths.data_root / "ui/ui_config/sequence_config.json").is_file()
+    assert initialize(paths) == "ready"
+
+
+def test_allow_missing_does_not_accept_corrupt_configurations(paths, tmp_path):
+    source = replace(paths, user_root=tmp_path / "old-user", data_root=tmp_path / "old-data")
+    initialize(source)
+    (source.data_root / "ui/ui_config/analysis_default_config.json").write_text("{broken", encoding="utf-8")
+    with deployment_lock(paths), pytest.raises(ValueError):
+        import_legacy(paths, source.data_root, allow_missing=True)
+    assert not paths.state_file.exists()
+    assert read_json(paths.data_root / "import-report.json")["status"] == "failed"
+
+
+def test_model_referenced_at_legacy_root_is_copied_before_reporting_it_missing(paths, tmp_path):
+    source = replace(paths, user_root=tmp_path / "old-user", data_root=tmp_path / "old-data")
+    initialize(source)
+    (source.data_root / "test_model.keras").write_bytes(b"existing model")
+    db_execute(source, "audio_data.db", "INSERT INTO training_model_table(model_id,model_name,model_path,config_path,input_dim,output_dim,update_date) VALUES ('model','test model','test_model.keras','ui/ui_config/sequence_config.json','(1,)',1,'2026-12-02')")
+    with deployment_lock(paths):
+        report = import_legacy(paths, source.data_root)
+    assert report["missing_references"] == []
+    assert (paths.data_root / "test_model.keras").read_bytes() == b"existing model"
+    assert "test_model.keras" in report["files"]
+
+
+def test_supplied_account_database_is_adopted_without_creating_or_resetting_accounts(paths, tmp_path):
+    provided = replace(paths, user_root=tmp_path / "provided-user", data_root=tmp_path / "provided-data")
+    initialize(provided)
+    admin(provided)
+    initialize(paths)
+    supplied = provided.data_root / "database/system_data.db"
+    before = supplied.read_bytes()
+    with deployment_lock(paths):
+        assert bootstrap.install_account_database(paths, supplied) == "ready"
+    assert db_execute(paths, "system_data.db", "SELECT user_name,password FROM users_table") == [("test-admin", "original-mac-hash")]
+    assert supplied.read_bytes() == before
+    with deployment_lock(paths), pytest.raises(DeploymentError, match="must not be replaced"):
+        bootstrap.install_account_database(paths, supplied)
+
+
+@pytest.mark.parametrize("damage", ["empty", "corrupt", "newer"])
+def test_unusable_supplied_account_database_does_not_replace_target(paths, tmp_path, damage):
+    provided = replace(paths, user_root=tmp_path / "provided-user", data_root=tmp_path / "provided-data")
+    initialize(provided)
+    initialize(paths)
+    supplied = provided.data_root / "database/system_data.db"
+    if damage == "corrupt":
+        supplied.write_bytes(b"bad database")
+    elif damage == "newer":
+        db_execute(provided, "system_data.db", "PRAGMA user_version=999")
+    destination = paths.data_root / "database/system_data.db"
+    before = destination.read_bytes()
+    with deployment_lock(paths), pytest.raises((DeploymentError, sqlite3.DatabaseError)):
+        bootstrap.install_account_database(paths, supplied)
+    assert destination.read_bytes() == before
+    assert db_execute(paths, "system_data.db", "SELECT COUNT(*) FROM users_table") == [(0,)]
+
+
+def test_supplied_accounts_preserve_existing_hardware_calibration_and_metadata(paths, tmp_path):
+    initialize(paths)
+    db_execute(paths, "system_data.db", "INSERT INTO hardware_assets(hardware_id,hardware_type,display_name,device_name,hostapi_name,samplerate,bit_depth,latency_ms,max_input_channels,max_output_channels) VALUES ('mic','microphone','User mic','USB Mic','WASAPI',48000,32,100,1,0)")
+    db_execute(paths, "system_data.db", "INSERT INTO hardware_channel_calibrations(channel_id,hardware_id,direction,channel_index,channel_label,calibration_type,factor_value) VALUES ('channel','mic','input',0,'In1','mic_v2pa',1.25)")
+    db_execute(paths, "system_data.db", "INSERT INTO system_info_table(name,value) VALUES ('user-metadata','keep')")
+    before = {table: db_execute(paths, "system_data.db", f"SELECT * FROM {table}") for table in ("hardware_assets", "hardware_channel_calibrations", "system_info_table")}
+    provided = replace(paths, user_root=tmp_path / "provided-user", data_root=tmp_path / "provided-data")
+    initialize(provided)
+    admin(provided)
+    with deployment_lock(paths):
+        bootstrap.install_account_database(paths, provided.data_root / "database/system_data.db")
+    for table, rows in before.items():
+        assert db_execute(paths, "system_data.db", f"SELECT * FROM {table}") == rows
+
+
+def test_cli_failed_account_import_keeps_previous_deployment_selected(paths, tmp_path, monkeypatch):
+    from tools.configure_deployment import main
+    initialize(paths)
+    admin(paths)
+    before = paths.state_file.read_bytes()
+    source = replace(paths, user_root=tmp_path / "source-user", data_root=tmp_path / "source-data")
+    initialize(source)
+    target = tmp_path / "new-import"
+    monkeypatch.setenv("SPEAKER_USER_ROOT", str(paths.user_root))
+    monkeypatch.delenv("SPEAKER_DATA_ROOT", raising=False)
+    with pytest.raises(DeploymentError, match="没有账号"):
+        main(["--data-root", str(target), "--import-from", str(source.data_root), "--replace-deployment", "--account-database", str(source.data_root / "database/system_data.db")])
+    assert paths.state_file.read_bytes() == before
+
+
 def test_failed_import_does_not_activate_or_delete_source(paths, tmp_path):
     source_paths = replace(paths, user_root=tmp_path / "old-user", data_root=tmp_path / "old-data")
     initialize(source_paths)

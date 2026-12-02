@@ -29,6 +29,10 @@ def run():
                 password = secrets.token_urlsafe(24)
                 provision_administrator(paths, "deployment-smoke", password)
                 assert prepare(paths) == "ready"
+                with closing(sqlite3.connect(paths.data_root / "database/audio_data.db")) as database:
+                    database.execute("INSERT INTO audio_data_table(audio_data_id,file_path,product_model,sample_rate,record_date) VALUES ('smoke-missing','audio_data/unavailable.wav','model',48000,'2026-12-02')")
+                    database.execute("INSERT INTO training_model_table(model_id,model_name,model_path,config_path,input_dim,output_dim,update_date) VALUES ('smoke-missing','Unavailable smoke model','models/unavailable.keras','configs/ai_model_config/config.yml','(1,)',1,'2026-12-02')")
+                    database.commit()
                 from PyQt5.QtWidgets import QApplication
                 from PyQt5.QtGui import QFontDatabase
                 app = QApplication.instance() or QApplication([])
@@ -74,7 +78,7 @@ def run():
                 main.grab().save(str(output.with_suffix(".png")))
                 main.close()
                 app.processEvents()
-                report.update(success=True, initialized=True, existing_login_verified=True, main_window_initialized=True)
+                report.update(success=True, initialized=True, existing_login_verified=True, main_window_initialized=True, missing_file_startup_verified=True)
                 # Logging handlers keep files open on Windows; close them before cleanup.
                 import logging
                 logging.shutdown()
