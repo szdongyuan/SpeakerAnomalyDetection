@@ -24,6 +24,13 @@ def run():
             from base.deployment.bootstrap import prepare, provision_administrator
             from base.deployment.state import deployment_lock
             paths = AppPaths.current()
+            from PyQt5.QtWidgets import QApplication, QWidget
+            from PyQt5.QtGui import QFontDatabase
+            # Match the real launcher: QApplication exists before business UI imports.
+            app = QApplication.instance() or QApplication([])
+            font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/simsun.ttc"
+            if font.exists():
+                QFontDatabase.addApplicationFont(str(font))
             with deployment_lock(paths):
                 assert prepare(paths) == "needs_account"
                 password = secrets.token_urlsafe(24)
@@ -33,12 +40,6 @@ def run():
                     database.execute("INSERT INTO audio_data_table(audio_data_id,file_path,product_model,sample_rate,record_date) VALUES ('smoke-missing','audio_data/unavailable.wav','model',48000,'2026-12-02')")
                     database.execute("INSERT INTO training_model_table(model_id,model_name,model_path,config_path,input_dim,output_dim,update_date) VALUES ('smoke-missing','Unavailable smoke model','models/unavailable.keras','configs/ai_model_config/config.yml','(1,)',1,'2026-12-02')")
                     database.commit()
-                from PyQt5.QtWidgets import QApplication
-                from PyQt5.QtGui import QFontDatabase
-                app = QApplication.instance() or QApplication([])
-                font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/simsun.ttc"
-                if font.exists():
-                    QFontDatabase.addApplicationFont(str(font))
                 import numpy as np
                 import pyqtgraph as pg
                 from ui.adaptive_waveform import AdaptiveWaveformItem
@@ -72,6 +73,12 @@ def run():
                 MainWindow._schedule_startup_device_recovery_if_needed = lambda self: None
                 main = MainWindow()
                 assert main.sequence_window.sequence_config
+                from consts import ui_style_const
+                board = main.sequence_window.count_board
+                label_pixels = QWidget.font(board.total_line_edit).pixelSize()
+                assert ui_style_const._FONT_SCALE == 1.0 and label_pixels == 20
+                assert board.btn_width == 180 and board.btn_height == 80
+                report.update(ui_scale=ui_style_const._FONT_SCALE, control_font_pixels=label_pixels, count_button_size=[board.btn_width, board.btn_height])
                 main.showNormal()
                 main.resize(1280, 800)
                 app.processEvents()
