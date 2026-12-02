@@ -23,6 +23,10 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QAbstractItemView,
+    QComboBox,
+    QStyledItemDelegate,
+    QStyleOptionComboBox,
+    QStyle,
 )
 from scipy.io import wavfile as scipy_wavfile
 
@@ -34,6 +38,9 @@ from base.audio_record_package import (
     audio_record_mutation_paths, collect_audio_package_files, package_input_names, select_audio_package_files,
 )
 from base.log_manager import LogManager
+from base.manual_audio_label import change_audio_label, recover_manual_audio_labels
+from base.audio_label_repository import AudioLabelUpdate
+from base.workbench_recording_relocation import WavRelocation
 from base.playback_controller import PlaybackController
 from base.recording_management import RecordingManager
 from consts import error_code, model_consts
@@ -50,6 +57,24 @@ from ui.custom_ui_widget.audio_data_manage_dialog import (
 )
 
 
+class _LabelDelegate(QStyledItemDelegate):
+    """Draw a dropdown without creating a widget for every recording."""
+
+    def paint(self, painter, option, index):
+        box = QStyleOptionComboBox()
+        box.rect = option.rect.adjusted(2, 1, -2, -1)
+        box.state = option.state | QStyle.State_Enabled
+        box.currentText = str(index.data() or "")
+        option.widget.style().drawComplexControl(QStyle.CC_ComboBox, box, painter, option.widget)
+        option.widget.style().drawControl(QStyle.CE_ComboBoxLabel, box, painter, option.widget)
+
+
+class _LabelComboBox(QComboBox):
+    def hidePopup(self):
+        super().hidePopup()
+        self.hide()
+
+
 class _AudioPackageProgressDialog(QProgressDialog):
     """Keep progress visible until its owner observes the worker finish."""
 
@@ -63,12 +88,13 @@ class _AudioPackageProgressDialog(QProgressDialog):
 class ArchiveAudioDataDialog(AudioDataManageDialog):
 
     def __init__(self, logger: LogManager, *, raw_audio_csv_service=None, recording_service=None,
-                 is_relocating=None, is_saving=None):
+                 is_relocating=None, is_saving=None, label_changed=None):
         # Standalone managers explicitly have no application recording/CSV owner.
         self.raw_audio_csv_service = raw_audio_csv_service
         self.recording_service = recording_service
         self._is_relocating = is_relocating
         self._is_saving = is_saving
+        self._label_changed = label_changed
         self._audio_filter_cache = {}
         self._package_thread = None
         self._package_mutation_permit = None
@@ -98,6 +124,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.playback_controller = PlaybackController()
         # Hover hand cursor only; no hover color logic.
         super(ArchiveAudioDataDialog, self).__init__(logger)
+        try:
+            recover_manual_audio_labels(self.recording_manager.db_path, application_root=DEFAULT_DIR)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self, "录音恢复失败", f"请检查录音文件和数据库：{error}")
+        else:
+            self.load_all_audio_data()
+            self.load_audio_data_to_view()
         self._playback_poll_timer = QTimer(self)
         self._playback_poll_timer.setInterval(150)
         self._playback_poll_timer.timeout.connect(self._on_playback_poll_timeout)
@@ -121,6 +154,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
         # 而是在模型里放“播放/停止”文本项，并用 view.clicked 响应点击。
         self.data_view.clicked.connect(self._on_data_view_clicked)
+        self._label_delegate = _LabelDelegate(self.data_view)
+        self.data_view.setItemDelegateForColumn(4, self._label_delegate)
+        self._label_combo = _LabelComboBox(self.data_view.viewport())
+        self._label_combo.addItems(("not_labeled", "OK", "NG"))
+        self._label_combo.hide()
+        self._label_combo.activated[str].connect(self._apply_selected_label)
+        self._label_record_id = None
         self.data_view.setMouseTracking(True)
         self.data_view.viewport().installEventFilter(self)
 
@@ -267,12 +307,64 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
     def _on_data_view_clicked(self, index):
         if not index.isValid():
             return
+        if index.column() == 4:
+            self._choose_audio_label(index)
+            return
         if index.column() == self._analysis_btn_col:
             self._show_saved_analysis(index)
             return
         if index.column() != self._play_btn_col:
             return
         self._on_play_button_clicked(index.row())
+
+    def _choose_audio_label(self, index):
+        rows = self.filter_audio_data if self.is_filter_flag else self.all_audio_data
+        if index.row() >= len(rows):
+            return
+        record = rows[index.row()]
+        self._label_record_id = record[0]
+        self._label_combo.setCurrentIndex(self._label_combo.findText(str(record[5])))
+        self._label_combo.setGeometry(self.data_view.visualRect(index).adjusted(2, 1, -2, -1))
+        self._label_combo.show()
+        self._label_combo.showPopup()
+
+    def _apply_selected_label(self, label):
+        self._label_combo.hide()
+        record = next((row for row in self.all_audio_data if row[0] == self._label_record_id), None)
+        self._label_record_id = None
+        if record is None or label == record[5]:
+            return
+        source = Path(os.path.abspath(Path(DEFAULT_DIR) / record[1]))
+        if self._analysis_dialog is not None or self._package_thread is not None:
+            QMessageBox.information(self, "提示", "请先关闭分析结果或等待打包完成，再修改标签。")
+            return
+        if self._current_playing_file and Path(os.path.abspath(self._current_playing_file)) == source:
+            QMessageBox.information(self, "提示", "请先停止播放，再修改标签。")
+            return
+        if (self._has_pending_relocation(record[0], source)
+                or self._is_saving is not None and self._is_saving(source)):
+            QMessageBox.information(self, "提示", "录音正在保存或归档，请稍后修改标签。")
+            return
+        audio = classified_audio_root(source) or source.parent
+        target = audio / label / source.name
+        ownership = self.raw_audio_csv_service
+        permit = ownership.try_acquire_mutation((str(source), str(target))) if ownership else None
+        if ownership and permit is None:
+            QMessageBox.information(self, "提示", "录音文件正在使用，请稍后修改标签。")
+            return
+        try:
+            new_path = change_audio_label(self.recording_manager.db_path, record[0], record[1], record[5], label,
+                                          application_root=DEFAULT_DIR)
+            job = WavRelocation(AudioLabelUpdate(record[0], record[1], label), source, target, new_path)
+            if self._label_changed is not None:
+                self._label_changed(job)
+            else:
+                self.apply_wav_relocation(job)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self, "修改音频标签失败", str(error))
+        finally:
+            if permit is not None:
+                ownership.release_mutation(permit)
 
     def _has_pending_relocation(self, record_id, wav):
         if self._is_relocating is not None and self._is_relocating(record_id):
