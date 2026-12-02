@@ -61,6 +61,17 @@ def apply(window, row, label):
     window.apply_audio_label_update(AudioLabelUpdate(row[0], row[1], label))
 
 
+def test_label_dropdown_updates_selected_record(archive, monkeypatch):
+    window, _, rows, _, _ = archive
+    change = Mock(return_value=rows[0][1])
+    monkeypatch.setattr("ui.archive_audio_data_dialog.change_audio_label", change)
+    window._on_data_view_clicked(window.model().index(0, 4))
+    assert [window._label_combo.itemText(i) for i in range(window._label_combo.count())] == ["not_labeled", "OK", "NG"]
+    window._label_combo.activated[str].emit("NG")
+    assert change.call_args.args[1:5] == (rows[0][0], rows[0][1], "not_labeled", "NG")
+    assert window.model().item(0, 4).text() == "NG"
+
+
 def filtered(window, labels):
     window.filter_config = {"select_labels": labels}
     window.is_filter_flag = True

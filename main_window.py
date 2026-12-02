@@ -1093,6 +1093,7 @@ class MainWindow(QMainWindow):
         guards = {}
         if relocation is not None:
             guards["is_relocating"] = relocation.is_relocating
+            guards["label_changed"] = relocation.moved.emit
         if bridge is not None:
             guards["is_saving"] = lambda path: (
                 self.workbench_controller.is_saving_recording(path) or bridge.is_saving(path))
