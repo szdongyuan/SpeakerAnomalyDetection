@@ -51,6 +51,30 @@ def run():
                 assert np.array_equal(waveform.getOriginalDataset()[1], samples), "Frozen waveform changed original samples"
                 waveform.clear()
                 report.update(pyqtgraph_version=pg.__version__, tail_peak_preserved=True)
+                from base.excel_result_exporter import export_analysis_to_csv_spool, build_excel_from_csv_spool
+                from openpyxl import load_workbook
+                export_target = str(paths.data_root / "polarity-export-smoke.xlsx")
+                spool = str(paths.data_root / "export-spool")
+                export_config = {"save_items": ["POL1"], "lock_files": False, "max_points": 2}
+                exported = export_analysis_to_csv_spool(
+                    export_config, sn="0001", date_text="2026/12/2 10:00:00",
+                    analysis_items_data={"POL1": {"type": "POL", "result": {
+                        "status": "inverted", "passed": False, "correlation": -.987,
+                        "delay_ms": 1.235, "reason": ""}}},
+                    analysis_config={"POL1": {"type": "POL"}},
+                    analysis_result_dict={"POL1": (False, "")},
+                    file_path=export_target, spool_dir=spool,
+                )
+                assert exported.ok, exported.message
+                rebuilt = build_excel_from_csv_spool(export_config, file_path=export_target, spool_dir=spool)
+                assert rebuilt.ok, rebuilt.message
+                workbook = load_workbook(export_target)
+                try:
+                    assert list(workbook["POL1"].values)[1] == (
+                        "0001", "2026/12/2 10:00:00", "inverted", "NG", -.99, 1.24, None)
+                finally:
+                    workbook.close()
+                report["polarity_csv_export_checked"] = True
                 from consts.running_consts import MODULES_LOAD
                 report["imported"] = []
                 for _, module in MODULES_LOAD:
