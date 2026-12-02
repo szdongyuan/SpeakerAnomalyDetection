@@ -81,3 +81,19 @@ Upgrading resolves all 24 previous waveform failures. Full regression initially 
 | Independent compatibility review | No P1/P2 findings; link state and user zoom behavior preserved |
 
 Application build source: `8e2650b78e6b18dc7740a128e99400bfd667dc17`, with a clean tracked worktree. Rebuilt installer: `SpeakerAnomalyDetection-Setup-0.26.12.01.exe`, 494747321 bytes, SHA-256 `68d9a13909d3d6be9bbd1666bebdf9f183e1c0e8626a677a9b8cb7aeacecf5b3`. Installer registration/data-retention code is unchanged; the complete install/upgrade/uninstall/reinstall cycle remains recorded under 2026-12-01. Actual target hardware and independent clean-PC acceptance remain release checks.
+
+## Post-install onboarding on 2026-12-02
+
+Version `0.26.12.02` adds a localized installation-completion guide. Without a deployment record, the default checked action opens the existing new-data/import choice and continues to login after configuration. With a deployment record, the action explains that startup will check and reuse the saved business data. The installer only reads the record's presence; damaged records or missing data remain subject to the application's existing refusal and recovery handling. Silent installations do not launch the application.
+
+| Check | Result |
+| --- | --- |
+| Deployment integration tests, including post-install entry scenarios | 41 passed |
+| New-user initialization | Default and custom roots initialized, administrator provisioned before login |
+| Existing-user import | Original account hash and user configuration retained; source unchanged |
+| Upgrade startup | Saved root reused without first-run dialogs; account and configuration unchanged |
+| Cancellation | Cancelling the initial choice, source selection or custom target selection created no data |
+| Missing established database | Startup refused without creating an empty replacement; deployment lock released |
+| Actual Inno Pascal functions in an isolated harness | 6 passed: English and Chinese with absent, ready and corrupt deployment records |
+
+The Inno harness compiled the production custom messages and onboarding functions, checked the selected action and finished-page text, verified that the record was unchanged, and checked that localized text left room for the launch option without overlapping it. The completion page recalculates text height and launch-option placement; built-in restart instructions are retained when a restart is required. Independent source review found no remaining P1/P2 findings. Rebuilt installer hashes and frozen/installation-cycle results are recorded beside each installer in its build receipt. The earlier full-suite baseline and remaining hardware acceptance requirements still apply.
