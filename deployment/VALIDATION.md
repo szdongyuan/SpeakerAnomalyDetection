@@ -1,5 +1,7 @@
 # Deployment validation on 2026-12-01
 
+Latest results: see the PyQtGraph 0.13.7 revalidation dated 2026-12-02 at the end of this record. The 2026-12-01 results below are historical.
+
 Application source: `9759e901a8f1acd3129657071a1e1d16574f967c`. Target branch baseline: `61fc42b4d943c8237eecb82914b0350dbfd3812c` (`develop`). The release was built from a clean tracked worktree. Subsequent validation-document commits do not change application code.
 
 ## Environment
@@ -60,3 +62,22 @@ Source review reported no remaining explicit P1/P2 blockers after fixing the ide
 ## Remaining release acceptance
 
 An independent PC without development software, the minimum supported Windows build, vendor sound-card/ASIO drivers, physical recording/playback and hardware calibration still require release acceptance on the actual target hardware. They are not inferred from the headless smoke or this host's installer cycle. See `README.md` for deployment and recovery procedures.
+
+## PyQtGraph 0.13.7 revalidation on 2026-12-02
+
+The main virtual environment and production dependency lock now use PyQtGraph 0.13.7 with the existing NumPy 1.26.4. `pip check` and the production build's dependency-version check pass. This update supersedes the earlier plotting dependency and installer artifact, while preserving the dated installation/data-retention evidence above.
+
+Upgrading resolves all 24 previous waveform failures. Full regression initially exposed four additional golden dual-plot X-range failures: PyQtGraph's bidirectional range propagation fed a temporary axis-geometry adjustment back into the primary plot. Range restoration now temporarily blocks both ViewBoxes and restores their prior link state in `finally`; normal zoom linking remains active. An asymmetric-axis-width regression covers the trigger without relaxing the existing tests.
+
+| Check | Result |
+| --- | --- |
+| Waveform and golden dual-plot layout tests | 71 passed |
+| Full suite after compatibility fix | 3173 passed, 1 failed, 1 skipped; 3175 collected |
+| Remaining failure | Existing `test_mel_is_integrated_into_the_spec_analysis_item` static AST parsing assumption; unchanged in this update |
+| Source startup smoke | Passed with PyQtGraph 0.13.7, final partial peak bucket retained, original samples unchanged, existing login verified and main window initialized |
+| Clean production build and installer compilation | Passed |
+| Frozen startup smoke | Passed with actual bundled PyQtGraph 0.13.7 and final partial peak bucket retained |
+| Release integrity after smoke | 1399 recorded files matched, with no modified or unexpected files |
+| Independent compatibility review | No P1/P2 findings; link state and user zoom behavior preserved |
+
+Application build source: `8e2650b78e6b18dc7740a128e99400bfd667dc17`, with a clean tracked worktree. Rebuilt installer: `SpeakerAnomalyDetection-Setup-0.26.12.01.exe`, 494747321 bytes, SHA-256 `68d9a13909d3d6be9bbd1666bebdf9f183e1c0e8626a677a9b8cb7aeacecf5b3`. Installer registration/data-retention code is unchanged; the complete install/upgrade/uninstall/reinstall cycle remains recorded under 2026-12-01. Actual target hardware and independent clean-PC acceptance remain release checks.
