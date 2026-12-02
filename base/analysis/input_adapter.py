@@ -134,8 +134,9 @@ def _selected_channels(config, count, path, task_id):
         _fail(field, "分析项至少需要选择一个通道", task_id)
     seen = set()
     for index in selected:
-        if type(index) is not int or not 0 <= index < count:
-            _fail(field, f"WAV 通道索引必须为 0～{count - 1} 的整数", task_id)
+        if type(index) is not int or index < 0 or (count is not None and index >= count):
+            message = "WAV 通道索引必须为非负整数" if count is None else f"WAV 通道索引必须为 0～{count - 1} 的整数"
+            _fail(field, message, task_id)
         if index in seen:
             _fail(field, "分析通道不能重复", task_id)
         seen.add(index)
@@ -157,10 +158,10 @@ def _validate_time_range(config, path, task_id):
         _fail(f"{path}.analysis_end_time_sec", "结束时间必须大于开始时间，或为0表示音频末尾", task_id)
 
 
-def _build_instances(config, channels, path, task_id):
+def configured_analysis_items(config, path, task_id, *, channel_count=None):
+    """Yield validated queue items; history views resolve missing WAV columns separately."""
     config = _mapping(config, path, task_id)
     sequence = _list(config.get("display_sequence"), f"{path}.display_sequence", task_id)
-    instances = []
     seen = set()
     for number, key in enumerate(sequence):
         sequence_path = f"{path}.display_sequence[{number}]"
@@ -171,7 +172,7 @@ def _build_instances(config, channels, path, task_id):
         item_path = f"{path}[{json.dumps(key, ensure_ascii=False)}]"
         item = _mapping(config.get(key), item_path, task_id)
         analysis_type = _text(item.get("type"), f"{item_path}.type", task_id)
-        selected = _selected_channels(item, len(channels), item_path, task_id)
+        selected = _selected_channels(item, channel_count, item_path, task_id)
         _validate_time_range(item, item_path, task_id)
         if analysis_type in {"LOUD", "SHRP", "ROUGH"}:
             advanced_path = f"{item_path}.advanced"
@@ -180,9 +181,16 @@ def _build_instances(config, channels, path, task_id):
                 advanced_path, task_id,
             )
         parameters = _snapshot(item, item_path, task_id)
-        for index in selected:
-            instances.append(AnalysisInstance(key, analysis_type, index, deepcopy(parameters)))
-    return tuple(instances)
+        yield key, analysis_type, selected, parameters
+
+
+def _build_instances(config, channels, path, task_id):
+    return tuple(
+        AnalysisInstance(key, kind, index, deepcopy(parameters))
+        for key, kind, selected, parameters in configured_analysis_items(
+            config, path, task_id, channel_count=len(channels))
+        for index in selected
+    )
 
 
 def _resolve_analysis_config(payload, task, condition, task_path, condition_path, task_id):

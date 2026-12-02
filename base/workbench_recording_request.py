@@ -6,10 +6,9 @@ import os
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from pathlib import PureWindowsPath
 
 from base.file_ops import FileOps
-from base.workbench_audio_paths import UNLABELED
+from base.workbench_audio_paths import UNLABELED, recording_project_folder_name as _safe_name
 from base.play_and_record import resolve_startup_trim_samples
 from base.product_model_validation import validate_product_model
 from base.recording_calibration_snapshot import build_recording_wav_calibration_metadata
@@ -37,13 +36,6 @@ def _recording_root(root):
     if not isinstance(root, str) or not root.strip() or "\0" in root:
         raise ValueError("产品结果根目录必须为非空的有效路径。")
     return os.path.abspath(root)
-
-
-def _safe_name(value, fallback):
-    # Spaces within human names are valid; only invalid Windows characters and
-    # terminal dots/spaces need changing for these path components.
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(value or "")).strip(" .") or fallback
-    return "_" + name if PureWindowsPath(name).is_reserved() else name
 
 
 def _applicable_stations(condition, stations):
