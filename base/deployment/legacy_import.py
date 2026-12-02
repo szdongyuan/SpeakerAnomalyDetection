@@ -16,6 +16,21 @@ from base.deployment.state import DeploymentError, atomic_json
 BUSINESS_DIRECTORIES = ("database", "ui/ui_config", "configs", "models", "audio_data", "log")
 
 
+class ImportTargetNotEmpty(DeploymentError):
+    """An occupied target must be preserved and replaced by an empty selection."""
+
+
+def ensure_empty_import_target(target):
+    """Check without creating or changing the selected target directory."""
+    target = Path(target)
+    if target.exists() and (not target.is_dir() or any(path.name != ".deployment.lock" for path in target.iterdir())):
+        message = f"导入目标目录必须为空：\n{target}\n\n该位置已有文件，可能是现有数据或此前导入留下的内容。请保留这些文件，选择另一个专用空目录。"
+        report = target / "import-report.json"
+        if report.is_file():
+            message += f"\n\n此前导入的报告：\n{report}"
+        raise ImportTargetNotEmpty(message)
+
+
 def remap_reference(value, source):
     if not isinstance(value, str) or not value:
         return value
@@ -76,8 +91,7 @@ def import_legacy(paths, source, business_only=False):
         if state.get("data_root") != str(source) or state.get("status") not in ("ready", "needs_account"):
             raise DeploymentError("Restore existing deployment state before importing data")
     target.mkdir(parents=True, exist_ok=True)
-    if any(path.name != ".deployment.lock" for path in target.iterdir()):
-        raise DeploymentError("Import target must be empty; preserve failed imports before retrying")
+    ensure_empty_import_target(target)
     report = {"version": 1, "source": str(source), "target": str(target), "status": "copying", "files": {}, "business_only": business_only}
     report_file = target / "import-report.json"
     atomic_json(report_file, report)

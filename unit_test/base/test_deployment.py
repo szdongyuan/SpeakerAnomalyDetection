@@ -13,7 +13,7 @@ from consts.app_paths import AppPaths, SOURCE_ROOT, resolve_data_path, stored_pa
 from base.deployment import bootstrap
 from base.deployment.backup import recover_pending, snapshot, restore
 from base.deployment.database import SCHEMA_VERSION, guard_version, readonly
-from base.deployment.legacy_import import import_legacy, remap_reference
+from base.deployment.legacy_import import ImportTargetNotEmpty, import_legacy, remap_reference
 from base.deployment.state import DeploymentError, FileLock, atomic_json, deployment_lock, read_json
 
 
@@ -206,6 +206,21 @@ def test_failed_import_does_not_activate_or_delete_source(paths, tmp_path):
     assert not paths.state_file.exists()
     assert (source_paths.data_root / "database/audio_data.db").is_file()
     assert read_json(paths.data_root / "import-report.json")["status"] == "failed"
+
+
+@pytest.mark.parametrize("existing", ["preserved.wav", "import-report.json"])
+def test_import_still_rejects_occupied_target_under_lock_without_overwriting_evidence(paths, tmp_path, existing):
+    source = replace(paths, user_root=tmp_path / "old-user", data_root=tmp_path / "old-data")
+    initialize(source)
+    paths.data_root.mkdir()
+    evidence = paths.data_root / existing
+    evidence.write_bytes(b"original evidence")
+    with deployment_lock(paths), pytest.raises(ImportTargetNotEmpty) as caught:
+        import_legacy(paths, source.data_root)
+    assert str(paths.data_root) in str(caught.value)
+    assert evidence.read_bytes() == b"original evidence"
+    assert not paths.state_file.exists()
+    assert {path.name for path in paths.data_root.iterdir()} == {existing, ".deployment.lock"}
 
 
 def test_data_root_cannot_be_install_directory_or_parent_of_user_state(paths):

@@ -1,6 +1,6 @@
 ; Per-user installer. Business data is created by the application, never by Setup.
 #ifndef AppVersion
-  #define AppVersion "0.26.12.02"
+  #define AppVersion "0.26.12.03"
 #endif
 #ifndef BundleDir
   #define BundleDir "..\dist\release\SpeakerAnomalyDetection"

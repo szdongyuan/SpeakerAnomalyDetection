@@ -129,3 +129,42 @@ def test_missing_existing_database_is_rejected_without_first_run_or_empty_replac
     assert deployment.state_file.read_bytes() == before
     with deployment_lock(deployment):
         pass
+
+
+@pytest.mark.parametrize("existing", ["user-data", "failed-import"])
+@pytest.mark.parametrize("cancel", [False, True])
+def test_nonempty_import_target_can_be_reselected_without_touching_existing_files(deployment, tmp_path, monkeypatch, existing, cancel):
+    source = replace(deployment, user_root=tmp_path / "old-user", data_root=tmp_path / "old-data")
+    initialize(source)
+    deployment.data_root.mkdir()
+    evidence = deployment.data_root / ("import-report.json" if existing == "failed-import" else "user-recording.wav")
+    evidence.write_bytes(b'{"status":"failed","error":"original failure"}' if existing == "failed-import" else b"existing recording")
+    before = evidence.read_bytes()
+    replacement = tmp_path / "new empty target"
+    selection = iter([str(source.data_root), ""] if cancel else [str(source.data_root), str(deployment.data_root), str(replacement)])
+    choose(monkeypatch, QMessageBox.ActionRole)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_: next(selection))
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.No)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_: pytest.fail("Imported accounts must be retained"))
+
+    result = ui.open_deployment()
+
+    assert len(warnings) == (1 if cancel else 2)
+    assert all(str(deployment.data_root) in warning for warning in warnings)
+    if existing == "failed-import":
+        assert all(str(evidence) in warning for warning in warnings)
+    assert evidence.read_bytes() == before
+    assert set(deployment.data_root.iterdir()) == {evidence}
+    if cancel:
+        assert result is None
+        assert not deployment.state_file.exists()
+        assert not replacement.exists()
+        assert "SPEAKER_DATA_ROOT" not in os.environ
+    else:
+        lock, selected = result
+        lock.close()
+        assert selected.data_root == replacement
+        assert accounts(selected) == accounts(source)
+        assert read_json(deployment.state_file)["data_root"] == str(replacement)
