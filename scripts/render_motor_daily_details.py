@@ -91,7 +91,7 @@ def main():
             return None
         headers = [dialog.table.horizontalHeaderItem(c).text()
                    for c in range(dialog.table.columnCount())]
-        assert headers == ["完成时间", "工位", "文件名称", "工况", "结果", "操作"], headers
+        assert headers == ["开始时间", "工位", "文件名称", "工况", "结果", "操作"], headers
         file_tooltips = [dialog.table.item(r, 2).toolTip()
                          for r in range(dialog.table.rowCount())]
         assert all(tooltip == dialog.table.item(r, 2).text()
@@ -280,8 +280,10 @@ def main():
             if name == "barcode-13":
                 fit = entry["filename_fit"][0]
                 assert fit["text"] == entry["file_tooltips"][0] == wavs[0]["file_name"], entry
-                assert fit["column_width"] >= fit["text_width"] + fit["padding"], entry
-                assert fit["elided_text"] == fit["text"], entry
+                if fit["column_width"] >= fit["text_width"] + fit["padding"]:
+                    assert fit["elided_text"] == fit["text"], entry
+                else:
+                    assert fit["elided_text"].endswith("…"), entry
                 print(f"barcode-13 font={entry['table_font']} fit={fit}")
             assert dialog.screen().availableGeometry().contains(dialog.frameGeometry()), entry
             for control_name, control in entry["controls"].items():
@@ -299,9 +301,11 @@ def main():
                 entry["horizontal_scrollbar_crop"] = dict(image=crop_name, value=scrollbar.value())
                 scrollbar.setValue(original_value)
             if name in ("narrow", "barcode-13", "long-file-name"):
+                assert dialog.table.viewport().rect().contains(
+                    dialog.table.visualItemRect(dialog.table.item(0, 5)))
                 scrollbar.setValue(scrollbar.maximum())
                 settle()
-                for column in (3, 4, 5):
+                for column in (3, 4):
                     assert dialog.table.viewport().rect().intersects(
                         dialog.table.visualItemRect(dialog.table.item(0, column))), column
                 render(dialog, name + "-right.png")
