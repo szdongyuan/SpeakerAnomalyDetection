@@ -38,15 +38,15 @@ from unit_test.ui.test_workbench_recording_startup import startup
 from unit_test.ui.test_workbench_analysis_lifecycle import wait_until
 
 
-def write_calibrated_wav(path, rate=44100, duration=.4):
+def write_calibrated_wav(path, rate=44100, duration=.4, *, channels=2):
     path.parent.mkdir(parents=True, exist_ok=True)
     time = np.arange(int(rate * duration)) / rate
     signal = .02 * np.sin(2 * np.pi * 1000 * time)
-    sf.write(path, np.column_stack((signal, signal * 2)), rate, subtype='FLOAT')
+    sf.write(path, np.column_stack([signal * (i + 1) for i in range(channels)]), rate, subtype='FLOAT')
     assert append_wav_calibration_metadata(path, {'recorded_channels': [
         {'wav_channel_index': index, 'physical_input_channel': index,
          'calibrated': True, 'v2pa_factor': 1., 'standard_spl': 94.}
-        for index in (0, 1)]})
+        for index in range(channels)]})
 
 
 def analysis_queue(*, only_spl=False, weighting='A'):
@@ -249,6 +249,52 @@ def test_wav_details_restart_real_worker_reports_missing_file(real_runtime, tmp_
     assert 'WAV 文件不存在' in diagnostic and reference.wav_path in diagnostic
     assert r.details.table.item(0, 5).data(Qt.UserRole) == saved
     assert r.changed == [] and not any(event['event_type'] == 'task_result' for event in r.received)
+
+
+@pytest.mark.parametrize('all_missing', [False, True])
+def test_mono_record_in_stereo_config_shows_graphs_and_exact_missing_channel_text(real_runtime, all_missing):
+    r = real_runtime
+    saved = r.details.table.item(0, 5).data(Qt.UserRole)
+    path = r.history / 'mono.wav'
+    write_calibrated_wav(path, channels=1)
+    reference = replace(saved.analysis_reference, wav_path=str(path), channels=saved.analysis_reference.channels[:1])
+    config = {
+        'display_sequence': ['FFT', 'FBA', 'SPL', 'Spec'],
+        'FFT': {'type': 'FFT', 'analysis_channel': 1},
+        'FBA': {'type': 'FBA', 'analysis_channel': 1 if all_missing else 0},
+        'SPL': {'type': 'SPL', 'analysis_channels': [1] if all_missing else [0, 1], 'limit_checked': True,
+                'limit_metric': 'overall_spl', 'scalar_upper_enabled': True, 'scalar_upper_value': 50.},
+        'Spec': {'type': 'Spec', 'analysis_channels': [1, 2] if all_missing else [1, 0]},
+    }
+    r.repository.load_active.return_value = configuration_with(
+        r.config, test_queues={'queue-a': AnalysisTestQueue('wav', config)})
+    r.controller.refresh_configuration()
+    record = replace(saved, analysis_reference=reference, file_name=path.name)
+    r.summary.set_daily_wav_records([WavDetailsRow(*reference.record_key, record).to_display_dict()],
+                                    record.completed_at.date())
+    view = click_view(r.details)
+    session = current_session(r)
+    assert view.navigation.count() == 4
+    assert view.content.diagnostic_text() == '录音缺少 CH2' and not view.content.plots
+    if all_missing:
+        assert not r.submissions
+        view.navigation.setCurrentRow(3)
+        assert view.content.diagnostic_text().splitlines() == ['录音缺少 CH2', '录音缺少 CH3']
+    else:
+        wait_until(lambda: not r.controller._record_analysis._tasks and 'Spec' in session.presenter.results,
+                   timeout=60000)
+        assert len(r.submissions) == 1
+        view.navigation.setCurrentRow(1)
+        assert view.content.plots and not view.content.diagnostic_text()
+        view.navigation.setCurrentRow(2)
+        assert view.content.plots and view.content.diagnostic_text() == '录音缺少 CH2'
+        good, missing = session.presenter.results['SPL'].channels
+        assert good.judgement == 'NG' and missing.judgement is None
+        view.navigation.setCurrentRow(3)
+        assert view.content.images and view.content.diagnostic_text() == '录音缺少 CH2'
+        assert view.channel_selector.currentData() == 0
+        assert session.presenter.results['Spec'].channels[0].judgement is None
+    assert not r.changed and r.details.table.item(0, 5).data(Qt.UserRole).result == saved.result
 
 
 def test_real_worker_details_all_types_are_read_only_and_production_still_persists(real_runtime):

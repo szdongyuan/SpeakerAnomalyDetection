@@ -3,6 +3,7 @@
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -105,7 +106,7 @@ def test_not_applicable_is_rejected_before_request_assembly(analysis, reference)
         build_record_analysis_request(replace(reference, condition_id='condition-2'), analysis, 'view')
 
 
-@pytest.mark.parametrize('change', ['id', 'order', 'signal', 'count'])
+@pytest.mark.parametrize('change', ['id', 'order', 'signal'])
 def test_current_wav_channel_identity_must_match_recorded_columns(analysis, reference, change):
     station = analysis.context.stations[0]
     first, second = station.channels
@@ -113,7 +114,6 @@ def test_current_wav_channel_identity_must_match_recorded_columns(analysis, refe
         'id': (replace(first, channel_id='different'), second),
         'order': (second, first),
         'signal': (replace(first, signal_type='vibration'), second),
-        'count': (first,),
     }[change]
     context = replace(analysis.context, stations=(replace(station, channels=channels), *analysis.context.stations[1:]))
     with pytest.raises(RecordAnalysisRequestError, match='channels.*WAV'):
@@ -127,6 +127,41 @@ def test_hardware_and_display_names_can_change_without_device_connection(analysi
     ) for index, channel in enumerate(station.channels)))
     changed = replace(analysis, context=replace(analysis.context, stations=(station, *analysis.context.stations[1:])))
     assert build_record_analysis_request(reference, changed, 'view').items
+
+
+@pytest.mark.parametrize('switched', [False, True])
+def test_mono_history_keeps_requested_channels_but_submits_only_recorded_columns(analysis, reference, switched):
+    record = SimpleNamespace(station_id=1, condition='工况1')
+    mono = replace(reference, channels=reference.channels[:1],
+                   station_id='old-station' if switched else reference.station_id)
+    original = analysis.describe()
+    request = build_record_analysis_request(mono, analysis, 'view', record=record)
+    assert [(i.config_key, i.available_channels, i.missing_channels) for i in request.items] == [
+        ('声压级-复测', (0,), ()), ('频谱', (), (1,)), ('声压级', (0,), (1,))]
+    task, = build_analysis_batch(request.payload).tasks
+    assert len(task.channels) == 1
+    assert [(i.config_key, i.channel_index) for i in task.instances] == [('声压级-复测', 0), ('声压级', 0)]
+    assert analysis.describe() == original
+
+
+def test_only_missing_selections_keep_navigation_without_a_worker_task(analysis, reference):
+    config = {'display_sequence': ['频谱'], '频谱': {'type': 'FFT', 'analysis_channel': 2}}
+    request = build_record_analysis_request(reference, with_config(analysis, config), 'view')
+    item, = request.items
+    assert item.missing_channels == (2,) and not item.available_channels
+    assert not request.payload['tasks']
+
+
+@pytest.mark.parametrize('ordinal,station_id', [(2, 'source-C42'), (3, 'source-A17')])
+def test_switched_product_uses_only_condition_and_applicable_station(analysis, reference, ordinal, station_id):
+    condition = analysis.context.conditions[0]
+    analysis = replace(analysis, context=replace(analysis.context, conditions=(condition,)))
+    previous = replace(reference, station_id='old-station', condition_id='old-condition')
+    record = SimpleNamespace(station_id=ordinal, condition='previous name')
+    request = build_record_analysis_request(previous, analysis, 'view', record=record)
+    task, = request.payload['tasks']
+    assert (task['station_id'], task['condition_id']) == (station_id, condition.condition_id)
+    assert task['wav_path'] == reference.wav_path
 
 
 @pytest.mark.parametrize('missing', ['analysis', 'queue', 'reference'])
@@ -155,7 +190,7 @@ def test_empty_queue_has_no_task_or_navigation_items(analysis, reference):
 def test_adapter_structural_errors_are_normalized_once_with_original_field(analysis, reference, change, field):
     config = analysis.describe()['test_queues']['queue-1']['analysis_config']
     if change == 'channel':
-        config['声压级']['analysis_channels'] = [2]
+        config['声压级']['analysis_channels'] = [-1]
     elif change == 'time':
         config['声压级']['analysis_end_time_sec'] = -1
     elif change == 'missing-item':
