@@ -31,7 +31,7 @@ def recording_only_notices(monkeypatch):
 def editor(app, tmp_path, monkeypatch):
     # These minimal products exercise reference/save workflows, not station mappings.
     # Real station-channel validation is covered by test_product_wav_queue.py.
-    monkeypatch.setattr("ui.operation_sequence.validate_queue_save", lambda *_: [])
+    monkeypatch.setattr("ui.operation_sequence.validate_queue_save", lambda *args, **kwargs: [])
     products = tmp_path / "products"
     registry = products / "registry.json"
     queues = tmp_path / "queues.json"

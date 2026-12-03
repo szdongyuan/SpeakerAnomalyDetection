@@ -125,7 +125,7 @@ def selected_wav_channels(item):
     return values
 
 
-def validate_references(project, catalog, *, allow_unassigned_channels=False):
+def validate_references(project, catalog, *, allow_unassigned_channels=False, missing_channels=None):
     errors = []
     stations = {item["station_id"]: item for item in project["stations"]}
     for condition in project["conditions"]:
@@ -144,6 +144,7 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False):
         except ValueError as error:
             errors.append(f"{loc}：{error}")
         analyses = seq.get("analysis_list", {})
+        affected_items = {}
         for name in info["analysis_items"]:
             item = analyses[name]
             if item.get("type") == "Excel":
@@ -155,11 +156,15 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False):
                 continue
             for column in columns:
                 types = set()
+                absent_stations = []
                 for key in condition["applicable_station_ids"]:
                     station = stations[key]
                     label = f"{loc}/{name}/{station['station_name']} WAV第{column + 1}通道"
                     if column >= len(station["channels"]):
-                        errors.append(f"{label}不存在")
+                        if missing_channels is None:
+                            errors.append(f"{label}不存在")
+                        else:
+                            absent_stations.append(station["station_name"])
                         continue
                     signal_type = station["channels"][column]["signal_type"]
                     if allow_unassigned_channels and signal_type == "":
@@ -169,4 +174,9 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False):
                         errors.append(f"{label}需要声学信号")
                 if len(types) > 1:
                     errors.append(f"{loc}/{name} WAV第{column + 1}通道在适用工位的信号类型不一致")
+                if absent_stations:
+                    missing_channels.setdefault(column + 1, set()).update(absent_stations)
+                    affected_items.setdefault((column + 1, tuple(absent_stations)), []).append(name)
+        for (channel, names), items in affected_items.items():
+            errors.append(f"{loc} · 缺少 CH{channel}\n工位：{'、'.join(names)}\n分析项：{'、'.join(items)}")
     return errors
