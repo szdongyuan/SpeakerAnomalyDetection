@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from base.analysis_curve_style import ChannelCurveStyle
+
 
 @dataclass(frozen=True)
 class ConditionSegmentDisplay:
@@ -16,6 +18,7 @@ class ConditionSegmentDisplay:
     curve_colors: tuple[tuple[str, str], ...] = ()
     analysis_type: str = ''
     show_threshold_lines: bool = True
+    channel_styles: tuple[tuple[int, ChannelCurveStyle], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,7 @@ class ConditionPlotDisplay:
     conditions: tuple[ConditionSegmentDisplay, ...]
     station_id: str = ''
     summary_rows: int = 0
+    channel_preference_key: str = ''
 
 
 @dataclass(frozen=True)

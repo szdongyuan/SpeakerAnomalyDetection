@@ -54,6 +54,59 @@ def curve(channel=1, low=45, high=65, role='curve'):
     return {'wav_channel': channel, 'role': role, 'name': f'CH{channel}', 'x': [0, 1, 2], 'y': [low, high, low]}
 
 
+def test_station_channel_menu_filters_both_conditions_and_remembers_selection(
+        grid, configuration, qt_app, main_ui_font, tmp_path, monkeypatch):
+    from PyQt5.QtCore import QSettings
+    from ui.sequence import plot_channel_selector
+
+    prefs = QSettings(str(tmp_path / 'channels.ini'), QSettings.IniFormat)
+    monkeypatch.setattr(plot_channel_selector, 'channel_preferences', lambda: prefs)
+    layout = template_layout()
+    for key in ('rows', 'columns', 'cells'):
+        del layout[key]
+    layout.update(schema_version=2, column_source='product_stations', row_templates=[{'plot_template': 'spl'}])
+    layout['plot_templates']['spl']['channel_display'] = {
+        'show_all_analyzed_channels': False, 'display_wav_channels': [1]}
+    config = replace(configuration, ui=replace(configuration.ui, layout=parse_plot_templates(layout)))
+    show(grid, config, qt_app)
+    cell = grid._cells[0, 0]
+    button = cell.channel_selector
+    assert button.selected == (1,)
+    assert button.parentWidget() is cell.legend_bar
+    assert [name for name, _ in cell.legend_bar.entries] == ['CH1']
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtCore import QPoint
+    QTest.mouseClick(button, Qt.LeftButton, pos=QPoint(5, button.height() // 2))
+    assert button.popup.isVisible()
+    summaries = [dict(wav_channel=ch, channel=f'CH{ch}', metrics={'overall_spl': value})
+                 for ch, value in [(1, 25.06), (2, 25.07)]]
+    for key in cell.conditions:
+        cell.set_condition_curve_data(key, [curve(1), curve(2)], summaries=summaries)
+    assert all(ch.isVisible() for ch in button.channel_buttons.values())
+    button.channel_buttons[2].click()
+    assert button.popup.isVisible()
+    assert [name for name, _ in cell.legend_bar.entries] == ['CH1', 'CH2']
+    button.popup.close()
+    for label in cell.overall_labels.values():
+        assert label.text() == 'CH1 25.06  CH2 25.07'
+    assert len(cell.plot_widget.listDataItems()) == 4
+    cell.open_detail()
+    detail = cell._detail_dialog.cell
+    detail.channel_selector.channel_buttons[1].click()
+    assert button.selected == (2,)
+    assert all(label.text() == 'CH2 25.07' for label in cell.overall_labels.values())
+    assert [line.name() for line in cell.plot_widget.listDataItems()] == ['CH2', 'CH2']
+    assert not button.channel_buttons[2].isEnabled()
+    assert grid._cells[0, 1].channel_selector.selected == (1,)
+    show(grid, config, qt_app)
+    assert grid._cells[0, 0].channel_selector.selected == (2,)
+    original = grid._cells[0, 0].display.condition_plot
+    mono = tuple(replace(segment, channels=segment.channels[:1]) for segment in original.conditions)
+    mono_cell = ConditionPlotCell(replace(grid._cells[0, 0].display, condition_plot=replace(original, conditions=mono)))
+    assert mono_cell.channel_selector is None
+    mono_cell.dispose()
+
+
 def test_dense_curves_keep_full_sources_limits_gaps_and_independent_detail(grid, configuration, qt_app):
     show(grid, configuration, qt_app)
     source = grid._cells[0, 0]

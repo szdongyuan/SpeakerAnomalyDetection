@@ -16,6 +16,10 @@ class PlotDetailDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.cell)
         source.copy_results_to(self.cell)
+        if source.channel_selector is not None:
+            self.cell.set_visible_channels(source.channel_selector.selected)
+        source.visible_channels_changed.connect(self.cell.set_visible_channels)
+        self.cell.visible_channels_changed.connect(source.set_visible_channels)
         source.results_changed.connect(self.sync_results)
 
     def sync_results(self):

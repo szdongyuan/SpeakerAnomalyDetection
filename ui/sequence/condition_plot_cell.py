@@ -11,15 +11,18 @@ from PyQt5.QtWidgets import QLabel, QToolButton
 
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY
 from ui.sequence.station_plot_cell import StationPlotCell
+from ui.sequence.plot_channel_selector import PlotChannelSelector
 from ui.sequence.station_plot_legend import StationPlotLegend
 from ui.sequence.station_plot_style import expand_plot_icon
 from ui.sequence.station_plot_validation import validate_curve_series
 from ui.sequence.sampled_plot_curve import SampledPlotCurve
 from ui.plotting.geometry import clip_curve_x
+from ui.plotting.renderers import analysis_curve_pen
 
 
 class ConditionPlotCell(StationPlotCell):
     results_changed = pyqtSignal()
+    visible_channels_changed = pyqtSignal(tuple)
 
     def __init__(self, display, parent=None, *, row=0, column=0, station_name='', detail_view=False):
         super().__init__(parent, row=row, column=column)
@@ -30,6 +33,8 @@ class ConditionPlotCell(StationPlotCell):
         self._settings = display.condition_plot.settings
         self._display_downsampling = self._settings['display_downsampling']
         self.conditions = {item.condition_id: item for item in display.condition_plot.conditions}
+        self.channel_selector = None
+        self._channel_key = display.condition_plot.channel_preference_key
         self._condition_series = {}
         self._condition_states = {}
         self._condition_summaries = {}
@@ -81,6 +86,26 @@ class ConditionPlotCell(StationPlotCell):
         self.header.left.setStyleSheet(self.header.left.styleSheet() +
                                       'QLabel { font-size: 14px; font-weight: normal; color: #3F5870; }')
         self.header.layout().setContentsMargins(10, 7, 10, 7)
+        self.legend_bar = StationPlotLegend(self)
+        legend = settings['plot_style']['legend']
+        channel_pens = {}
+        if self._channel_key:
+            for segment in self.conditions.values():
+                if not segment.warning:
+                    styles = dict(segment.channel_styles)
+                    for ch, _ in segment.channels:
+                        if ch not in channel_pens:
+                            channel_pens[ch] = analysis_curve_pen('curve', {}, channel_style=styles[ch])
+        if len(channel_pens) > 1:
+            self.channel_selector = PlotChannelSelector(
+                channel_pens, settings['channel_display'], f'{self._channel_key}/{row}',
+                self.legend_bar if legend['visible'] else self.header)
+            if legend['visible']:
+                self.legend_bar.channel_button = self.channel_selector
+            else:
+                self.channel_selector.setText('通道')
+                self.header.layout().addWidget(self.channel_selector)
+            self.channel_selector.selection_changed.connect(self._channel_selection_changed)
         if not detail_view:
             self.expand_button = QToolButton(self.header)
             self.expand_button.setAutoRaise(True)
@@ -91,8 +116,6 @@ class ConditionPlotCell(StationPlotCell):
             self.expand_button.setFixedSize(24, 24)
             self.header.layout().addWidget(self.expand_button)
             self.expand_button.clicked.connect(self.open_detail)
-        self.legend_bar = StationPlotLegend(self)
-        legend = settings['plot_style']['legend']
         if legend['position'].startswith('top'):
             # Reserve a full-width row even before results arrive, keeping the canvas stable.
             self.layout().insertWidget(1, self.legend_bar)
@@ -133,6 +156,20 @@ class ConditionPlotCell(StationPlotCell):
         plot.getViewBox().setMinimumHeight(120)
         self.plot_widget.setMinimumHeight(math.ceil(plot.effectiveSizeHint(Qt.MinimumSize).height()))
         self.setMinimumHeight(self.layout().minimumSize().height())
+
+    def _channel_selection_changed(self):
+        self._redraw_preserving_view()
+        self.visible_channels_changed.emit(self.channel_selector.selected)
+
+    def set_visible_channels(self, channels):
+        if self.channel_selector is not None and channels != self.channel_selector.selected:
+            self.channel_selector.set_selection(channels)
+            self._redraw_preserving_view()
+
+    def _visible_channels_data(self, items):
+        if self.channel_selector is None:
+            return items
+        return (item for item in items if item['wav_channel'] in self.channel_selector.selected)
 
     def _schedule_sampling(self, *_):
         self._sampling_timer.start(0)
@@ -201,7 +238,8 @@ class ConditionPlotCell(StationPlotCell):
             duration = self.conditions[key].duration_seconds
             if duration is not None:
                 return (0, duration)
-        values = [item['x'] for item in self._condition_series.get(key, ()) if item['x'].size]
+        values = [item['x'] for item in self._visible_channels_data(self._condition_series.get(key, ()))
+                  if item['x'].size]
         if not values:
             return None
         x = np.concatenate(values)
@@ -335,7 +373,8 @@ class ConditionPlotCell(StationPlotCell):
         self._condition_summaries.pop(condition_id, None)
 
     def _has_condition_data(self, condition_id):
-        return any(item['x'].size for item in self._condition_series.get(condition_id, ()))
+        return any(item['x'].size for item in self._visible_channels_data(
+            self._condition_series.get(condition_id, ())))
 
     def has_result_data(self):
         return any(self._has_condition_data(key) for key in self.conditions)
@@ -357,7 +396,7 @@ class ConditionPlotCell(StationPlotCell):
         curves = []
         for key, condition in self.conditions.items():
             bounds = self._source_ranges[key]
-            for item in self._condition_series.get(key, ()):
+            for item in self._visible_channels_data(self._condition_series.get(key, ())):
                 if bounds is None:
                     continue
                 if item['role'] in ('upper', 'lower') and not condition.show_threshold_lines:
@@ -375,6 +414,8 @@ class ConditionPlotCell(StationPlotCell):
                 if condition.curve_colors:
                     curve['analysis_colors'] = dict(condition.curve_colors)
                     curve['analysis_type'] = condition.analysis_type
+                    if condition.channel_styles and item['role'] == 'curve':
+                        curve['analysis_channel_style'] = dict(condition.channel_styles)[item['wav_channel']]
                 if curve['color'] is None:
                     del curve['color']
                 curves.append(curve)
@@ -394,6 +435,11 @@ class ConditionPlotCell(StationPlotCell):
             if key not in seen:
                 entries.append((item['name'], pen))
                 seen.add(key)
+        if self.channel_selector is not None:
+            plotted = {key[0] for key in seen if key[1] == 'curve'}
+            for ch in self.channel_selector.selected:
+                if ch not in plotted:
+                    entries.append((f'CH{ch}', self.channel_selector.channel_pens[ch]))
         self.legend_bar.set_entries(entries)
         # Configured empty-data ranges keep a complete axis while waiting.
         has_data = any(item['x'].size for item in self._series)
@@ -403,7 +449,7 @@ class ConditionPlotCell(StationPlotCell):
 
     def _overall_spl_values(self, key):
         condition = self.conditions[key]
-        for summary in self._condition_summaries.get(key, ()):
+        for summary in self._visible_channels_data(self._condition_summaries.get(key, ())):
             metrics = summary['metrics']
             value = metrics.get('overall_spl')
             if not isinstance(value, Real) or isinstance(value, bool) or not math.isfinite(value):
@@ -416,7 +462,12 @@ class ConditionPlotCell(StationPlotCell):
             elif unit == 'dB' and condition.y_unit == 'dB(Z)':
                 unit = 'dB(Z)'
             channel = f'CH{summary["wav_channel"]} ' if len(condition.channels) > 1 else ''
-            yield value, f'{channel}{value:.1f} {unit}'
+            if self._channel_key:
+                prefix = f'CH{summary["wav_channel"]} ' if self.channel_selector is not None else ''
+                suffix = '' if self.channel_selector is not None else f' {unit}'
+                yield value, f'{prefix}{value:.2f}{suffix}'
+            else:
+                yield value, f'{channel}{value:.1f} {unit}'
 
     def _draw_condition_overlays(self):
         self.separators = []
@@ -452,14 +503,22 @@ class ConditionPlotCell(StationPlotCell):
             label = self.condition_labels[key]
             status, detail = self._condition_states.get(key, ('', ''))
             has_data = self._has_condition_data(key)
-            summaries = self._condition_summaries.get(key, ())
+            summaries = self._visible_channels_data(self._condition_summaries.get(key, ()))
             label.setText('\n'.join(self._condition_heading(key)))
             label.setGeometry(int(left), rect.top() - self._heading_height - 2, width, 20)
             label.setVisible(self._settings['condition_display']['show_condition_names'] and width > 0)
             values = [text for _, text in self._overall_spl_values(key)]
             overall = self.overall_labels[key]
-            overall.setText('\n'.join(values))
-            overall.setGeometry(int(left), label.geometry().bottom() + 13, width, 18 * len(values))
+            if self._channel_key:
+                full_text = '  '.join(values)
+                overall.setText(overall.fontMetrics().elidedText(full_text, Qt.ElideRight, width))
+                overall.setToolTip(full_text)
+                overall.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+                height = 18
+            else:
+                overall.setText('\n'.join(values))
+                height = 18 * len(values)
+            overall.setGeometry(int(left), label.geometry().bottom() + 13, width, height)
             overall.setVisible(bool(values) and width > 0)
             summary_text = []
             for summary in summaries:
@@ -474,6 +533,9 @@ class ConditionPlotCell(StationPlotCell):
             label.setToolTip('\n'.join([self.conditions[key].name, *summary_text, detail]).strip())
             empty = self.empty_labels[key]
             empty.setText('配置不匹配' if self.conditions[key].warning else status)
+            if (self.channel_selector is not None and not self.conditions[key].warning and
+                    not any(ch in self.channel_selector.selected for ch, _ in self.conditions[key].channels)):
+                empty.setText('此工况未选该通道')
             empty.setToolTip(self.conditions[key].warning or detail)
             empty.setGeometry(int(left), rect.center().y() - 12, width, 24)
             empty.setVisible(bool(empty.text()) and not has_data and width > 0)

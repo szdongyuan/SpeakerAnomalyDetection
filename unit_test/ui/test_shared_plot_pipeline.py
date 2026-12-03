@@ -58,8 +58,13 @@ def test_columns_follow_product_order_and_condition_analysis_colors(tmp_path, qt
         item['weighting'] = 'A'
         item['display'].update(main_curve_color=('#123456', '#654321')[index],
                                upper_limit_color='#C06020', lower_limit_color='#6020C0')
+        item['display']['channel_curve_styles'] = {
+            str(index + 1): {'color': ('#2563EB', '#166534')[index], 'line_style': 'dotted'}}
         write_json(files[name], queue)
-    write_json(files['layout'], station_layout())
+    layout = station_layout()
+    layout['default_plot_style']['channel_curve_styles'] = [
+        dict(wav_channel=ch, curve_color='#D97706', curve_line_style='dashed') for ch in (1, 2)]
+    write_json(files['layout'], layout)
     configuration = load_workbench_configuration(files['programs'], files['queues'], files['layout'])
     before = configuration.analysis.describe()
     projection = build_ui_projection(configuration.ui, configuration.analysis)
@@ -81,12 +86,14 @@ def test_columns_follow_product_order_and_condition_analysis_colors(tmp_path, qt
         items = cell.plot_widget.listDataItems()
         assert len(items) == 4
         assert [item.opts['pen'].color().name() for item in items] == [
-            '#123456', '#c06020', '#654321', '#c06020']
+            '#2563eb', '#c06020', '#166534', '#c06020']
+        assert items[0].opts['pen'].style() == items[2].opts['pen'].style() == Qt.DotLine
         assert all(item.opts['pen'].widthF() == 2 for item in items)
         assert items[1].opts['pen'].style() == Qt.DashLine
         cell.open_detail()
         qt_app.processEvents()
-        assert len(cell._detail_dialog.cell.plot_widget.listDataItems()) == 4
+        assert [line.opts['pen'] for line in cell._detail_dialog.cell.plot_widget.listDataItems()] == [
+            line.opts['pen'] for line in items]
         cell.close_detail()
     finally:
         for cell in grid._cells.values():
