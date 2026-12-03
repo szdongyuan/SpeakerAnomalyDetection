@@ -7,12 +7,26 @@ from PyQt5.QtWidgets import QMenu, QToolButton, QWidget
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY, MAIN_UI_SMALL_FONT_FAMILY_NAME
 
 
+def legend_pen_icon(pen):
+    sample = QPixmap(28, 14)
+    sample.fill(Qt.transparent)
+    painter = QPainter(sample)
+    painter.setPen(pen)
+    painter.drawLine(2, 7, 26, 7)
+    painter.end()
+    icon = QIcon(sample)
+    icon.addPixmap(sample, QIcon.Disabled)
+    return icon
+
+
 class StationPlotLegend(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self.entries = []
         self.align_right = False
         self._visible_count = 0
+        self.channel_button = None
+        self._entries_left = 10
         font = QFont(MAIN_UI_SMALL_FONT_FAMILY_NAME)
         font.setPixelSize(12)
         self.setFont(font)
@@ -30,13 +44,7 @@ class StationPlotLegend(QWidget):
         self.entries = entries
         self.menu.clear()
         for name, pen in entries:
-            sample = QPixmap(28, 14)
-            sample.fill(Qt.transparent)
-            painter = QPainter(sample)
-            painter.setPen(pen)
-            painter.drawLine(2, 7, 26, 7)
-            painter.end()
-            self.menu.addAction(QIcon(sample), name)
+            self.menu.addAction(legend_pen_icon(pen), name)
         self._fit_entries()
         self.update()
 
@@ -55,6 +63,13 @@ class StationPlotLegend(QWidget):
             self._visible_count += 1
         self.more.setGeometry(max(0, self.width() - 52), 0, 48, 24)
         self.more.setVisible(overflow)
+        # The last entry's trailing margin fits the chevron. Keep it clickable even
+        # if a long entry has moved entirely into the overflow menu.
+        if self.channel_button is not None:
+            used = max(14, used)
+        self._entries_left = max(10, self.width() - used - 10) if self.align_right and not overflow else 10
+        if self.channel_button is not None:
+            self.channel_button.setGeometry(self._entries_left, 0, used, self.height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -63,8 +78,7 @@ class StationPlotLegend(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setFont(self.font())
-        width = sum(self._entry_width(name) for name, _ in self.entries[:self._visible_count])
-        x = max(10, self.width() - width - 10) if self.align_right and not self.more.isVisible() else 10
+        x = self._entries_left
         for name, pen in self.entries[:self._visible_count]:
             painter.setPen(pen)
             painter.drawLine(x, 12, x + 23, 12)

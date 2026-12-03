@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 import pytest
+from PyQt5.QtCore import Qt
 
 from base.workbench_plot_config import parse_plot_templates
 from ui.sequence.workbench_plot_presenter import WorkbenchPlotPresenter
@@ -34,6 +35,8 @@ def test_three_simulated_channels_fit_in_separate_legend_row(
     for target in (cell, cell._detail_dialog.cell):
         legend = target.legend_bar
         assert [name for name, _ in legend.entries] == ['X', 'Y', 'Z']
+        assert legend.entries[1][1].color().name() == '#3b82f6'
+        assert legend.entries[1][1].style() == Qt.DashLine
         assert legend._visible_count == 3
         assert not legend.more.isVisible()
         assert legend.geometry().top() > target.header.geometry().bottom()

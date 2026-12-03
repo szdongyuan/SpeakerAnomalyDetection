@@ -4,7 +4,7 @@ import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 
-from ui.plotting.renderers import draw_curve, analysis_curve_pen
+from ui.plotting.renderers import PEN_STYLES, draw_curve, analysis_curve_pen
 
 
 def expand_plot_icon():
@@ -20,12 +20,6 @@ def expand_plot_icon():
         painter.drawLine(x1, y1, x2, y2)
     painter.end()
     return QIcon(image)
-
-
-PEN_STYLES = {
-    'solid': Qt.SolidLine, 'dashed': Qt.DashLine,
-    'dotted': Qt.DotLine, 'dash_dot': Qt.DashDotLine,
-}
 
 
 class StyledGridAxis(pg.AxisItem):
@@ -116,9 +110,11 @@ def draw_curves(cell, raw_series, snapshots):
                 'line_width': channel.get('curve_line_width', style['curve_line_width']),
             })
         if raw.get('analysis_colors'):
-            curve_pen = analysis_curve_pen(role, raw['analysis_colors'], raw.get('analysis_type', ''))
+            channel_style = raw.get('analysis_channel_style')
+            curve_pen = analysis_curve_pen(role, raw['analysis_colors'], raw.get('analysis_type', ''),
+                                          channel_style=channel_style)
             channel = channel_styles.get(raw.get('wav_channel'), {})
-            if role == 'curve' and 'curve_color' in channel:
+            if role == 'curve' and channel_style is None and 'curve_color' in channel:
                 curve_pen.setColor(QColor(channel['curve_color']))
         sampling = getattr(cell, '_display_downsampling', None)
         if sampling is not None and role == 'curve':

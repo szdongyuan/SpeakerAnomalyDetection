@@ -3,12 +3,13 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
+from urllib.parse import quote
 
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.workbench_analysis_config import WorkbenchAnalysisConfig
 from base.workbench_config_values import WorkbenchCondition
 from base.workbench_ui_config import WorkbenchPlotCell, WorkbenchUiConfig
-from base.analysis_curve_style import resolve_curve_colors, show_threshold_lines
+from base.analysis_curve_style import resolve_channel_styles, resolve_curve_colors, show_threshold_lines
 from base.workbench_config_values import _thaw_json
 from ui.sequence.workbench_plot_display import (
     ConditionSegmentDisplay, ConditionPlotDisplay, WorkbenchPlotCellDisplay,
@@ -110,6 +111,11 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             condition_plot=ConditionPlotDisplay(settings, panels, station_id),
         ), (None,) * len(panels)
     station = next(item for item in analysis_config.context.stations if item.station_id == station_id)
+    selectable = settings.get('analysis_style') and cell.analysis_type in (
+        'SPL', 'FFT', 'LOUD', 'FLUC', 'SHRP', 'ROUGH')
+    preference_key = '/'.join(quote(part, safe='') for part in (
+        analysis_config.context.project_id, station_id, cell.analysis_type, cell.analysis_item,
+    )) if selectable else ''
     panels, bindings, issues = [], [], []
     for condition in analysis_config.context.conditions:
         if station_id not in condition.applicable_station_ids:
@@ -134,7 +140,9 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
                 warning = '分析项的通道配置无效'
             else:
                 selection = settings['channel_display']
-                wanted = tuple(ch + 1 for ch in analyzed) if selection['show_all_analyzed_channels'] else selection['display_wav_channels']
+                wanted = (tuple(ch + 1 for ch in analyzed)
+                          if selectable or selection['show_all_analyzed_channels']
+                          else selection['display_wav_channels'])
                 invalid = [ch for ch in wanted if ch > len(station.channels) or ch - 1 not in analyzed]
                 if invalid:
                     warning = f'WAV 通道 {list(invalid)} 不存在或未配置该分析项'
@@ -153,13 +161,16 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             station_id, condition_id, cell.analysis_item, cell.analysis_type,
             tuple(ch for ch, _ in selected),
         ))
+        params = _thaw_json(analysis) if not warning else {}
+        analysis_style = not warning and settings.get('analysis_style')
+        styled_curve = analysis_style and cell.analysis_type in ('SPL', 'FFT', 'LOUD', 'FLUC', 'SHRP', 'ROUGH')
         panels.append(ConditionSegmentDisplay(
             condition_id, name, durations.get(condition_id), selected,
             'Hz' if cell.analysis_type == 'FFT' else 's', unit, warning,
-            tuple(resolve_curve_colors(_thaw_json(analysis)).items())
-            if not warning and settings.get('analysis_style') else (),
+            tuple(resolve_curve_colors(params).items()) if analysis_style else (),
             cell.analysis_type,
-            show_threshold_lines(_thaw_json(analysis)) if not warning else True,
+            show_threshold_lines(params),
+            tuple(resolve_channel_styles(params, (ch + 1 for ch in analyzed)).items()) if styled_curve else (),
         ))
     units = {panel.y_unit for panel in panels if not panel.warning}
     if len(units) > 1:
@@ -172,8 +183,9 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
     return WorkbenchPlotCellDisplay(
         title=cell.title, warning='配置不匹配' if issues else '', warning_detail='\n'.join(issues),
         condition_plot=ConditionPlotDisplay(
-            settings, tuple(panels),
-            summary_rows=max((len(panel.channels) for panel in panels), default=0)
+            settings, tuple(panels), station_id=station_id, channel_preference_key=preference_key,
+            summary_rows=max((int(bool(panel.channels)) if selectable else len(panel.channels)
+                              for panel in panels), default=0)
             if cell.analysis_type == 'SPL' else 0,
         ),
     ), tuple(bindings)
