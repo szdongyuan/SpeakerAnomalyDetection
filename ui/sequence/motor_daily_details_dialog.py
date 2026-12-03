@@ -119,7 +119,7 @@ class MotorDailyDetailsDialog(QDialog):
         scrollbar.style().unpolish(scrollbar)
         scrollbar.style().polish(scrollbar)
         self.table.setHorizontalHeaderLabels([
-            "完成时间", "工位", "文件名称", "工况", "结果", "操作",
+            "开始时间", "工位", "文件名称", "工况", "结果", "操作",
         ])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
@@ -168,7 +168,7 @@ class MotorDailyDetailsDialog(QDialog):
         available = self.screen().availableGeometry()
         self.setMinimumSize(min(480, available.width() - 20),
                             min(layout.minimumSize().height(), available.height() - 60))
-        self.resize(min(1000, available.width() - 20), min(790, available.height() - 60))
+        self.resize(min(1180, available.width() - 20), min(790, available.height() - 60))
         self.station_combo.currentIndexChanged.connect(self._filters_changed)
         self.result_combo.currentIndexChanged.connect(self._filters_changed)
         self.search_edit.textChanged.connect(self._filters_changed)
@@ -280,11 +280,20 @@ class MotorDailyDetailsDialog(QDialog):
                                for row in self._store.records), default=0)
         widths[3] = max(widths[3], min(220, condition_width + 24))
         widths[4] = max(widths[4], metrics.horizontalAdvance("NG（结果不完整）") + 24)
-        # Give filenames the remaining space while retaining readable fixed columns.
-        reference_name = "2026-11-16_15-00-00-123_工位01_正转_型号ABC123_999_6901234567890.wav"
-        filename_minimum = metrics.horizontalAdvance(reference_name) + 24
-        widths[2] = max(filename_minimum, widths[2],
-                        self.table.viewport().width() - sum(widths[:2] + widths[3:]))
+        header = self.table.horizontalHeader()
+        widths = [max(width, header.minimumSectionSize()) for width in widths]
+        remaining = self.table.viewport().width() - sum(widths[:2] + widths[3:])
+        compact = remaining < max(220, widths[2])
+        if compact:
+            # When scrolling is unavoidable, keep the row action visible on opening.
+            reference_name = "2026-11-16_15-00-00-123_工位01_正转_型号ABC123_999_6901234567890.wav"
+            widths[2] = max(widths[2], metrics.horizontalAdvance(reference_name) + 24)
+        else:
+            widths[2] = remaining
+        action_position = 0 if compact else header.count() - 1
+        if header.visualIndex(5) != action_position:
+            header.moveSection(header.visualIndex(5), action_position)
+            self.table.horizontalScrollBar().setValue(0)
         for index, width in enumerate(widths):
             self.table.setColumnWidth(index, width)
 

@@ -54,7 +54,7 @@ def test_empty_dialog_is_native_application_modal_and_has_six_columns(make_dialo
     assert not dialog.testAttribute(Qt.WA_DeleteOnClose)
     assert dialog.table.columnCount() == 6
     assert [dialog.table.horizontalHeaderItem(i).text() for i in range(6)] == [
-        "完成时间", "工位", "文件名称", "工况", "结果", "操作",
+        "开始时间", "工位", "文件名称", "工况", "结果", "操作",
     ]
     assert dialog.table.rowCount() == 0
     assert dialog.empty_label.text() == "没有符合条件的记录"
@@ -504,6 +504,8 @@ def test_long_file_name_keeps_full_text_tooltip_and_readable_columns(make_dialog
     assert dialog.table.fontMetrics().elidedText(
         name, Qt.ElideRight, dialog.table.columnWidth(2) - 24) != name
     assert dialog.table.columnWidth(2) > max(dialog.table.columnWidth(i) for i in (0, 1, 3, 4, 5))
+    assert dialog.table.horizontalScrollBar().maximum() == 0
+    assert dialog.table.viewport().rect().contains(dialog.table.visualItemRect(dialog.table.item(0, 5)))
     for i in range(6):
         header = dialog.table.horizontalHeaderItem(i)
         assert dialog.table.columnWidth(i) >= dialog.fontMetrics().horizontalAdvance(header.text()) + 24
@@ -555,10 +557,9 @@ def test_very_long_condition_has_bounded_width_and_complete_tooltip(make_dialog,
     assert dialog.table.columnWidth(3) <= 220
     assert dialog.table.columnWidth(2) >= 220
     scrollbar = dialog.table.horizontalScrollBar()
+    assert dialog.table.viewport().rect().contains(dialog.table.visualItemRect(dialog.table.item(0, 5)))
     scrollbar.setValue(scrollbar.maximum())
-    for column in (4, 5):
-        assert dialog.table.viewport().rect().contains(
-            dialog.table.visualItemRect(dialog.table.item(0, column)))
+    assert dialog.table.viewport().rect().contains(dialog.table.visualItemRect(dialog.table.item(0, 4)))
 
 
 @pytest.mark.parametrize("point_size", [9.75, 14])
@@ -585,7 +586,7 @@ def test_reference_filename_fits_at_actual_table_font(make_dialog, qt_app, point
         assert item.text() == item.toolTip() == name
 
 
-@pytest.mark.parametrize("screen_width, expected_width", [(1600, 1000), (640, 620)])
+@pytest.mark.parametrize("screen_width, expected_width", [(1600, 1180), (640, 620)])
 def test_initial_width_uses_available_screen(monkeypatch, qt_app, screen_width, expected_width):
     from types import SimpleNamespace
     monkeypatch.setattr(MotorDailyDetailsDialog, "screen", lambda self: SimpleNamespace(
@@ -706,6 +707,9 @@ def test_horizontal_scrollbar_native_controls_preserve_view_and_store(make_dialo
     assert bar.value() == bar.minimum()
     QTest.keyClick(bar, Qt.Key_End)
     assert bar.value() == bar.maximum()
+    assert dialog.table.viewport().rect().contains(
+        dialog.table.visualItemRect(dialog.table.item(0, 4)))
+    QTest.keyClick(bar, Qt.Key_Home)
     assert dialog.table.viewport().rect().contains(
         dialog.table.visualItemRect(dialog.table.item(0, 5)))
     assert state() == before

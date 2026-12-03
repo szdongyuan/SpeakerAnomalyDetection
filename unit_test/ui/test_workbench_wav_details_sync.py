@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PyQt5.QtWidgets import QPushButton, QTableWidget
 
 from base.audio_label_sync import AudioLabelJob
 from base.motor_daily_wav_records import DailyWavRecord, DailyWavRecordStore
@@ -192,7 +193,7 @@ def test_saved_files_publish_before_results_with_independent_round_summary(wav_s
     assert len(rows(s)) == 3
     assert rows(s, 1) == [dict(completed_at=first_time, station_id=1,
                              file_name=Path(first["right"]["wav_path"]).name,
-                             condition="正转", result="未标记",
+                             condition="热机", result="未标记",
                              analysis_reference=reference_for(s, first["right"]))]
     assert labels(s.summary) == ("0", "0", "0", "0", "--")
     assert s.published == []
@@ -207,7 +208,7 @@ def test_saved_files_publish_before_results_with_independent_round_summary(wav_s
     assert len(rows(s)) == 6
     assert rows(s, 1)[1] == dict(completed_at=second_time, station_id=1,
                                file_name=Path(second["right"]["wav_path"]).name,
-                               condition="反转", result="未标记",
+                               condition="冷机", result="未标记",
                                analysis_reference=reference_for(s, second["right"]))
     s.deliver(result_event(second["right"], [instance(judgement="NG")]))
     assert labels(s.summary) == ("1", "0", "1", "0", "0.0%")
@@ -352,7 +353,7 @@ def test_only_authenticated_completion_paths_register_with_frozen_mapping(wav_sy
     callbacks = s.w.callbacks[-1]
     callbacks.workbench_completed(SimpleNamespace(request=request), completion)
     assert rows(s) == [dict(completed_at=datetime(2026, 11, 11, 12), station_id=1,
-                           file_name="actual.saved.wav", condition="正转", result="未标记",
+                           file_name="actual.saved.wav", condition="热机", result="未标记",
                            analysis_reference=RecordAnalysisReference(request.request_id, actual.station_id,
                                completion.condition_id, actual.path, actual.channels))]
     callbacks.workbench_completed(SimpleNamespace(request=request), completion)
@@ -373,7 +374,7 @@ def test_identical_basenames_from_separate_requests_are_distinct(wav_sync):
         ))
     assert [row["file_name"] for row in rows(s)] == ["same.wav", "same.wav"]
     # Missing WAV calibration rejects analysis, so each retry starts at the first condition.
-    assert [row["condition"] for row in rows(s)] == ["正转", "正转"]
+    assert [row["condition"] for row in rows(s)] == ["热机", "热机"]
     references = [row["analysis_reference"] for row in rows(s)]
     assert references[0].record_key != references[1].record_key
     assert references[0].wav_path != references[1].wav_path
@@ -453,7 +454,7 @@ def test_each_wav_keeps_its_own_date_and_late_results_publish_only_today(wav_syn
     s.clock.now = lambda: second_time
     second = s.record()
     assert len(rows(s)) == 3
-    assert all(row["completed_at"] == second_time and row["condition"] == "反转" for row in rows(s))
+    assert all(row["completed_at"] == second_time and row["condition"] == "冷机" for row in rows(s))
     s.deliver(result_event(second["right"], [instance(judgement="NG")]))
     today_before = rows(s)
     s.deliver(result_event(first["right"], [instance()]))
@@ -536,17 +537,24 @@ def test_wav_result_consumer_error_preserves_original_updates_and_first_acceptan
 @pytest.mark.parametrize("condition_count", [3, 4])
 def test_all_configured_conditions_archive_analyze_and_publish_saved_files(wav_sync, condition_count):
     s = wav_sync
-    first = s.w.config.recording.context.conditions[0]
-    conditions = (*s.w.config.recording.context.conditions, *(
+    first, second = s.w.config.recording.context.conditions
+    conditions = (replace(first, condition_name="低速"), replace(second, condition_name="高速"), *(
         replace(first, condition_id=f"extra-{index}", condition_name=f"负载升速 {index}")
         for index in range(3, condition_count + 1)
     ))
     s.w.repository.result = configuration_with(s.w.config, conditions=conditions)
     s.w.controller.refresh_configuration()
     batches = [s.record() for _ in conditions]
-    expected = ["正转", "反转", *(condition.condition_name for condition in conditions[2:])]
+    expected = [condition.condition_name for condition in conditions]
     for station in (1, 2, 3):
         assert [row["condition"] for row in rows(s, station)] == expected
+    station_table = s.panel.findChild(QTableWidget, "stationTable1")
+    assert [station_table.horizontalHeaderItem(i).text()
+            for i in range(1, station_table.columnCount())] == expected
+    s.summary.findChild(QPushButton, "summaryDetails").click()
+    dialog = s.summary._details_dialog
+    assert {dialog.table.item(i, 3).text() for i in range(dialog.table.rowCount())} == set(expected)
+    dialog.close()
     assert len(s.w.archive_submissions) == len(s.w.completions) == len(batches) == condition_count
     assert len(s.service.submissions) == condition_count
     assert [completion.condition_id for completion in s.w.completions] == [c.condition_id for c in conditions]
@@ -571,7 +579,7 @@ def test_inflight_third_condition_keeps_its_frozen_configured_name(wav_sync):
     s.w.repository.result = configuration_with(s.w.config, conditions=changed)
     s.w.controller.refresh_configuration()
     s.w.complete()
-    assert [row["condition"] for row in rows(s, 1)] == ["正转", "反转", "负载升速"]
+    assert [row["condition"] for row in rows(s, 1)] == ["热机", "冷机", "负载升速"]
     assert len(s.w.archive_submissions) == len(s.w.completions) == len(s.service.submissions) == 3
     assert not s.w.controller.recording_busy
     third_tasks = s.service.submissions[-1]["tasks"]

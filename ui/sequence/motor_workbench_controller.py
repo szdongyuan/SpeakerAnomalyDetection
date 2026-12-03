@@ -1217,10 +1217,8 @@ class MotorWorkbenchController:
         self.refresh_recording_state()
         station_numbers = {station_id: ordinal
                            for station_id, ordinal, _ in attempt.round_context.stations}
-        condition_index = attempt.round_context.condition_ids.index(attempt.analysis_context.condition_id)
-        condition = ("正转", "反转")[condition_index] if condition_index < 2 else attempt.condition_name
         if self._wav_state.register_recording(
-            attempt.request_id, attempt.recorded_at, condition,
+            attempt.request_id, attempt.recorded_at, attempt.condition_name,
             tuple((station.station_id, station_numbers[station.station_id], station.path)
                   for station in result.stations),
             analysis_references={station.station_id: RecordAnalysisReference(
