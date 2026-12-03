@@ -13,6 +13,18 @@ from ui.sequence.record_analysis_dialog import RecordAnalysisDialog
 from unit_test.ui.test_record_analysis_view_layout import text as label_text
 
 
+def test_choose_current_condition_for_historical_record(qt_app):
+    dialog = RecordAnalysisDialog()
+    dialog.show()
+    selected = QSignalSpy(dialog.condition_selected)
+    assert dialog.condition_selector.isHidden()
+    dialog.show_condition_choices((('slow', '低速', '队列A'), ('fast', '高速', '队列B')))
+    assert dialog.condition_selector.isVisible() and not selected
+    dialog.condition_selector.activated[int].emit(2)
+    assert list(selected[0]) == ['fast'] and dialog.condition_selector.isHidden()
+    dialog.close()
+
+
 def test_native_parent_navigation_record_and_scroll(qt_app):
     parent = QDialog()
     dialog = RecordAnalysisDialog(parent)

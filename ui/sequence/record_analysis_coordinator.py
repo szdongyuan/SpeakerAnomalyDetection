@@ -7,7 +7,9 @@ from pathlib import Path
 from base.workbench_audio_paths import classified_audio_root
 from uuid import uuid4
 
-from base.record_analysis_request import RecordAnalysisRequestError, build_record_analysis_request
+from base.record_analysis_request import (
+    RecordAnalysisConditionRequired, RecordAnalysisRequestError, build_record_analysis_request,
+)
 from ui.sequence.record_analysis_results import build_record_analysis_results
 
 
@@ -16,6 +18,7 @@ class _Session:
     session_id: str
     parent_key: int
     record_key: object
+    record: object
     reference: object
     analysis: object
     version: object
@@ -24,6 +27,7 @@ class _Session:
     items: tuple = ()
     connections: list = field(default_factory=list)
     waiting_for_file: bool = False
+    selected_condition_id: str | None = None
 
 
 @dataclass
@@ -82,7 +86,7 @@ class RecordAnalysisCoordinator:
         dialog, presenter = self._create_view(record, parent)
         analysis, version = self._read_current_analysis()
         session_id = str(uuid4())
-        session = _Session(session_id, parent_key, record_key, reference,
+        session = _Session(session_id, parent_key, record_key, record, reference,
                            analysis, version, dialog, presenter)
         self._sessions[session_id] = session
         self._parents[parent_key] = session_id
@@ -101,7 +105,7 @@ class RecordAnalysisCoordinator:
 
     def apply_wav_relocation(self, job):
         for session in self._sessions.values():
-            if (session.waiting_for_file and job.record_key in (None, session.record_key)
+            if (session.reference is not None and job.record_key in (None, session.record_key)
                     and Path(session.reference.wav_path) == job.source):
                 session.reference = replace(session.reference, wav_path=str(job.target))
 
@@ -115,7 +119,20 @@ class RecordAnalysisCoordinator:
         reference, presenter = session.reference, session.presenter
         session_id, task_id = session.session_id, str(uuid4())
         try:
-            request = build_record_analysis_request(reference, session.analysis, task_id)
+            request = build_record_analysis_request(
+                reference, session.analysis, task_id, record=session.record,
+                selected_condition_id=session.selected_condition_id)
+        except RecordAnalysisConditionRequired as error:
+            presenter.show_status(str(error))
+
+            def select_condition(condition_id):
+                session.selected_condition_id = condition_id
+                self._submit_view(session)
+
+            session.dialog.condition_selected.connect(select_condition)
+            session.connections.append((session.dialog.condition_selected, select_condition))
+            session.dialog.show_condition_choices(error.choices)
+            return
         except RecordAnalysisRequestError as error:
             presenter.show_status('无法分析该记录', str(error))
             return
@@ -124,8 +141,11 @@ class RecordAnalysisCoordinator:
         if not request.items:
             presenter.show_status('当前工况未配置分析项')
             return
+        if not request.payload['tasks']:
+            return
         presenter.show_status('分析中')
-        task = _Task(task_id, reference.station_id, reference.condition_id, session_id)
+        target, = request.payload['tasks']
+        task = _Task(task_id, target['station_id'], target['condition_id'], session_id)
         wav = Path(reference.wav_path)
         if self._file_ownership is not None and classified_audio_root(wav):
             if self._is_relocating_source and self._is_relocating_source(wav) and not wav.is_file():

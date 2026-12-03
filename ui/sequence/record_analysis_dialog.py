@@ -22,6 +22,7 @@ class RecordAnalysisDialog(QDialog):
     channel_selected = pyqtSignal(int)
     view_closed = pyqtSignal()
     retry_requested = pyqtSignal()
+    condition_selected = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -96,6 +97,10 @@ class RecordAnalysisDialog(QDialog):
         self.status_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         right.addWidget(self.status)
         right.addWidget(self.status_detail)
+        self.condition_selector = QComboBox()
+        self.condition_selector.hide()
+        self.condition_selector.activated[int].connect(self._choose_condition)
+        right.addWidget(self.condition_selector, 0, Qt.AlignLeft)
         self.retry_button = QPushButton('重试')
         self.retry_button.setAutoDefault(False)
         self.retry_button.clicked.connect(self.retry_requested)
@@ -125,6 +130,19 @@ class RecordAnalysisDialog(QDialog):
 
     def set_retry_available(self, available):
         self.retry_button.setVisible(available)
+
+    def show_condition_choices(self, choices):
+        self.condition_selector.clear()
+        self.condition_selector.addItem('选择当前配置中的工况')
+        for condition_id, name, queue in choices:
+            self.condition_selector.addItem(f'{name} · {queue}', condition_id)
+        self.condition_selector.show()
+
+    def _choose_condition(self, index):
+        condition_id = self.condition_selector.itemData(index)
+        if condition_id:
+            self.condition_selector.hide()
+            self.condition_selected.emit(condition_id)
 
     def show_judgements(self, judgements):
         """Display each returned judgement without deriving an aggregate."""

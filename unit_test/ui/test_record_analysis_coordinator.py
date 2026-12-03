@@ -3,6 +3,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 import weakref
@@ -42,6 +43,7 @@ class Signal:
 class Dialog:
     def __init__(self):
         self.view_closed = Signal()
+        self.condition_selected = Signal()
         self.retry_requested = Signal()
         self.destroyed = Signal()
         self.shown = self.raised = self.activated = self.closes = 0
@@ -51,6 +53,9 @@ class Dialog:
 
     def set_retry_available(self, available):
         self.retry_available = available
+
+    def show_condition_choices(self, choices):
+        self.condition_choices = choices
 
     def show(self):
         self.shown += 1
@@ -166,6 +171,40 @@ def test_wav_details_restart_opens_saved_wav_readonly(ports, restored_wav_record
     assert task['persist_artifacts'] is False and task['analysis_result_directory'] is None
 
 
+@pytest.mark.parametrize('same_name', [True, False])
+def test_switched_product_uses_current_queue_and_recorded_wav(ports, restored_wav_record, same_name):
+    config = ports.current[0]
+    station = replace(config.context.stations[0], station_id='new-station', channels=())
+    original = config.context.conditions[0]
+    condition = replace(original, condition_id='new-condition',
+                        condition_name=original.condition_name if same_name else '高速',
+                        applicable_station_ids=(station.station_id,), test_queue='new-queue')
+    other = replace(condition, condition_id='other', condition_name='低速', test_queue='queue')
+    ports.current[0] = replace(config, context=replace(config.context, stations=(station,),
+        conditions=(other, condition)), test_queues={**config.test_queues,
+        'new-queue': AnalysisTestQueue('wav', {'display_sequence': ['current SPL'],
+            'current SPL': {'type': 'SPL', 'analysis_channels': [0]}})})
+    dialog = ports.coordinator.open_record(restored_wav_record, ports.parent)
+    expected_path = restored_wav_record.analysis_reference.wav_path
+    if not same_name:
+        assert not ports.service.payloads
+        source = Path(expected_path)
+        target = source.with_name('archived.wav')
+        ports.coordinator.apply_wav_relocation(SimpleNamespace(
+            record_key=restored_wav_record.analysis_reference.record_key, source=source, target=target))
+        expected_path = str(target)
+        dialog.condition_selected.emit(condition.condition_id)
+    payload, = ports.service.payloads
+    task, = payload['tasks']
+    assert (task['station_id'], task['condition_id']) == ('new-station', 'new-condition')
+    assert task['wav_path'] == expected_path
+    assert task['persist_artifacts'] is False
+    assert list(payload['test_queues']) == ['new-queue']
+    assert [ch['channel_id'] for ch in payload['stations'][0]['channels']] == ['ch-0', 'ch-1']
+    assert ports.coordinator.handle_analysis_event(terminal(ports))
+    assert 'current SPL' in ports.views[0][1].results[-1]
+
+
 @pytest.mark.parametrize('via_button', [True, False])
 def test_busy_view_retries_same_window_with_relocated_wav(ports, tmp_path, via_button):
     old = tmp_path / 'audio' / 'not_labeled' / 'A.wav'
@@ -270,7 +309,7 @@ def test_duplicate_open_focuses_one_view_and_submits_complete_readonly_request(p
 
 @pytest.mark.parametrize('state,reason', [
     ('missing_reference', '音频定位信息'), ('no_config', '分析配置'),
-    ('station', '源工位'), ('condition', '源工况'), ('channels', '通道身份'),
+    ('no_stations', '工位'), ('no_conditions', '工况'), ('channels', '通道身份'),
     ('empty', '当前工况未配置分析项'),
 ])
 def test_unavailable_request_shows_specific_reason_without_submitting(ports, state, reason):
@@ -279,9 +318,10 @@ def test_unavailable_request_shows_specific_reason_without_submitting(ports, sta
         p.record = replace(p.record, analysis_reference=None)
     elif state == 'no_config':
         p.current[0] = None
-    elif state in ('station', 'condition'):
-        p.record = replace(p.record, analysis_reference=replace(
-            p.record.analysis_reference, **{state + '_id': 'absent'}))
+    elif state in ('no_stations', 'no_conditions'):
+        config = p.current[0]
+        field = 'stations' if state == 'no_stations' else 'conditions'
+        p.current[0] = replace(config, context=replace(config.context, **{field: ()}))
     elif state == 'channels':
         source = p.current[0].context.stations[0]
         changed = replace(source, channels=tuple(reversed(source.channels)))

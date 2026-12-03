@@ -198,6 +198,10 @@ def build_record_analysis_results(items, result, *, channel_names=None):
         for index in item.channel_indices:
             name = names.get(index, f'CH{index + 1}')
             fields = dict(channel_index=index, wav_channel=index + 1, name=name)
+            if index in item.missing_channels:
+                channels.append(RecordAnalysisChannelResult(
+                    **fields, status='结果不可用', diagnostic=f'录音缺少 CH{index + 1}'))
+                continue
             location = f'{item.config_key} [{item.analysis_type}] CH{index + 1}'
             if task_failure:
                 diagnostic = _error_message(task_error, '任务分析失败')

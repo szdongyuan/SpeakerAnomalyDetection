@@ -1,6 +1,7 @@
 """Local item/channel selection and rendering of detached result models."""
 
 from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer
+from ui.sequence.record_analysis_results import build_record_analysis_results
 
 
 class RecordAnalysisPresenter:
@@ -23,7 +24,7 @@ class RecordAnalysisPresenter:
             return
         items = tuple(items)
         self.items = {item.config_key: item for item in items}
-        self.results = {}
+        self.results = self._missing_channel_results()
         self.selected_key = None
         self.selected_channel = None
         self.dialog.set_analysis_items(items)
@@ -38,9 +39,13 @@ class RecordAnalysisPresenter:
 
     def show_status(self, text, detail=''):
         if not self.disposed:
-            self.results = {}
+            self.results = self._missing_channel_results()
             self._status = (text, detail)
-            self.dialog.show_status(text, detail)
+            self._render()
+
+    def _missing_channel_results(self):
+        return build_record_analysis_results(
+            (item for item in self.items.values() if not item.available_channels), {})
 
     def _select_item(self, key):
         self.selected_key = key
@@ -63,7 +68,8 @@ class RecordAnalysisPresenter:
         heatmaps = (result.analysis_type == 'Spec'
                     or any(panel.kind == 'heatmap' for ch in result.channels for panel in ch.panels)
                     or (result.analysis_type == 'LOUD' and bool(parameters.get('display', {}).get('heatmaps'))))
-        channels = result.channels if heatmaps else ()
+        channels = tuple(ch for ch in result.channels
+                         if ch.channel_index not in item.missing_channels) if heatmaps else ()
         if channels and self.selected_channel not in {ch.channel_index for ch in channels}:
             self.selected_channel = channels[0].channel_index
         self.dialog.set_channels(channels, self.selected_channel)
