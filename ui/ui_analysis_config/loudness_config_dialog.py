@@ -557,6 +557,8 @@ class LoudnessConfigPanel(QWidget):
         heatmaps = ["specific_loudness"] if self.show_specific_box.isChecked() else []
         advanced_cfg = self.load_config.get("advanced", {}) or {}
         curve_threshold_config = self.curve_threshold_widget.get_config()
+        # The panel's current metric/graph choices own the display section.
+        curve_threshold_config.pop('display', None)
         scalar_limit_config = self._scalar_limit_config()
 
         return {
@@ -838,10 +840,16 @@ class LoudnessConfigWindow(SemanticAnalysisConfigDialogBase):
         self.panel = LoudnessConfigPanel(self.load_config, comparison_only=False, parent=self)
         self.add_semantic_section("compute", title="算法参数", widget=self.panel.algorithm_group)
         self.add_semantic_section("display", title="显示设置", widget=self.panel.output_group)
+        style = self.enable_curve_color_config(self.load_config, per_channel=True)
+        self.panel.curve_threshold_widget.bind_curve_color_widget(style)
+        self.panel.show_threshold_lines_box.hide()
+        self.panel.show_threshold_lines_box.deleteLater()
+        self.panel.show_threshold_lines_box = style.show_threshold_lines_box
         self.add_semantic_section("judgment", title="判定阈值", widget=self.panel.limit_group)
 
     def get_default_config(self):
         config = self.panel.get_default_config()
+        config['display'] = {**self.curve_color_widget.get_config()['display'], **config['display']}
         if self.show_channel_selector and hasattr(self, "channel_selector"):
             config.update(self.channel_selector.get_config())
         else:

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication, QDialog, QLabel, QWidget
 from pyqtgraph import PlotWidget
+from base.analysis_curve_style import resolve_channel_styles
 
 from consts import ui_style_const
 from consts.acoustic_analysis.curve_style_consts import (
@@ -37,6 +38,23 @@ def qapp():
 
 def _pen_color(plot_item):
     return plot_item.opts["pen"].color().name().upper()
+
+
+def test_channel_styles_use_wav_ids_and_recover_each_field(qapp):
+    cfg = {'display': {'main_curve_color': '#123456', 'channel_curve_styles': {
+        '3': {'color': 'invalid', 'line_style': 'dotted'},
+        '7': {'color': '#AB34DE', 'line_style': 'unknown'}}}}
+    assert resolve_channel_styles(cfg, (3,))[3] == ('#123456', 'dotted')
+    styles = resolve_channel_styles(cfg, (7, 3))
+    assert styles[7] == ('#AB34DE', 'dashed')
+    widget = CurveColorConfigWidget(cfg, wav_channels=(3,))
+    try:
+        widget.set_channels((1, 3))
+        assert widget.get_config()['display']['channel_curve_styles']['3'] == {
+            'color': '#123456', 'line_style': 'dotted'}
+        assert widget.get_config()['display']['channel_curve_styles']['7'] == cfg['display']['channel_curve_styles']['7']
+    finally:
+        widget.close()
 
 
 def _plot_data_snapshot(plot_widget):

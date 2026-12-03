@@ -304,6 +304,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_threshold_curve_sections(
             self.threshold_widget,
             self.load_config,
+            per_channel=self.model_type != 'SPLF',
         )
 
     def get_default_config(self):

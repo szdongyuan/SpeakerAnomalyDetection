@@ -695,9 +695,30 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self._refresh_section_container_minimum_height()
         return content_layout
 
-    def enable_curve_color_config(self, load_config, threshold_widget=None):
+    def enable_curve_color_config(self, load_config, threshold_widget=None, *, per_channel=False):
         """Mount curve display controls and optionally bind threshold colors."""
-        self.curve_color_widget = CurveColorConfigWidget(load_config, self)
+        selector = getattr(self, 'channel_selector', None)
+
+        def wav_channels():
+            if selector is None:
+                indices = normalize_analysis_channels(load_config)
+            elif isinstance(selector, MultiChannelSelectorWidget):
+                indices = selector.selected_channels()
+            else:
+                indices = [selector.current_channel()]
+            return tuple(index + 1 for index in indices)
+
+        self.curve_color_widget = CurveColorConfigWidget(
+            load_config, self, wav_channels=wav_channels() if per_channel else None)
+        if per_channel and selector is not None:
+            widget = self.curve_color_widget
+            if isinstance(selector, MultiChannelSelectorWidget):
+                signal = selector.selection_changed
+            elif isinstance(selector, AnalysisChannelSpinBoxWidget):
+                signal = selector.spin_box.valueChanged
+            else:
+                signal = selector.combo_box.currentIndexChanged
+            signal.connect(lambda *_: widget.set_channels(wav_channels()))
         self.curve_color_widget.expanded_changed.connect(self._on_display_config_expanded)
         self.add_or_append_semantic_widget("display", self.curve_color_widget)
         if threshold_widget is not None:
@@ -757,9 +778,9 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         MessageBox.warning(self, "设置警告", error_message)
         return False
 
-    def add_threshold_curve_sections(self, threshold_widget, load_config):
+    def add_threshold_curve_sections(self, threshold_widget, load_config, *, per_channel=False):
         """Opt in to shared curve colors and add the threshold section."""
-        self.enable_curve_color_config(load_config, threshold_widget)
+        self.enable_curve_color_config(load_config, threshold_widget, per_channel=per_channel)
         return self.add_semantic_section("judgment", widget=threshold_widget)
 
     def current_semantic_group_key(self) -> str | None:
@@ -919,6 +940,7 @@ class MultiChannelSelectorWidget(QWidget):
     """Select physical recording inputs for multichannel analysis."""
 
     CHANNELS_PER_ROW = 8
+    selection_changed = pyqtSignal()
 
     def __init__(self, cfg=None, available_channels=None, parent=None):
         super().__init__(parent)
@@ -984,9 +1006,13 @@ class MultiChannelSelectorWidget(QWidget):
                 checkbox.setChecked(channel in requested)
         finally:
             self._updating_selection = False
+        self.selection_changed.emit()
 
     def _on_channel_toggled(self, channel: int, checked: bool) -> None:
-        if self._updating_selection or checked or self.selected_channels():
+        if self._updating_selection:
+            return
+        if checked or self.selected_channels():
+            self.selection_changed.emit()
             return
         self._updating_selection = True
         try:

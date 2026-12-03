@@ -65,6 +65,50 @@ def test_new_queue_uses_original_format_and_station_local_default_channel(editor
     assert sequence["analysis_list"][item_name]["analysis_channels"] == [0]
 
 
+def test_channel_styles_survive_item_confirmation_queue_save_as_and_reopen(editor, monkeypatch, tmp_path):
+    from ui.ui_analysis_config.spl_config_dialog import SplConfigWindow
+    from unit_test.ui.test_spl_spec_config_dialog import _ConfigManager
+
+    widget, path, project = editor
+    target = tmp_path / 'stereo.json'
+    for station in project['stations']:
+        station['channels'][1]['signal_type'] = 'sound_pressure'
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *_, **kw: (str(target), ''))
+
+    def edit(dialog):
+        dialog.limit_metric_combo.setCurrentIndex(dialog.limit_metric_combo.findData('overall_spl'))
+        dialog.scalar_upper_check.setChecked(True)
+        dialog.scalar_upper_spin.setValue(70.)
+        dialog.channel_selector.set_selected_channels([0, 1])
+        style = dialog.curve_color_widget
+        style.set_color(2, '#4338CA')
+        combo = style._channel_combos[2]
+        combo.setCurrentIndex(combo.findData('dotted'))
+        dialog.channel_selector.set_selected_channels([0])
+        dialog.channel_selector.set_selected_channels([0, 1])
+        assert style._channel_combos[2].currentData() == 'dotted'
+        dialog.on_click_ok_btn()
+        assert dialog.result() == dialog.Accepted
+        return dialog.result()
+
+    monkeypatch.setattr(SplConfigWindow, 'exec_', edit)
+    widget.select_list.show_dialog('声压级')
+    original = json.loads(path.read_text(encoding='utf-8'))[0]['seq1']['analysis_list']['声压级']
+    before_copy = path.read_bytes()
+    widget.save_btn_clicked()
+    saved = json.loads(target.read_text(encoding='utf-8'))[0]['seq1']['analysis_list']['声压级']
+    assert saved == original and path.read_bytes() == before_copy
+    assert saved['analysis_channels'] == [0, 1]
+    assert saved['display']['channel_curve_styles']['2'] == {'color': '#4338CA', 'line_style': 'dotted'}
+    reopened = SplConfigWindow(_ConfigManager({'声压级': saved}), '声压级', [0, 1], allow_multiple_channels=True)
+    try:
+        restored = reopened.get_default_config()['display']['channel_curve_styles']
+        assert restored['2'] == saved['display']['channel_curve_styles']['2']
+        assert reopened.curve_color_widget._channel_combos[2].currentData() == 'dotted'
+    finally:
+        reopened.close()
+
+
 def test_original_save_as_keeps_selected_channel_without_conversion(editor, monkeypatch, tmp_path):
     widget, path, project = editor
     before = path.read_bytes()

@@ -109,7 +109,7 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             scalar_layout.addRow(enabled, spin)
             self.scalar_controls[side] = enabled, spin
         layout.addWidget(self.scalar_widget)
-        self.enable_curve_color_config(config, self.threshold_widget)
+        self.enable_curve_color_config(config, self.threshold_widget, per_channel=True)
         self.enable_plot_view_config(config, x_unit="s", y_unit=self.spec["unit"])
         self.add_semantic_section("judgment", title="判定阈值", widget=judgment)
         self.metric_combo.currentIndexChanged.connect(self._update_limits)

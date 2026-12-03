@@ -308,6 +308,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_threshold_curve_sections(
             self.threshold_widget,
             self.load_config,
+            per_channel=True,
         )
         self.enable_plot_view_config(
             self.load_config,
