@@ -14,7 +14,7 @@ def wav_positions(drafts):
     return list(range(max(counts, default=1))) or [0]
 
 
-def validate_queue_save(payload, path, manager, drafts=()):
+def validate_queue_save(payload, path, manager, drafts=(), *, missing_by_product=None):
     """Validate item channel positions in every referencing station's WAV."""
     key = os.path.normcase(os.path.abspath(path))
     catalog = manager.load_queue_catalog()
@@ -52,8 +52,10 @@ def validate_queue_save(payload, path, manager, drafts=()):
             problems = []
         else:
             problems = validate_structure(checked)
-        if not problems:
-            problems = validate_references(checked, catalog, allow_unassigned_channels=is_draft)
         name = project.get("project_name") or "未命名项目"
+        if not problems:
+            missing = missing_by_product.setdefault(name, {}) if missing_by_product is not None else None
+            problems = validate_references(checked, catalog, allow_unassigned_channels=is_draft,
+                                           missing_channels=missing)
         errors.extend(f"{name}：{error}" for error in problems)
     return errors

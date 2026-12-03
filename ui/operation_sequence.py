@@ -284,7 +284,14 @@ class AnalysisModelSelect(ConfigDialogBase):
             if drafts or result.references:
                 manager = ProductTestProjectConfigManager(self.reference_scanner.product_dir,
                     self.reference_scanner.product_registry_path, self.reference_scanner.queue_registry_path)
-                problems = validate_queue_save(payload, target_path, manager, drafts)
+                missing_by_product = {}
+                problems = validate_queue_save(payload, target_path, manager, drafts,
+                                               missing_by_product=missing_by_product)
+                if any(missing_by_product.values()):
+                    self.default_logger.error("Failed to save queue %s: %s", target_path, "\n".join(problems))
+                    if explicit:
+                        self._show_missing_queue_channels(missing_by_product, result.references)
+                    return "failed"
                 if problems:
                     raise ValueError("\n".join(problems))
             if len(result.references) >= 2 or result.issues:
@@ -305,6 +312,29 @@ class AnalysisModelSelect(ConfigDialogBase):
             if explicit:
                 QMessageBox.warning(self, "保存失败", str(error))
             return "failed"
+
+    def _show_missing_queue_channels(self, missing_by_product, references):
+        shared = len({ref.product_identity for ref in references}) > 1
+        prefix = "共用此队列的产品" if shared else "产品"
+        lines = []
+        for product, channels in missing_by_product.items():
+            for channel, stations in sorted(channels.items()):
+                where = f"的工位「{next(iter(stations))}」" if len(stations) == 1 else f"有 {len(stations)} 个工位"
+                lines.append(f"{prefix}「{product}」{where}缺少 CH{channel}。")
+        summary = lines[:3]
+        if len(lines) > len(summary):
+            summary.append(f"另有 {len(lines) - len(summary)} 组通道冲突。")
+        if shared:
+            hint = "请将队列「另存为」，再到「产品测试配置」中为需要更改的工况选择新队列。"
+        else:
+            hint = "请取消勾选缺少的通道，或先在「产品测试配置」中为相应工位添加通道。"
+        box = QMessageBox(QMessageBox.Warning, "测试队列未保存", "", QMessageBox.Ok, self)
+        box.setTextFormat(Qt.PlainText)
+        box.setText("\n".join(summary))
+        box.setInformativeText(hint)
+        box.button(QMessageBox.Ok).setText("返回队列")
+        box.exec_()
+        box.deleteLater()
 
     def _register_saved_queue(self, target_path, *, activate_default=False):
         # Retry an incomplete registration without rewriting an unchanged queue.
