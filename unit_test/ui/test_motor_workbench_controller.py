@@ -478,7 +478,7 @@ def recording_workbench(workbench, config, monkeypatch):
     monkeypatch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations",
                         lambda *args: {index: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}
                                        for index in range(8)})
-    channel = WorkbenchChannel("input", "声音", "sound_pressure", WorkbenchHardwareChannel("default", 0))
+    channel = WorkbenchChannel("input", "声音", "sound_pressure", WorkbenchHardwareChannel("sounddevice:0:Test", 0))
     stations = tuple(replace(station, channels=(channel,)) for station in config.recording.context.stations)
     # Recording/submission fixtures must meet the real input adapter contract.
     queues = {name: AnalysisTestQueue("wav", {"display_sequence": ["SPL"],
@@ -892,13 +892,44 @@ def test_recording_timestamp_is_captured_before_request_preparation(recording_wo
     )
 
 
+def test_missing_hardware_input_preserves_readable_error_and_full_log(recording_workbench, caplog):
+    from base.workbench_recording_request import WorkbenchRecordingRequestError
+
+    w = recording_workbench
+    w.device.snapshot = replace(w.device.snapshot, channels=(1,))
+    w.controller.start_recording()
+    assert not w.requests
+    assert len(w.problems) == 1
+    error = w.problems[0]
+    assert isinstance(error, WorkbenchRecordingRequestError)
+    assert "右工位 / 声音" in error.user_message
+    assert "硬件输入不可用" in error.user_message
+    assert "物理索引" not in error.user_message
+    assert str(error) in caplog.text
+    assert w.states[-1][0::2] == (True, False)
+
+
+@pytest.mark.parametrize("device_changes", [{"name": "Other"}, {"hostapi": 1}])
+def test_different_device_with_same_channels_never_reaches_recording_bridge(recording_workbench, device_changes):
+    w = recording_workbench
+    original = w.device.snapshot
+    w.device.snapshot = replace(original, device=FrozenConfig.snapshot({**original.device.to_dict(), **device_changes}))
+    w.controller.start_recording()
+    assert not w.requests
+    assert "设备不匹配" in w.problems[-1].user_message
+    w.device.snapshot = original
+    w.controller.start_recording()
+    assert len(w.requests) == 1
+
+
 def test_workbench_rejects_empty_sample_before_submitting_recording(recording_workbench):
     w = recording_workbench
     assert w.states[-1][0::2] == (True, False)
     w.identity.sample = "  "
     w.controller.start_recording()
     assert not w.requests
-    assert "样本编号" in w.problems[-1]
+    assert "样本编号" in str(w.problems[-1])
+    assert "样本编号" in w.problems[-1].user_message
     assert w.states[-1][0::2] == (True, False)
 
     w.identity.sample = "007"
@@ -911,7 +942,7 @@ def test_workbench_rejects_overlong_wav_name_before_submitting_recording(recordi
     w.identity.sample = "0" * 255
     w.controller.start_recording()
     assert not w.requests
-    assert "右工位" in w.problems[-1] and "WAV filename length" in w.problems[-1]
+    assert "右工位" in str(w.problems[-1]) and "WAV filename length" in str(w.problems[-1])
     assert w.states[-1][0::2] == (True, False)
 
 
@@ -921,7 +952,7 @@ def test_invalid_product_root_notifies_ui_without_submission(recording_workbench
     w.controller.refresh_configuration()
     w.controller.start_recording()
     assert not w.requests
-    assert "根目录" in w.problems[-1]
+    assert "根目录" in str(w.problems[-1])
 
 
 def test_equivalent_refresh_and_recovery_preserve_recording_progress(recording_workbench):
@@ -982,7 +1013,7 @@ def test_no_target_station_reports_specific_condition_without_submitting(recordi
     assert w.states[-1][0] is True
     w.controller.start_recording()
     assert not w.requests
-    assert "热机" in w.problems[-1] and "工位" in w.problems[-1]
+    assert "热机" in str(w.problems[-1]) and "工位" in str(w.problems[-1])
     assert w.states[-1][0] is True
 
 
@@ -1099,7 +1130,7 @@ def test_inflight_success_does_not_advance_after_quality_limit_becomes_invalid(r
     assert [result.condition_id for result in w.completions] == ["warm"]
     w.controller.start_recording()
     assert len(w.requests) == 1
-    assert "audio_validation.min_peak" in w.problems[-1]
+    assert "audio_validation.min_peak" in str(w.problems[-1])
 
     w.repository.result = valid
     w.controller.refresh_configuration()

@@ -486,6 +486,20 @@ def test_hardware_snapshot_preserves_physical_indices():
     channels = hardware_channels({"backend": "vkinging", "machine_id": "TEST", "name": "设备A", "physical_channels": [0, 4]})
     assert [c["physical_channel_index"] for c in channels] == [0, 4]
     assert channels[0]["device_ref"] == "vkinging:TEST"
+    assert channels[0]["label"] == "设备A / 输入通道 1"
+    assert channels[1]["label"] == "设备A / 输入通道 5"
+
+
+@pytest.mark.parametrize("name", [None, "", "  ", "3084191f3e2608c54efd079cb10b4c0f", "VK 3084191f3e2608c54efd079cb10b4c0f"])
+def test_hardware_labels_do_not_expose_internal_device_identity(name):
+    identity = "3084191f3e2608c54efd079cb10b4c0f"
+    device = {"backend": "vkinging", "machine_id": identity, "physical_channels": [0, 4]}
+    if name is not None:
+        device["name"] = name
+    channels = hardware_channels(device)
+    assert [entry["label"] for entry in channels] == ["设备名称未提供 / 输入通道 1", "设备名称未提供 / 输入通道 5"]
+    assert all("device_name" not in entry for entry in channels)
+    assert channels[0]["device_ref"] == f"vkinging:{identity}"
 
 
 def test_known_hardware_range_and_offline_warning(tmp_path):
@@ -495,3 +509,78 @@ def test_known_hardware_range_and_offline_warning(tmp_path):
     manager.input_device_provider = None
     validation = manager.validate_project(project)
     assert validation["can_save"] and validation["use_warnings"]
+
+
+@pytest.mark.parametrize("backend", ["vkinging", "sounddevice"])
+def test_save_captures_names_for_all_matched_channels_and_preserves_offline_names(tmp_path, backend):
+    device = {"backend": backend, "machine_id": "TEST", "name": "设备 A", "hostapi": 0, "physical_channels": [0, 1, 4, 5]}
+    manager = make_manager(tmp_path, input_device_provider=lambda: device)
+    project = make_project(tmp_path)
+    reference = hardware_channels(device)[0]["device_ref"]
+    for station in project["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_ref"] = reference
+    original = copy.deepcopy(project)
+    ok, filename = manager.save_project(None, project)
+    assert ok
+    assert project == original
+    code, saved = manager.load_project(filename)
+    assert code == error_code.OK
+    for station in saved["stations"]:
+        for channel in station["channels"]:
+            assert channel["hardware_channel"]["device_name"] == "设备 A"
+            assert channel["hardware_channel"]["device_ref"] == reference
+    # A new selection must not rename bindings belonging to the original device.
+    device.update(machine_id="OTHER", name="设备 B")
+    assert manager.save_project(filename, saved)[0]
+    assert manager.load_project(filename)[1] == saved
+
+
+def test_saved_name_refreshes_only_when_binding_matches_and_normalizes_whitespace(tmp_path):
+    device = {"backend": "vkinging", "machine_id": "TEST", "name": "新设备名", "physical_channels": [0, 1, 4, 5]}
+    manager = make_manager(tmp_path, input_device_provider=lambda: device)
+    project = make_project(tmp_path)
+    project["stations"][0]["channels"][0]["hardware_channel"]["device_name"] = "旧设备名"
+    ok, filename = manager.save_project(None, project)
+    assert ok
+    saved = manager.load_project(filename)[1]
+    assert saved["stations"][0]["channels"][0]["hardware_channel"]["device_name"] == "新设备名"
+    manager.input_device_provider = None
+    saved["stations"][0]["channels"][0]["hardware_channel"]["device_name"] = "  离线设备名  "
+    assert manager.save_project(filename, saved)[0]
+    assert manager.load_project(filename)[1]["stations"][0]["channels"][0]["hardware_channel"]["device_name"] == "离线设备名"
+
+
+@pytest.mark.parametrize("name", [None, "", "  ", 42, [], {}])
+def test_optional_device_name_rejects_invalid_values(tmp_path, name):
+    manager = make_manager(tmp_path)
+    project = make_project(tmp_path)
+    project["stations"][0]["channels"][0]["hardware_channel"]["device_name"] = name
+    ok, message = manager.save_project(None, project)
+    assert not ok and "device_name" in message
+
+
+def test_offline_device_name_survives_save_as_and_import(tmp_path):
+    manager = make_manager(tmp_path)
+    project = make_project(tmp_path)
+    project["stations"][0]["channels"][0]["hardware_channel"]["device_name"] = "离线采集设备"
+    ok, filename = manager.save_as(project, "设备名副本")
+    assert ok
+    ok, imported = manager.import_project(str(Path(manager.program_dir) / filename))
+    assert ok
+    assert imported["stations"][0]["channels"][0]["hardware_channel"]["device_name"] == "离线采集设备"
+
+
+@pytest.mark.parametrize("available,name", [(False, "VK 设备"), (True, "TEST")])
+def test_offline_or_unnamed_snapshot_cannot_overwrite_saved_name(tmp_path, available, name):
+    manager = make_manager(tmp_path, input_device_provider=lambda: {
+        "backend": "vkinging", "machine_id": "TEST", "name": name,
+        "available": available, "physical_channels": [0, 1, 4, 5],
+    })
+    project = make_project(tmp_path)
+    project["stations"][0]["channels"][0]["hardware_channel"]["device_name"] = "生产线采集卡 A"
+    ok, filename = manager.save_project(None, project)
+    assert ok
+    assert manager.load_project(filename)[1]["stations"][0]["channels"][0]["hardware_channel"]["device_name"] == "生产线采集卡 A"
+    if not available:
+        assert manager.get_hardware_channels() == []

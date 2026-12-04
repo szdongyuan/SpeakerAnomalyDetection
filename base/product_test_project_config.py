@@ -5,8 +5,9 @@ from pathlib import PureWindowsPath
 
 from base.load_config import LoadUiConfig
 from base.product_test.config_model import (
-    RUNTIME_UNAVAILABLE, copy_project, default_project, hardware_channels, normalize_project,
+    RUNTIME_UNAVAILABLE, copy_project, default_project, normalize_project,
 )
+from base.recording_device_state import RecordingDeviceState
 from base.product_test.config_validation import validate_structure, validate_references
 from base.test_queue_catalog import load_queue_info, resolve_queue_path
 from consts import error_code
@@ -27,11 +28,12 @@ def iter_test_conditions(project):
 class ProductTestProjectConfigManager:
     def __init__(self, program_dir=PRODUCT_TEST_PROGRAM_DIR,
                  registry_path=PRODUCT_TEST_PROGRAM_REGISTRY_PATH,
-                 queue_registry_path=SEQUENCE_CONFIG_REGISTRY_PATH, *, input_device_provider=None):
+                 queue_registry_path=SEQUENCE_CONFIG_REGISTRY_PATH, *, input_device_provider=None, input_state_provider=None):
         self.program_dir = os.path.abspath(program_dir)
         self.registry_path = os.path.abspath(registry_path)
         self.queue_registry_path = os.path.abspath(queue_registry_path)
         self.input_device_provider = input_device_provider
+        self.input_state_provider = input_state_provider
 
     default_project = staticmethod(default_project)
 
@@ -86,9 +88,14 @@ class ProductTestProjectConfigManager:
             return error_code.INVALID_DATA_LOADING, "\n".join(errors)
         return error_code.OK, data
 
-    def get_hardware_channels(self):
+    def get_hardware_state(self):
+        if self.input_state_provider is not None:
+            return self.input_state_provider()
         device = self.input_device_provider() if self.input_device_provider else None
-        return hardware_channels(device)
+        return RecordingDeviceState.from_device(device)
+
+    def get_hardware_channels(self):
+        return self.get_hardware_state().hardware_channels()
 
     def load_queue_catalog(self, queue_names=None):
         registry = LoadUiConfig._load_sequence_config_registry(self.queue_registry_path)
@@ -135,6 +142,18 @@ class ProductTestProjectConfigManager:
         except ValueError as error:
             return False, str(error)
         project = normalize_project(project_data)
+        # Names are display snapshots; only an exact hardware binding can refresh one.
+        device_names = {
+            (entry["device_ref"], entry["physical_channel_index"]): entry["device_name"]
+            for entry in self.get_hardware_channels()
+            if "device_name" in entry
+        }
+        for station in project["stations"]:
+            for channel in station["channels"]:
+                hardware = channel["hardware_channel"]
+                key = hardware["device_ref"], hardware["physical_channel_index"]
+                if key in device_names:
+                    hardware["device_name"] = device_names[key]
         project_id = project["project_id"]
         target_file = project["project_name"] + ".json"
         for entry in registry["configs"]:

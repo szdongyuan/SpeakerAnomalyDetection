@@ -48,6 +48,14 @@ from unit_test.base.vkinging_fakes import device_info
 from unit_test.ui.test_workbench_recording_startup import startup
 
 
+@pytest.fixture(autouse=True)
+def capture_recording_dialog(monkeypatch):
+    # Keep existing failure assertions while the native dialog has separate UI coverage.
+    monkeypatch.setattr(main_module, "recording_error_dialog", lambda parent, detail: SimpleNamespace(
+        exec_=lambda: QMessageBox.warning(parent, "工作台录制", str(detail)),
+    ))
+
+
 class _CommitDialog(QObject):
     projects_changed = pyqtSignal()
 
@@ -55,6 +63,26 @@ class _CommitDialog(QObject):
         super().__init__()
         self.exec = execute
         self.initial_load_succeeded = True
+
+    def refresh_hardware_state(self):
+        pass
+
+
+class _ConfigurationDevice(QObject):
+    changed = pyqtSignal()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.ve_signature = None
+        self.set_login_ready = Mock()
+        self.invalidate_selection = Mock()
+        self.select_soundcard = Mock()
+        self.refresh = Mock()
+
+    @staticmethod
+    def configuration_state(selected):
+        from base.recording_device_state import RecordingDeviceState
+        return RecordingDeviceState.from_device(selected)
 
 
 class _ConfigurationTeam(QObject):
@@ -80,6 +108,7 @@ class _WorkbenchWindow(MainWindow):
         from ui.sequence.workbench_editor_context import WorkbenchEditorContext
         self.editor_context = WorkbenchEditorContext.load(self.default_logger)
         self.mic, self.mic_channels = None, []
+        self.workbench_recording_device = _ConfigurationDevice(self)
         self.access_lvl = None
         self._hardware_analysis_sync_pending = False
         self.recording_bridge = Mock()
@@ -1290,6 +1319,9 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     first, second = product["stations"]
     first["channels"][0]["hardware_channel"]["physical_channel_index"] = 7
     second["channels"][0]["hardware_channel"] = {"device_ref": "device-a", "physical_channel_index": 7}
+    for station in product["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_ref"] = f"vkinging:{device_info()['machine_id']}"
     for condition in product["conditions"]:
         condition["applicable_station_ids"].reverse()
     write_json(config_files["product"], product)
@@ -1463,7 +1495,7 @@ def test_workbench_completion_signal_rejects_untyped_payload(workbench):
         workbench.window.workbench_recording_completed.emit({})
 
 
-def _recording_program(files, audio_root, monkeypatch):
+def _recording_program(files, audio_root, monkeypatch, *, device_name="Default"):
     monkeypatch.setattr(recording_calibration_snapshot, "load_mic_channel_calibrations",
                         lambda *_: {index: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}
                                     for index in range(3)})
@@ -1474,6 +1506,9 @@ def _recording_program(files, audio_root, monkeypatch):
     first["channels"][0]["hardware_channel"]["physical_channel_index"] = 2
     first["channels"][1]["hardware_channel"]["physical_channel_index"] = 0
     second["channels"][0]["hardware_channel"] = {"device_ref": "device-a", "physical_channel_index": 0}
+    for station in product["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_ref"] = f"sounddevice:0:{device_name}"
     product["conditions"][0]["applicable_station_ids"].reverse()
     product["conditions"][1]["applicable_station_ids"] = ["s2"]
     write_json(files["product"], product)
@@ -1759,7 +1794,7 @@ def test_toolbar_product_selection_records_first_condition_for_new_product(
     application_root = tmp_path if output_location == "inside" else tmp_path / "application"
     monkeypatch.setattr(running_consts, "DEFAULT_DIR", str(application_root))
     old_root, new_root = tmp_path / "old-output", tmp_path / "new-output"
-    product = _recording_program(config_files, old_root, monkeypatch)
+    product = _recording_program(config_files, old_root, monkeypatch, device_name="fake recording device")
     second_file = config_files["product"].with_name("second.json")
     write_json(second_file, dict(product, project_id="second", project_name="第二产品",
                                  result_root_directory=str(new_root), conditions=product["conditions"][::-1]))
@@ -2136,7 +2171,7 @@ def test_close_drains_workbench_archive(startup, config_files, tmp_path, monkeyp
 def test_real_toolbar_reports_uncreatable_product_root_without_fallback(startup, config_files, tmp_path, monkeypatch):
     root = tmp_path / "blocked-root"
     root.write_bytes(b"existing file")
-    _recording_program(config_files, root, monkeypatch)
+    _recording_program(config_files, root, monkeypatch, device_name="fake recording device")
     from consts import model_consts
     default = tmp_path / "default-output"
     monkeypatch.setattr(model_consts, "STORED_RECORDED_PATH", str(default))
@@ -2177,7 +2212,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
     application_root = tmp_path / "application"
     monkeypatch.setattr(running_consts, "DEFAULT_DIR", str(application_root))
     audio_root = application_root / "audio"
-    _recording_program(config_files, audio_root, monkeypatch)
+    _recording_program(config_files, audio_root, monkeypatch, device_name="fake recording device")
     product_dir = audio_root / "电机"
     wav_dir = product_dir / "audio" / "not_labeled"
     from ui.sequence import motor_workbench_controller as controller_module
@@ -2349,7 +2384,7 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
     play_color, pause_color = recording_icon_colors
     monkeypatch.setattr(running_consts, "DEFAULT_DIR", str(tmp_path / "application"))
     old_root, new_root = tmp_path / "external" / "old", tmp_path / "external" / "new"
-    product = _recording_program(config_files, old_root, monkeypatch)
+    product = _recording_program(config_files, old_root, monkeypatch, device_name="fake recording device")
     from ui.sequence import motor_workbench_controller as controller_module
     now = datetime(2026, 11, 9, 23, 59, 59)
     monkeypatch.setattr(controller_module, "datetime", SimpleNamespace(now=lambda: now))

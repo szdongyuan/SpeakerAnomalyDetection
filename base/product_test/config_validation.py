@@ -85,7 +85,12 @@ def validate_structure(project):
             elif not isinstance(channel["signal_type"], str) or channel["signal_type"] not in SIGNAL_TYPES:
                 errors.append(f"{where}信号类型无效")
             hw = channel["hardware_channel"]
-            if fields(hw, ("device_ref", "physical_channel_index"), where):
+            hardware_fields = ("device_ref", "physical_channel_index")
+            if isinstance(hw, dict) and "device_name" in hw:
+                hardware_fields += ("device_name",)
+            if fields(hw, hardware_fields, where):
+                if "device_name" in hw:
+                    text(hw, "device_name", where)
                 if isinstance(hw["device_ref"], str) and not hw["device_ref"].strip():
                     errors.append(f"{where}：请选择硬件通道")
                 else:

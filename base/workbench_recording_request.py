@@ -13,6 +13,7 @@ from base.play_and_record import resolve_startup_trim_samples
 from base.product_model_validation import validate_product_model
 from base.recording_calibration_snapshot import build_recording_wav_calibration_metadata
 from base.recording_process_protocol import RecordingRequest
+from base.recording_device_state import recording_device_ref
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
 from base.soundcard_calibration_manager import MicCalibrationError
 from base.workbench_recording_protocol import (
@@ -22,6 +23,10 @@ from base.workbench_recording_protocol import (
 
 class WorkbenchRecordingRequestError(ValueError):
     """A workbench condition cannot be recorded with the current settings."""
+
+    def __init__(self, detail, *, user_message="录制配置检查未通过，请检查当前产品的录制设置。"):
+        super().__init__(detail)
+        self.user_message = user_message
 
 
 def _plain_detail(parameters):
@@ -90,11 +95,13 @@ def recording_config_key(recording, *, source_identity):
     )
 
 
-def _channel_mappings(stations, physical_to_column):
-    device_ref = None
+def _channel_mappings(stations, physical_to_column, current_device_ref):
     for station in stations:
         if not station.channels:
-            raise ValueError(f"工位「{station.station_name}」({station.station_id}) 没有录制通道。")
+            raise WorkbenchRecordingRequestError(
+                f"工位「{station.station_name}」({station.station_id}) 没有录制通道。",
+                user_message=f"工位：{station.station_name}\n原因：尚未配置录制通道。\n\n请在产品配置中为该工位添加录制通道。",
+            )
         physical_channels = set()
         mapping = []
         for wav_index, channel in enumerate(station.channels):
@@ -102,14 +109,25 @@ def _channel_mappings(stations, physical_to_column):
             physical_index = hardware.physical_channel_index
             source = (f"工位「{station.station_name}」({station.station_id}) "
                       f"通道「{channel.channel_name}」({channel.channel_id}, 物理索引 {physical_index})")
+            location = f"位置：{station.station_name} / {channel.channel_name}"
+            if current_device_ref is None or hardware.device_ref != current_device_ref:
+                raise WorkbenchRecordingRequestError(
+                    f"{source} 的设备 {hardware.device_ref!r} 与当前录制设备 {current_device_ref!r} 不匹配。",
+                    user_message=(f"{location}\n原因：产品配置与当前录制设备不匹配。\n\n"
+                                  "请在「硬件」中选择原设备，或在产品配置中重新选择硬件通道后保存。"),
+                )
             if physical_index not in physical_to_column:
-                raise ValueError(f"{source} 不在当前录制设备的输入通道中。")
+                raise WorkbenchRecordingRequestError(
+                    f"{source} 不在当前录制设备的输入通道中。",
+                    user_message=(f"{location}\n原因：该通道映射的硬件输入不可用。\n\n"
+                                  "请检查当前录制设备，或在产品配置中重新选择该通道的硬件输入。"),
+                )
             if physical_index in physical_channels:
-                raise ValueError(f"{source} 在该工位内重复使用。")
-            if device_ref is None:
-                device_ref = hardware.device_ref
-            if hardware.device_ref != device_ref:
-                raise ValueError(f"{source} 的设备分组 {hardware.device_ref!r} 与 {device_ref!r} 不一致。")
+                raise WorkbenchRecordingRequestError(
+                    f"{source} 在该工位内重复使用。",
+                    user_message=(f"{location}\n原因：同一硬件输入在该工位内重复使用。\n\n"
+                                  "请在产品配置中为各通道选择不同的硬件输入。"),
+                )
             physical_channels.add(physical_index)
             mapping.append(StationWavChannel(
                 channel.channel_id, channel.channel_name, channel.signal_type,
@@ -227,8 +245,8 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
             sample_number=sample_number, serial_number=serial_number, station_barcodes=station_barcodes,
         ))
         thresholds = _workbench_validation_thresholds(detail)
-        mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column))
         device = device_snapshot.device.to_dict()
+        mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column, recording_device_ref(device)))
         metadata = _calibration_snapshot(device, device_snapshot.channels, ve_calibration_store, label)
         by_physical = {} if metadata is None else {
             entry["physical_input_channel"]: entry for entry in metadata["recorded_channels"]
@@ -258,4 +276,10 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
             report_capture_timing=report_capture_timing, **preview_options,
         )
     except (ValueError, OverflowError, OSError) as exc:
-        raise WorkbenchRecordingRequestError(f"{label} 录制配置错误：{exc}") from exc
+        reason = exc.user_message if isinstance(exc, WorkbenchRecordingRequestError) else (
+            f"原因：{exc}\n\n请检查当前产品的录制设置。"
+        )
+        raise WorkbenchRecordingRequestError(
+            f"{label} 录制配置错误：{exc}",
+            user_message=f"产品：{project_name}\n工况：{condition.condition_name}\n{reason}",
+        ) from exc

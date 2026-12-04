@@ -48,6 +48,11 @@ def test_precheck_ve_uses_selected_wav_channel_not_all_recorded_channels(selecte
 def setup(tmp_path):
     def load(*, all_stations=False):
         files = write_workbench_files(tmp_path, all_stations=all_stations)
+        product = json.loads(files['product'].read_text(encoding='utf-8'))
+        for station in product['stations']:
+            for channel in station['channels']:
+                channel['hardware_channel']['device_ref'] = 'vkinging:test-machine-1'
+        files['product'].write_text(json.dumps(product, ensure_ascii=False), encoding='utf-8')
         return load_workbench_configuration(files['programs'], files['queues'], files['layout'])
     return load
 

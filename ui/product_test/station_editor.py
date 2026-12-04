@@ -1,9 +1,9 @@
 """Station mappings editor. Mutates only the dialog's unsaved draft."""
-from PyQt5.QtCore import Qt, QSize, pyqtSignal
+from PyQt5.QtCore import Qt, QSize, QSignalBlocker, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QPushButton,
-    QTableWidget, QTableWidgetItem, QLineEdit, QComboBox, QHeaderView, QMessageBox, QToolButton,
+    QTableWidget, QTableWidgetItem, QLineEdit, QComboBox, QHeaderView, QMessageBox, QToolButton, QListView,
 )
 from base.product_test.config_model import new_channel, resize_stations, SIGNAL_TYPES
 from consts.running_consts import DEFAULT_DIR
@@ -30,6 +30,14 @@ class StationEditor(QWidget):
         self.scroll.setObjectName("productProjectPortScrollArea")
         self.title = QLabel("通道映射")
         self.add_button = QPushButton("+ 添加通道")
+        self.current_device_label = QLabel()
+        self.current_device_label.setWordWrap(True)
+        self.hardware_hint = QLabel(
+            "部分已配置通道在当前录制设备中不可用。请在「硬件」中选择原设备，或在下方重新选择硬件通道。"
+        )
+        self.hardware_hint.setWordWrap(True)
+        self.hardware_hint.setStyleSheet("color: #9A6700;")
+        self.hardware_hint.hide()
         self.table = QTableWidget(0, 5)
         self.table.setObjectName("productProgramTable")
         self.table.setStyleSheet(TABLE_STYLE)
@@ -58,6 +66,8 @@ class StationEditor(QWidget):
         tools.addStretch()
         tools.addWidget(self.add_button)
         layout.addLayout(tools)
+        layout.addWidget(self.current_device_label)
+        layout.addWidget(self.hardware_hint)
         layout.addWidget(self.table)
         self.count.valueChanged.connect(self._resize)
         self.tabs.currentChanged.connect(self._show_station)
@@ -104,7 +114,7 @@ class StationEditor(QWidget):
         station = self.project["stations"][index]
         self.title.setText(f"{station['station_name']} · 通道映射")
         self.table.setRowCount(0)
-        available = self.hardware_provider()
+        self._hardware_state = self.hardware_provider()
         for row, channel in enumerate(station["channels"]):
             self.table.insertRow(row)
             item = QTableWidgetItem(f"第 {row+1} 通道")
@@ -123,17 +133,11 @@ class StationEditor(QWidget):
             signal.currentIndexChanged.connect(lambda _, c=channel, combo=signal: self._set(c, "signal_type", combo.currentData()))
             self._set_cell_control(row, 2, signal)
             hardware = QComboBox()
-            hardware.setStyleSheet(SELECTOR_STYLE)
-            hardware.addItem("请选择已有硬件通道", {"device_ref": "", "physical_channel_index": 0})
-            for entry in available:
-                hardware.addItem(entry["label"], {k: entry[k] for k in ("device_ref", "physical_channel_index")})
-            selected = hardware.findData(channel["hardware_channel"])
-            if selected < 0:
-                hw = channel["hardware_channel"]
-                hardware.addItem(f"{hw['device_ref']} / 物理CH{hw['physical_channel_index']+1}（未核实）", hw.copy())
-                selected = hardware.count() - 1
-            hardware.setCurrentIndex(selected)
+            hardware.setView(QListView())
+            hardware.setStyleSheet(SELECTOR_STYLE + "QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }")
+            self._populate_hardware(hardware, channel)
             hardware.currentIndexChanged.connect(lambda _, c=channel, combo=hardware: self._set(c, "hardware_channel", combo.currentData().copy()))
+            hardware.currentIndexChanged.connect(lambda _, combo=hardware: combo.setToolTip(combo.currentData(Qt.ToolTipRole) or ""))
             self._set_cell_control(row, 3, hardware)
             remove = QToolButton()
             remove.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/main_window_pic/close.svg"))
@@ -147,6 +151,7 @@ class StationEditor(QWidget):
             remove.setStyleSheet(REMOVE_BUTTON_STYLE)
             remove.clicked.connect(lambda _, r=row: self._remove(r))
             self._set_cell_control(row, 4, remove)
+        self._update_hardware_hint()
         visible_rows = min(4, max(1, self.table.rowCount()))
         self.table.setFixedHeight(
             self.table.horizontalHeader().minimumHeight()
@@ -165,7 +170,54 @@ class StationEditor(QWidget):
 
     def _set(self, channel, key, value):
         channel[key] = value
+        if key == "hardware_channel":
+            self._update_hardware_hint()
         self.changed.emit()
+
+    def _update_hardware_hint(self):
+        station = self.project["stations"][self.tabs.currentIndex()]
+        state = self._hardware_state
+        status = {"ready": "就绪", "preparing": "正在准备", "unavailable": "设备不可用",
+                  "unselected": "未选择输入设备", "closed": "应用正在退出"}[state.status]
+        self.current_device_label.setText(f"当前录制设备：{state.device_name or '—'}（{status}）")
+        self.current_device_label.setToolTip(state.detail)
+        unavailable = any(state.binding_status(channel["hardware_channel"]) for channel in station["channels"])
+        self.hardware_hint.setVisible(unavailable)
+
+    def _populate_hardware(self, combo, channel):
+        # Device events update only this selector, never the unsaved channel mapping.
+        with QSignalBlocker(combo):
+            combo.hidePopup()
+            combo.clear()
+            combo.addItem("请选择硬件通道", {"device_ref": "", "physical_channel_index": 0})
+            for entry in self._hardware_state.hardware_channels():
+                combo.addItem(entry["label"], {key: value for key, value in entry.items() if key != "label"})
+                combo.setItemData(combo.count() - 1, entry["label"], Qt.ToolTipRole)
+            hw = channel["hardware_channel"]
+            selected = next((i for i in range(combo.count()) if all(
+                combo.itemData(i)[key] == hw[key] for key in ("device_ref", "physical_channel_index")
+            )), -1)
+            if selected < 0:
+                name = hw.get("device_name", "设备名称未保存")
+                status = self._hardware_state.binding_status(hw)
+                combo.addItem(f"{name} / 输入通道 {hw['physical_channel_index'] + 1}（{status}）", hw.copy())
+                selected = combo.count() - 1
+                combo.setItemData(selected, self.hardware_hint.text(), Qt.ToolTipRole)
+            combo.setCurrentIndex(selected)
+            combo.setToolTip(combo.currentData(Qt.ToolTipRole) or "")
+
+    def refresh_hardware_state(self):
+        if self.project is None or self.loading:
+            return
+        state = self.hardware_provider()
+        if state == self._hardware_state:
+            return
+        self._hardware_state = state
+        station = self.project["stations"][self.tabs.currentIndex()]
+        for row, channel in enumerate(station["channels"]):
+            combo = self.table.cellWidget(row, 3).findChild(QComboBox)
+            self._populate_hardware(combo, channel)
+        self._update_hardware_hint()
 
     def _add(self):
         index = self.tabs.currentIndex()

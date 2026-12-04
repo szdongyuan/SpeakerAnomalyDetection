@@ -22,6 +22,19 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_device_display_names_do_not_change_runtime_channel_bindings(tmp_path):
+    files = write_workbench_files(tmp_path)
+    original = load(files)
+    product = read(files["product"])
+    for station in product["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_name"] = "保存的设备名称"
+    write_json(files["product"], product)
+    updated = load(files)
+    assert updated.recording == original.recording
+    assert updated.analysis == original.analysis
+
+
 def test_one_read_assembles_shared_context_and_independent_complete_test_queues(tmp_path, monkeypatch):
     files = write_workbench_files(tmp_path)
     product = read(files["product"])

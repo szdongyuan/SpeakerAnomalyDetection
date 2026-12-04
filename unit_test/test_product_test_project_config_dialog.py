@@ -56,6 +56,147 @@ def test_station_switch_does_not_change_shared_conditions(dialog):
     assert hw["physical_channel_index"] == 4
 
 
+def test_unavailable_hardware_shows_readable_label_without_changing_binding(dialog):
+    project = dialog.collect_project()
+    identity = "3084191f3e2608c54efd079cb10b4c0f"
+    for channel in project["stations"][0]["channels"]:
+        channel["hardware_channel"]["device_ref"] = f"vkinging:{identity}"
+    dialog.manager.input_device_provider = lambda: {"name": "电脑麦克风", "hostapi": 0, "max_input_channels": 2}
+    dialog._show_project(project, None)
+    editor = dialog.station_editor
+    combo = editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "设备名称未保存 / 输入通道 1（未选用）"
+    assert combo.itemText(1) == "电脑麦克风 / 输入通道 1"
+    assert identity not in combo.toolTip()
+    assert "未核实" not in combo.currentText()
+    assert not editor.hardware_hint.isHidden()
+    assert "原设备" in editor.hardware_hint.text()
+    assert dialog.collect_project() == project
+    assert not dialog._dirty
+
+
+def test_reselecting_available_channels_clears_hint_and_only_changes_selected_bindings(dialog):
+    dialog.manager.input_device_provider = lambda: {"name": "电脑麦克风", "hostapi": 0, "max_input_channels": 2}
+    original = dialog.collect_project()
+    dialog._show_project(original, None)
+    editor = dialog.station_editor
+    for row in range(2):
+        combo = editor.table.cellWidget(row, 3).findChild(QComboBox)
+        combo.setCurrentIndex(row + 1)
+        assert combo.currentData() == {
+            "device_ref": "sounddevice:0:电脑麦克风", "physical_channel_index": row, "device_name": "电脑麦克风",
+        }
+        assert combo.toolTip() == combo.currentText()
+        if row == 0:
+            assert not editor.hardware_hint.isHidden()
+            assert dialog.collect_project()["stations"][0]["channels"][1] == original["stations"][0]["channels"][1]
+    assert editor.hardware_hint.isHidden()
+    assert dialog._dirty
+    assert dialog.collect_project()["stations"][1] == original["stations"][1]
+    editor.tabs.setCurrentIndex(1)
+    assert not editor.hardware_hint.isHidden()
+
+
+def test_matching_device_and_new_unbound_channel_have_no_unavailable_hint(dialog):
+    dialog.manager.input_device_provider = lambda: {
+        "backend": "vkinging", "machine_id": "TEST", "name": "VK 采集卡", "physical_channels": [0, 1],
+    }
+    dialog._show_project(dialog.collect_project(), None)
+    editor = dialog.station_editor
+    combo = editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "VK 采集卡 / 输入通道 1"
+    assert editor.hardware_hint.isHidden()
+    dialog._show_project(dialog.manager.default_project(), None)
+    combo = editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "请选择硬件通道"
+    assert editor.hardware_hint.isHidden()
+
+
+@pytest.mark.parametrize("reference", ["vkinging:original", "sounddevice:0:原来的麦克风", "other:original"])
+def test_unavailable_binding_uses_saved_device_name_not_current_device(dialog, reference):
+    project = dialog.collect_project()
+    channel = project["stations"][0]["channels"][0]
+    channel["hardware_channel"] = {"device_ref": reference, "physical_channel_index": 0, "device_name": "原来的设备 A"}
+    dialog.manager.input_device_provider = lambda: {"name": "当前设备 B", "hostapi": 0, "max_input_channels": 2}
+    dialog._show_project(project, None)
+    combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "原来的设备 A / 输入通道 1（未选用）"
+    assert combo.itemText(1) == "当前设备 B / 输入通道 1"
+    assert combo.currentData() == channel["hardware_channel"]
+    assert dialog.collect_project() == project
+
+
+def test_saved_device_name_does_not_participate_in_matching(dialog):
+    project = dialog.collect_project()
+    project["stations"][0]["channels"][0]["hardware_channel"]["device_name"] = "原设备名称"
+    dialog.manager.input_device_provider = lambda: {
+        "backend": "vkinging", "machine_id": "TEST", "name": "现在的设备名称", "physical_channels": [0, 1],
+    }
+    dialog._show_project(project, None)
+    combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "现在的设备名称 / 输入通道 1"
+    assert combo.currentIndex() == 1
+    assert dialog.collect_project() == project
+    assert not dialog._dirty
+
+
+def test_newly_selected_device_name_survives_save_and_offline_reopen(dialog):
+    dialog.manager.input_device_provider = lambda: {"name": "USB 采集设备 A", "hostapi": 0, "max_input_channels": 2}
+    dialog._show_project(dialog.collect_project(), None)
+    combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
+    combo.setCurrentIndex(1)
+    assert dialog._save_project(close_dialog=False)
+    code, saved = dialog.manager.load_project(dialog.current_file)
+    assert saved["stations"][0]["channels"][0]["hardware_channel"]["device_name"] == "USB 采集设备 A"
+    dialog.manager.input_device_provider = None
+    dialog._show_project(saved, dialog.current_file)
+    combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "USB 采集设备 A / 输入通道 1（未选择输入设备）"
+
+
+def test_hardware_state_refresh_preserves_unsaved_edits_and_binding(dialog):
+    from base.recording_device_state import RecordingDeviceState
+
+    ready = RecordingDeviceState("vkinging:TEST", "生产线设备 A", "ready", (0, 1, 4, 5))
+    current = [ready]
+    dialog.manager.input_state_provider = lambda: current[0]
+    project = dialog.collect_project()
+    for station in project["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_name"] = "生产线设备 A"
+    dialog._show_project(project, None)
+    editor = dialog.station_editor
+    editor.tabs.setCurrentIndex(1)
+    name = editor.table.cellWidget(0, 1).findChild(QLineEdit)
+    name.setText("正在编辑的通道")
+    name.textEdited.emit(name.text())
+    name.setSelection(2, 3)
+    dialog.project_name_input.setText("未保存的项目名")
+    original = dialog.collect_project()
+    combo = editor.table.cellWidget(0, 3).findChild(QComboBox)
+    for state, label, count in [
+        (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "unavailable"), "设备不可用", 2),
+        (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "preparing"), "正在准备", 2),
+        (RecordingDeviceState("sounddevice:0:B", "设备 B", "ready", (0, 1)), "未选用", 4),
+        (RecordingDeviceState(), "未选择输入设备", 2),
+        (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "ready", (0, 1)), "通道不存在", 4),
+    ]:
+        current[0] = state
+        dialog.refresh_hardware_state()
+        assert f"（{label}）" in combo.currentText()
+        assert combo.count() == count
+        assert dialog.collect_project() == original
+        assert editor.tabs.currentIndex() == 1
+        assert editor.table.cellWidget(0, 1).findChild(QLineEdit) is name
+        assert name.selectedText() == "编辑的"
+        assert dialog._dirty
+    current[0] = ready
+    dialog.refresh_hardware_state()
+    assert combo.currentText() == "生产线设备 A / 输入通道 5"
+    assert editor.hardware_hint.isHidden()
+    assert dialog.collect_project() == original
+
+
 def test_name_edit_keeps_id(dialog):
     channel = dialog.project_data["stations"][0]["channels"][0]
     key = channel["channel_id"]
