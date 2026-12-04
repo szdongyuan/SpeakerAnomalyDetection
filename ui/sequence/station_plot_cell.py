@@ -242,6 +242,8 @@ class StationPlotCell(QWidget):
         self._apply_ranges()
 
     def dispose(self):
+        self.subheader.resized.disconnect(self._sync_subheader_geometry)
+        self.plot_widget.getViewBox().geometryChanged.disconnect(self._sync_subheader_geometry)
         self.clear_plot()
         self.plot_widget.close()
         self.plot_widget.deleteLater()
