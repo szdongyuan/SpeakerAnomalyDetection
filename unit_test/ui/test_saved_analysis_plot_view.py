@@ -43,7 +43,7 @@ def test_saved_details_and_station_measurement_precision_match(qt_app, kind, met
     try:
         assert ArchiveAudioAnalysisDialog._display_scalar_value(saved) == expected
         assert content.card_labels[0].text() == f'{metric}：{expected} {unit}'
-        assert _metric_text({key: value}, key, unit) == f'{expected} {unit}'
+        assert _metric_text(value, {'analysis_type': kind}, unit) == f'{expected} {unit}'
         assert saved.value == str(value)
     finally:
         content.dispose()

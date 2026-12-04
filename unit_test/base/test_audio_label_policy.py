@@ -2,7 +2,7 @@
 
 import pytest
 
-from base.audio_label_policy import aggregate_judgements, audio_label_for_results
+from base.audio_label_policy import aggregate_judgements, audio_label_for_results, reconcile_terminal_judgement
 
 
 @pytest.mark.parametrize("early_verdict,final_verdict,expected", [
@@ -12,7 +12,6 @@ from base.audio_label_policy import aggregate_judgements, audio_label_for_result
 ])
 def test_terminal_reconciliation_never_converts_conflicting_evidence_to_ok(
         early_verdict, final_verdict, expected):
-    from base.audio_label_policy import reconcile_terminal_judgement
     identity = {"config_key": "SPL", "analysis_type": "SPL", "channel_index": 0}
     early = {**identity, "execution_status": "分析完成", "judgement_status": "completed",
              "judgement": early_verdict}
@@ -22,6 +21,27 @@ def test_terminal_reconciliation_never_converts_conflicting_evidence_to_ok(
     )
     assert summary["status"] == expected
     assert conflict == (expected != "OK")
+
+
+@pytest.mark.parametrize("terminal_verdicts", [("NG",), (), ("OK", "OK")],
+                         ids=["changed", "missing", "duplicate"])
+def test_reconciliation_locates_the_affected_item_and_channel(terminal_verdicts):
+    spl = dict(config_key="spl", analysis_type="SPL", channel_index=0)
+    sharp1 = dict(config_key="sharp", analysis_type="SHRP", channel_index=0)
+    sharp2 = dict(sharp1, channel_index=1)
+    rough = dict(config_key="rough", analysis_type="ROUGH", channel_index=0)
+    expected = [spl, sharp1, sharp2, rough]
+    early = [dict(item, execution_status="分析完成", judgement_status="completed", judgement="OK")
+             for item in expected]
+    early[3].update(judgement_status="failed", judgement=None)
+    final = [early[3], early[1], early[0], *(dict(early[2], judgement=v) for v in terminal_verdicts)]
+
+    summary, conflict = reconcile_terminal_judgement({"instance_results": final}, expected, early)
+
+    assert conflict
+    assert summary["failed_required"] == ([sharp2, rough] if terminal_verdicts else [rough])
+    assert summary["missing_required"] == ([] if terminal_verdicts else [sharp2])
+    assert summary["status"] == ("NG（结果不完整）" if "NG" in terminal_verdicts else "结果不完整")
 
 
 @pytest.mark.parametrize("values,expected", [
