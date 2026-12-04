@@ -19,7 +19,9 @@ from base.analysis.evaluation import evaluate_instance
 from base.analysis_algorithm_adapters import calculate_analysis_instance
 from base.analysis_artifact_names import parse_csv_artifact
 from base.core_algorithm.sound_quality import ecma418_2_fluctuation as core
+from base.core_algorithm.sound_quality import ecma418_2_hearing_model as hearing_model
 from base.core_algorithm.sound_quality.loudness import LoudnessAnalyzer
+from consts.acoustic_analysis.specific_consts import ecma418_2_hearing_consts, fluctuation_consts
 
 
 @pytest.fixture(autouse=True)
@@ -33,18 +35,47 @@ def am_sound(rate, seconds):
     return .02 / np.sqrt(.75) * (1 + np.cos(2 * np.pi * 4 * time)) * np.sin(2 * np.pi * 1000 * time)
 
 
-@pytest.mark.parametrize("name,sha", [
-    ("ecma418_2_fluctuation.py", "ec66096075fbf152c415a48cb98c6ca4664ff6752c3c3e7dc0c741bc5e9d5d25"),
-    ("ecma418_2_hearing_model.py", "91f320be74bf80c0b48b73cffaf196e06efdd565f53cc1e13f0eb40846a9c3c5"),
+@pytest.mark.parametrize("module,sha", [
+    (core, "81479eea8553be5748f7826c01a789e20471f7f1dbc8e5d32baa45dfcb41c8a4"),
+    (hearing_model, "f9b699383904f4581b546a6a3188ac80decba289c3a404bc434877bdaddffea0"),
+    (ecma418_2_hearing_consts, "b906a6550b7bc53e9cf5df29bc3ecd48314a4284253c6a8b8cb91e53739133c2"),
+    (fluctuation_consts, "8cba51bfcbdb41f785c67d7ed7a0eb7b047cd5e1771b869123aedf0d03608c85"),
 ])
-def test_locked_core_is_unchanged(name, sha):
-    assert hashlib.sha256(Path(core.__file__).with_name(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() == sha
+def test_locked_core_is_unchanged(module, sha):
+    source = Path(module.__file__).read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(source).hexdigest() == sha
 
 
 @pytest.mark.parametrize("field,baseline", [("free", .9957942716875695), ("diffuse", .9992274608386128)])
 def test_migration_matches_audited_calibration_baseline(field, baseline):
     result = core.compute_fluctuation_strength(am_sound(48000, 16), 48000, field_type=field)
     assert result.fluctuation_strength_vacil == pytest.approx(baseline, abs=1e-9)
+
+
+@pytest.mark.parametrize("shape", [(48000, 2), (2, 48000)])
+def test_core_rejects_multichannel_input(shape):
+    with pytest.raises(ValueError, match="mono"):
+        core.compute_fluctuation_strength(np.zeros(shape), 48000)
+
+
+@pytest.mark.parametrize("shape", [(48000, 1), (1, 48000)])
+def test_mono_row_and_column_preserve_samples(shape):
+    signal = am_sound(48000, 1)
+    np.testing.assert_array_equal(
+        hearing_model.prepare_input_signal(signal.reshape(shape), 48000),
+        hearing_model.prepare_input_signal(signal, 48000),
+    )
+
+
+def test_fluctuation_adapters_reject_stereo_before_cropping():
+    from base.sound_quality_analysis_adapter import calculate_fluctuation
+
+    stereo = np.zeros((48000, 2))
+    with pytest.raises(ValueError, match="mono"):
+        calculate_analysis_instance("FLUC", stereo, 48000, {}, 1., source="test",
+                                    sequence_snapshot={"segment_window_samples": (0, 48000)})
+    with pytest.raises(ValueError, match="mono"):
+        calculate_fluctuation(stereo, 48000, {}, 1.)
 
 
 @pytest.mark.parametrize("silent", [False, True])

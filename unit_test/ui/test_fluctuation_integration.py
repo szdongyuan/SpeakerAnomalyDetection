@@ -110,6 +110,27 @@ def test_invalid_fluc_config_is_not_silently_replaced(qt_app, monkeypatch, setti
         window.close()
 
 
+@pytest.mark.parametrize("end,accepted", [(4.7199, False), (4.72, True), (0, True)])
+def test_fluc_time_range_confirmation(qt_app, monkeypatch, end, accepted):
+    from ui.ui_analysis_config.sound_quality_config_dialog import MessageBox
+
+    messages = []
+    monkeypatch.setattr(MessageBox, "warning", lambda parent, title, text: messages.append(text))
+    settings = {"advanced": {"analysis_time_range_enabled": True,
+                             "analysis_start_time_sec": 4.0, "analysis_end_time_sec": end}}
+    window = SoundQualityConfigWindow(_ConfigManager({"FLUC": settings}), "FLUC", "FLUC")
+    try:
+        window.on_click_ok_btn()
+        assert (window.result() == window.Accepted) == accepted
+        if accepted:
+            assert not messages
+        else:
+            message, = messages
+            assert "前 36 个" in message and "0.72 秒" in message and "延长" in message
+    finally:
+        window.close()
+
+
 def test_real_fluc_curve_reaches_main_detail_and_csv(configuration, grid, qt_app, main_ui_font, tmp_path):
     parameters = {
         "method": "ecma418_2_2025", "field_type": "free", "limit_checked": True,

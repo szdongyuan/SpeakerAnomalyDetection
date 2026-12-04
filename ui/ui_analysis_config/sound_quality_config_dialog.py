@@ -8,6 +8,9 @@ from consts.acoustic_analysis.common_consts import (
     SOUND_QUALITY_ANALYSES, SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS,
     FLUCTUATION_METHOD, fluctuation_display_metrics,
 )
+from consts.acoustic_analysis.specific_consts.fluctuation_consts import (
+    MIN_ANALYSIS_DURATION_S, TRANSIENT_SKIP_SAMPLES,
+)
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import CheckBox, ComboBox, DoubleSpinBox, GroupBox, Label, MessageBox
 from ui.ui_analysis_config.common_widgets import (
@@ -103,7 +106,8 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             self.field_combo.setCurrentIndex(self.field_combo.findData(field_type))
             self.field_combo.setToolTip("声场影响计算结果，切换后应复核产品阈值。")
             advanced_form.addRow("声场：", self.field_combo)
-            compute.setToolTip("波动度区间至少需0.72秒；曲线与F90剔除起始0.72秒，短录音可能尚未达到稳态。")
+            compute.setToolTip(f"波动度区间至少需 {MIN_ANALYSIS_DURATION_S:g} 秒。"
+                               f"曲线与 F90 跳过前 {TRANSIENT_SKIP_SAMPLES} 个输出点，短录音可能尚未达到稳态。")
         self.add_semantic_section("compute", title="算法参数", widget=compute)
         if self.analysis_type == "FLUC":
             self.add_semantic_section("advanced", title="高级设置", widget=advanced_settings)
@@ -239,8 +243,13 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             if advanced.get("background_noise_processing_enabled"):
                 MessageBox.warning(self, "设置警告", "波动度暂不支持背景参考降噪，请移除该配置。")
                 return False
-            if advanced["analysis_time_range_enabled"] and end and end - start < 0.72:
-                MessageBox.warning(self, "设置警告", "波动度分析区间至少需要0.72秒。")
+            if (advanced["analysis_time_range_enabled"] and end
+                    and round(end - start, self.time_range.end_spin.decimals()) < MIN_ANALYSIS_DURATION_S):
+                MessageBox.warning(
+                    self, "波动度分析区间过短",
+                    f"为避开滤波器启动时的影响，波动度统计会跳过前 {TRANSIENT_SKIP_SAMPLES} 个输出点。\n"
+                    f"请将分析区间延长至至少 {MIN_ANALYSIS_DURATION_S:g} 秒。",
+                )
                 return False
         if not config["limit_checked"]:
             return True
