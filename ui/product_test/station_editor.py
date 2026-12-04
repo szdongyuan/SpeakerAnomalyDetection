@@ -136,7 +136,9 @@ class StationEditor(QWidget):
             hardware.setView(QListView())
             hardware.setStyleSheet(SELECTOR_STYLE + "QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }")
             self._populate_hardware(hardware, channel)
-            hardware.currentIndexChanged.connect(lambda _, c=channel, combo=hardware: self._set(c, "hardware_channel", combo.currentData().copy()))
+            hardware.activated[int].connect(
+                lambda _, c=channel, combo=hardware: self._set(c, "hardware_channel", combo.currentData().copy())
+            )
             hardware.currentIndexChanged.connect(lambda _, combo=hardware: combo.setToolTip(combo.currentData(Qt.ToolTipRole) or ""))
             self._set_cell_control(row, 3, hardware)
             remove = QToolButton()
@@ -194,15 +196,17 @@ class StationEditor(QWidget):
                 combo.addItem(entry["label"], {key: value for key, value in entry.items() if key != "label"})
                 combo.setItemData(combo.count() - 1, entry["label"], Qt.ToolTipRole)
             hw = channel["hardware_channel"]
-            selected = next((i for i in range(combo.count()) if all(
-                combo.itemData(i)[key] == hw[key] for key in ("device_ref", "physical_channel_index")
-            )), -1)
+            selected = 0 if not hw["device_ref"] else -1
+            if self._hardware_state.matches(hw["device_ref"]):
+                selected = next((i for i in range(1, combo.count())
+                                 if combo.itemData(i)["physical_channel_index"] == hw["physical_channel_index"]), -1)
             if selected < 0:
                 name = hw.get("device_name", "设备名称未保存")
                 status = self._hardware_state.binding_status(hw)
-                combo.addItem(f"{name} / 输入通道 {hw['physical_channel_index'] + 1}（{status}）", hw.copy())
+                label = f"{name} / 输入通道 {hw['physical_channel_index'] + 1}"
+                combo.addItem(f"{label}（{status}）" if status else label, hw.copy())
                 selected = combo.count() - 1
-                combo.setItemData(selected, self.hardware_hint.text(), Qt.ToolTipRole)
+                combo.setItemData(selected, self.hardware_hint.text() if status else label, Qt.ToolTipRole)
             combo.setCurrentIndex(selected)
             combo.setToolTip(combo.currentData(Qt.ToolTipRole) or "")
 

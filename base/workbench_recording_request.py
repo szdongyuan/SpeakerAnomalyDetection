@@ -13,7 +13,7 @@ from base.play_and_record import resolve_startup_trim_samples
 from base.product_model_validation import validate_product_model
 from base.recording_calibration_snapshot import build_recording_wav_calibration_metadata
 from base.recording_process_protocol import RecordingRequest
-from base.recording_device_state import recording_device_ref
+from base.recording_device_state import RecordingDeviceState
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
 from base.soundcard_calibration_manager import MicCalibrationError
 from base.workbench_recording_protocol import (
@@ -95,7 +95,7 @@ def recording_config_key(recording, *, source_identity):
     )
 
 
-def _channel_mappings(stations, physical_to_column, current_device_ref):
+def _channel_mappings(stations, physical_to_column, device_state):
     for station in stations:
         if not station.channels:
             raise WorkbenchRecordingRequestError(
@@ -110,9 +110,9 @@ def _channel_mappings(stations, physical_to_column, current_device_ref):
             source = (f"工位「{station.station_name}」({station.station_id}) "
                       f"通道「{channel.channel_name}」({channel.channel_id}, 物理索引 {physical_index})")
             location = f"位置：{station.station_name} / {channel.channel_name}"
-            if current_device_ref is None or hardware.device_ref != current_device_ref:
+            if not device_state.matches(hardware.device_ref):
                 raise WorkbenchRecordingRequestError(
-                    f"{source} 的设备 {hardware.device_ref!r} 与当前录制设备 {current_device_ref!r} 不匹配。",
+                    f"{source} 的设备 {hardware.device_ref!r} 与当前录制设备 {device_state.device_ref!r} 不匹配。",
                     user_message=(f"{location}\n原因：产品配置与当前录制设备不匹配。\n\n"
                                   "请在「硬件」中选择原设备，或在产品配置中重新选择硬件通道后保存。"),
                 )
@@ -131,7 +131,7 @@ def _channel_mappings(stations, physical_to_column, current_device_ref):
             physical_channels.add(physical_index)
             mapping.append(StationWavChannel(
                 channel.channel_id, channel.channel_name, channel.signal_type,
-                hardware.device_ref, physical_index, wav_index,
+                device_state.device_ref, physical_index, wav_index,
             ))
         yield station, tuple(mapping)
 
@@ -246,7 +246,7 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         ))
         thresholds = _workbench_validation_thresholds(detail)
         device = device_snapshot.device.to_dict()
-        mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column, recording_device_ref(device)))
+        mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column, RecordingDeviceState.from_device(device)))
         metadata = _calibration_snapshot(device, device_snapshot.channels, ve_calibration_store, label)
         by_physical = {} if metadata is None else {
             entry["physical_input_channel"]: entry for entry in metadata["recorded_channels"]

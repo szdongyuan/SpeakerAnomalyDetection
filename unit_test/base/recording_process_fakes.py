@@ -672,7 +672,10 @@ def workbench_soundcard_dependencies(**options):
     backend = dependencies.pop("backend")
     backend.device["default_samplerate"] = 48000.0
     backend.default = SimpleNamespace(_default_device=(backend.device["index"], None))
-    backend.query_hostapis = lambda index: {"name": "WASAPI"}
+    query_device = backend.query_devices
+    backend.query_devices = lambda index=None: [backend.device.copy()] if index is None else query_device(index)
+    apis = [{"name": "WASAPI"}]
+    backend.query_hostapis = lambda index=None: apis if index is None else apis[index]
     backend._terminate = backend.close_trace
     open_input = backend.InputStream
     write_wav = dependencies["writer_factory"]

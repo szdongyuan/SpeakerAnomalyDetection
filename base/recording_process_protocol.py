@@ -808,18 +808,19 @@ class SoundcardPrepareResult:
     channels: tuple[int, ...] = ()
     sample_rate: int | None = None
     detail: str = ""
+    ambiguous: bool = False
 
     def __post_init__(self):
         if type(self.probe_id) is not str or not self.probe_id:
             raise ValueError("soundcard probe_id is required")
         _integer("soundcard generation", self.generation, 1)
-        if type(self.detail) is not str or type(self.channels) is not tuple:
+        if type(self.detail) is not str or type(self.channels) is not tuple or type(self.ambiguous) is not bool:
             raise ValueError("invalid soundcard result details or channels")
         if self.device is None:
             if not self.detail or self.channels or self.sample_rate is not None:
                 raise ValueError("failed soundcard preparation requires diagnostic detail only")
             return
-        if type(self.device) is not FrozenConfig or self.detail:
+        if type(self.device) is not FrozenConfig or self.detail or self.ambiguous:
             raise ValueError("prepared soundcard requires a stable ordinary input identity")
         fields = {"backend", "index", "name", "hostapi", "hostapi_name", "max_input_channels"}
         entries = self.device.entries

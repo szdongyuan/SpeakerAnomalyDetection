@@ -513,7 +513,7 @@ def test_known_hardware_range_and_offline_warning(tmp_path):
 
 @pytest.mark.parametrize("backend", ["vkinging", "sounddevice"])
 def test_save_captures_names_for_all_matched_channels_and_preserves_offline_names(tmp_path, backend):
-    device = {"backend": backend, "machine_id": "TEST", "name": "设备 A", "hostapi": 0, "physical_channels": [0, 1, 4, 5]}
+    device = {"backend": backend, "machine_id": "TEST", "name": "设备 A", "hostapi": 0, "hostapi_name": "MME", "physical_channels": [0, 1, 4, 5]}
     manager = make_manager(tmp_path, input_device_provider=lambda: device)
     project = make_project(tmp_path)
     reference = hardware_channels(device)[0]["device_ref"]

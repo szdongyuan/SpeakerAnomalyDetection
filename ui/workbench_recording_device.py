@@ -1,12 +1,12 @@
 """GUI-thread preparation and immutable capture capabilities for the workbench."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
 from base.recording_process_protocol import FrozenConfig, SoundcardPrepareRequest, VePrewarmRequest
-from base.recording_device_state import RecordingDeviceState, recording_device_name, recording_device_ref
+from base.recording_device_state import RecordingDeviceState
 
 
 @dataclass(frozen=True)
@@ -75,19 +75,18 @@ class WorkbenchRecordingDevice(QObject):
             return RecordingDeviceState(status="closed", detail=self.detail)
         snapshot = self.snapshot
         if snapshot is not None:
-            return RecordingDeviceState(recording_device_ref(snapshot.device), recording_device_name(snapshot.device),
-                                        "ready", snapshot.channels)
+            return RecordingDeviceState.from_device(snapshot.device, channels=snapshot.channels)
         if self._soundcard_identity is None and not self._ve_selected and self._status == "unavailable":
             return RecordingDeviceState(status="unavailable", detail=self.detail)
-        reference, name = recording_device_ref(selected_device), recording_device_name(selected_device)
+        state = RecordingDeviceState.from_device(selected_device)
         if self._soundcard_identity is not None and self._soundcard_identity[0] is not None:
             selected = selected_device or {}
             if self._soundcard_identity != (selected.get("name"), selected.get("hostapi_name")):
-                reference, name = None, self._soundcard_identity[0]
-        if reference is None and self._soundcard_identity is None and not self._ve_selected:
+                state = RecordingDeviceState(device_name=self._soundcard_identity[0])
+        if state.device_ref is None and self._soundcard_identity is None and not self._ve_selected:
             return RecordingDeviceState()
         status = "preparing" if self._status == "ready" else self._status
-        return RecordingDeviceState(reference, name, status, detail=self.detail)
+        return replace(state, channels=(), status=status, detail=self.detail)
 
     def _publish(self, snapshot, detail, *, status=None):
         status = status or ("ready" if snapshot is not None else "preparing")
@@ -195,8 +194,12 @@ class WorkbenchRecordingDevice(QObject):
                 return
         self._logger.warning("Workbench soundcard preparation failed for %r: %s",
                              self._soundcard_identity, result.detail or "unexpected input identity")
-        detail = ("默认声卡不可用，请在硬件设置中选择输入设备。" if request.name is None
-                  else f"已保存的声卡 {request.name} 不可用，请在硬件设置中重新选择输入设备。")
+        if result.ambiguous:
+            detail = "同一音频接口下有多个同名输入设备。请先断开重复设备或为设备改名，再重新选择。"
+        elif request.name is None:
+            detail = "默认声卡不可用，请在硬件设置中选择输入设备。"
+        else:
+            detail = f"已保存的声卡 {request.name} 不可用，请在硬件设置中重新选择输入设备。"
         self._publish(None, detail, status="unavailable")
 
     def _on_worker_status(self, status):
