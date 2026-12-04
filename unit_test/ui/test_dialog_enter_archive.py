@@ -1,17 +1,14 @@
-"""Real Enter-key integration for report, archive and result dialogs."""
+"""Real Enter-key integration for archive and result dialogs."""
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox, QPushButton
+from PyQt5.QtWidgets import QDialog, QPushButton
 
-from base.analysis_report_source import ProjectReportIndex
 from base.audio_record_filter import parse_archive_audio_filter_metadata
 from consts import error_code
-from ui.analysis_report_export_dialog import AnalysisReportExportDialog
-from ui.analysis_report_wav_dialog import AnalysisReportWavDialog, CandidateTableModel
 from ui.archive_audio_analysis_dialog import ArchiveAudioAnalysisDialog
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
 from ui.archive_audio_filter_dialog import ArchiveAudioFilterDialog
@@ -19,7 +16,6 @@ from ui.archive_audio_package_dialog import ArchiveAudioPackageDialog
 from ui.custom_ui_widget.audio_data_manage_dialog import AudioDataManageDialog
 from unit_test.base.test_audio_record_filter import audio_row
 from unit_test.base.test_current_audio_record_filter import current_recording_path
-from unit_test.ui.test_analysis_report_export_dialog import _index, FFT_IDENTITY, SPL_IDENTITY
 
 
 @pytest.fixture(params=[(Qt.Key_Return, Qt.NoModifier), (Qt.Key_Enter, Qt.KeypadModifier)],
@@ -63,130 +59,6 @@ def clicks(dialog):
     return recorded
 
 
-@pytest.fixture
-def report_io(monkeypatch):
-    calls = SimpleNamespace(warnings=[], browse=Mock(), details=Mock(),
-                            save=Mock(return_value=("", "")), thread=Mock())
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: calls.warnings.append(args[2]))
-    monkeypatch.setattr(AnalysisReportExportDialog, "_choose_project", calls.browse)
-    monkeypatch.setattr(AnalysisReportExportDialog, "_open_wav_details", calls.details)
-    monkeypatch.setattr(QFileDialog, "getSaveFileName", calls.save)
-    monkeypatch.setattr("ui.analysis_report_export_dialog._ReportExportThread", calls.thread)
-    return calls
-
-
-@pytest.mark.parametrize("auxiliary", ["browse_button", "details_button", "cancel_button"])
-def test_report_auxiliary_enter_reaches_existing_export(dialogs, report_io, tmp_path, enter, ui_qapp, auxiliary):
-    dialog = dialogs(AnalysisReportExportDialog(auto_scan=False))
-    dialog.load_index(_index(tmp_path))
-    dialog.analysis_item_panel.set_checked(SPL_IDENTITY, True)
-    recorded = clicks(dialog)
-    press(getattr(dialog, auxiliary), enter, ui_qapp)
-    assert recorded == [dialog.export_button]
-    assert report_io.save.call_count == 1
-    assert not report_io.warnings
-    report_io.browse.assert_not_called()
-    report_io.details.assert_not_called()
-    report_io.thread.assert_not_called()  # Cancelled native save dialog.
-
-
-@pytest.mark.parametrize("case,expected", [
-    ("project", "请先选择项目目录。"),
-    ("empty", "请选择型号。"),
-    ("samples", "请至少选择一个样本编号。"),
-    ("wav", "请至少勾选一个 WAV。"),
-    ("items", "请至少勾选一个具体分析项。"),
-])
-def test_report_keyboard_keeps_validation(dialogs, report_io, tmp_path, enter, ui_qapp, case, expected):
-    dialog = dialogs(AnalysisReportExportDialog(auto_scan=False))
-    if case == "empty":
-        dialog.load_index(ProjectReportIndex(str(tmp_path), "ProjectA", ()))
-    elif case != "project":
-        dialog.load_index(_index(tmp_path))
-        if case == "samples":
-            dialog.sample_selector.set_selected_values(())
-        elif case == "wav":
-            dialog.candidate_model.set_checked_paths(())
-    recorded = clicks(dialog)
-    press(dialog.browse_button, enter, ui_qapp)
-    assert recorded == [dialog.export_button]
-    assert report_io.warnings == [expected]
-    report_io.save.assert_not_called()
-    report_io.thread.assert_not_called()
-    report_io.browse.assert_not_called()
-
-
-def test_report_chart_only_enter_uses_chart_mode(dialogs, report_io, tmp_path, enter, ui_qapp):
-    dialog = dialogs(AnalysisReportExportDialog(auto_scan=False))
-    dialog.load_index(_index(tmp_path))
-    dialog.analysis_item_panel.set_checked(FFT_IDENTITY, True)
-    assert dialog._report_content() == "values_and_charts"
-    assert not dialog.values_only_radio.isEnabled()
-    press(dialog.values_and_charts_radio, enter, ui_qapp)
-    assert report_io.save.call_count == 1
-    assert not report_io.warnings
-    report_io.thread.assert_not_called()
-
-
-@pytest.mark.parametrize("editor", ["project_path_edit", "model_combo"])
-def test_report_editors_do_not_export(dialogs, report_io, tmp_path, enter, ui_qapp, editor):
-    dialog = dialogs(AnalysisReportExportDialog(auto_scan=False))
-    dialog.load_index(_index(tmp_path))
-    recorded = clicks(dialog)
-    press(getattr(dialog, editor), enter, ui_qapp)
-    assert recorded == []
-    assert report_io.warnings == []
-    report_io.save.assert_not_called()
-
-
-@pytest.mark.parametrize("activity", ["scan", "export"])
-def test_report_busy_enter_does_nothing(dialogs, report_io, enter, ui_qapp, activity):
-    dialog = dialogs(AnalysisReportExportDialog(auto_scan=False))
-    worker = SimpleNamespace(requestInterruption=Mock())
-    setattr(dialog, f"_{activity}_thread", worker)
-    dialog._set_busy(True)
-    recorded = clicks(dialog)
-    try:
-        assert not dialog.export_button.isEnabled()
-        press(dialog.cancel_button, enter, ui_qapp)
-        assert recorded == []
-        worker.requestInterruption.assert_not_called()
-        report_io.save.assert_not_called()
-        report_io.thread.assert_not_called()
-    finally:
-        setattr(dialog, f"_{activity}_thread", None)
-        dialog._set_busy(False)
-
-
-@pytest.mark.parametrize("populated", [False, True])
-@pytest.mark.parametrize("auxiliary", ["filter_button", "cancel_button"])
-def test_wav_details_enter_confirms_even_empty(dialogs, monkeypatch, tmp_path, enter, ui_qapp, populated, auxiliary):
-    opened_filter = Mock()
-    monkeypatch.setattr(AnalysisReportWavDialog, "_show_filter_dialog", opened_filter)
-    model = CandidateTableModel()
-    model.reset_index(_index(tmp_path).candidates if populated else ())
-    dialog = dialogs(AnalysisReportWavDialog(model))
-    recorded = clicks(dialog)
-    press(getattr(dialog, auxiliary), enter, ui_qapp)
-    assert recorded == [dialog.confirm_button]
-    assert dialog.result() == QDialog.Accepted
-    opened_filter.assert_not_called()
-
-
-def test_wav_filter_enter_applies_selection(dialogs, tmp_path, enter, ui_qapp):
-    model = CandidateTableModel()
-    model.reset_index(_index(tmp_path).candidates)
-    details = dialogs(AnalysisReportWavDialog(model))
-    dialog = dialogs(details.filter_dialog)
-    dialog.reload()
-    dialog.selector_by_column[CandidateTableModel.PORT_COLUMN].set_selected_values(("P2",))
-    recorded = clicks(dialog)
-    press(dialog.cancel_button, enter, ui_qapp)
-    assert recorded == [dialog.apply_button]
-    assert details.filter_model.rowCount() == 1
-    assert dialog.result() == QDialog.Accepted
-
-
 def test_archive_filter_protects_inputs_then_applies_without_reset(dialogs, enter, ui_qapp):
     rows = [audio_row("one", current_recording_path())]
     metadata = {r[0]: parse_archive_audio_filter_metadata(r[1]) for r in rows}
@@ -214,8 +86,9 @@ def test_package_enter_continues_only_with_selected_content(dialogs, enter, ui_q
 
 
 @pytest.fixture
-def audio_services(monkeypatch):
-    database = SimpleNamespace(get_record_audio_data=lambda: (error_code.OK, []),
+def audio_services(monkeypatch, tmp_path):
+    database = SimpleNamespace(db_path=tmp_path / "recordings.db",
+                               get_record_audio_data=lambda: (error_code.OK, []),
                                query_stimulus_name_and_id=lambda: (error_code.OK, {}))
     monkeypatch.setattr("ui.custom_ui_widget.audio_data_manage_dialog.RecordingManager", lambda: database)
     playback = SimpleNamespace(is_audio_playing=lambda: False, stop_audio_playback=Mock())
