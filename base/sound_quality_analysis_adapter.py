@@ -10,8 +10,8 @@ from base.analysis_limit_evaluation import (
     resolve_limit_source,
 )
 from base.core_algorithm.sound_quality.roughness import compute_roughness_daniel_weber
-from base.core_algorithm.sound_quality.ecma418_2_hearing_model import as_mono_signal
-from base.core_algorithm.sound_quality.ecma418_2_fluctuation import compute_fluctuation_strength
+from base.core_algorithm.sound_quality.sottek_hearing_model import as_mono_signal
+from base.core_algorithm.sound_quality.fluctuation import compute_fluctuation_strength
 from base.core_algorithm.sound_quality.service import (
     compute_loudness_raw, loudness_compute_options, sound_quality_time_window,
 )

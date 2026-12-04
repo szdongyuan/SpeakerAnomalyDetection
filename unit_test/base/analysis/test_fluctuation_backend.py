@@ -18,10 +18,10 @@ from base.analysis.executor import execute_task
 from base.analysis.evaluation import evaluate_instance
 from base.analysis_algorithm_adapters import calculate_analysis_instance
 from base.analysis_artifact_names import parse_csv_artifact
-from base.core_algorithm.sound_quality import ecma418_2_fluctuation as core
-from base.core_algorithm.sound_quality import ecma418_2_hearing_model as hearing_model
+from base.core_algorithm.sound_quality import fluctuation as core
+from base.core_algorithm.sound_quality import sottek_hearing_model as hearing_model
 from base.core_algorithm.sound_quality.loudness import LoudnessAnalyzer
-from consts.acoustic_analysis.specific_consts import ecma418_2_hearing_consts, fluctuation_consts
+from consts.acoustic_analysis.specific_consts import sottek_hearing_consts, fluctuation_consts
 
 
 @pytest.fixture(autouse=True)
@@ -36,10 +36,10 @@ def am_sound(rate, seconds):
 
 
 @pytest.mark.parametrize("module,sha", [
-    (core, "81479eea8553be5748f7826c01a789e20471f7f1dbc8e5d32baa45dfcb41c8a4"),
-    (hearing_model, "f9b699383904f4581b546a6a3188ac80decba289c3a404bc434877bdaddffea0"),
-    (ecma418_2_hearing_consts, "b906a6550b7bc53e9cf5df29bc3ecd48314a4284253c6a8b8cb91e53739133c2"),
-    (fluctuation_consts, "8cba51bfcbdb41f785c67d7ed7a0eb7b047cd5e1771b869123aedf0d03608c85"),
+    (core, "b7aa006fcc3bd9067fd03788171dd6838d11554fec4f992f281031052efa5259"),
+    (hearing_model, "652f662871d537290bbcf61dee0467150526cf3f9b51f471f92031ed8fb2a118"),
+    (sottek_hearing_consts, "b906a6550b7bc53e9cf5df29bc3ecd48314a4284253c6a8b8cb91e53739133c2"),
+    (fluctuation_consts, "eb595abe562af2a56086d705111e5ef08995927804059697422edc8ed08f064a"),
 ])
 def test_locked_core_is_unchanged(module, sha):
     source = Path(module.__file__).read_bytes().replace(b"\r\n", b"\n")

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .ecma418_2_hearing_consts import SAMPLE_RATE_HZ
+from .sottek_hearing_consts import SAMPLE_RATE_HZ
 
 BLOCK_SIZE = 65536
 HOP_SIZE = 16384

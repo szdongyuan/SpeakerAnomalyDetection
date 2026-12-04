@@ -52,7 +52,7 @@ from consts.acoustic_analysis.specific_consts.fluctuation_consts import (
     W_BW_EXPONENT, W_BW_SCALE, W_F_MAX_HZ, W_Q1_HIGH, W_Q1_LOW, W_Q2_HIGH, W_Q2_LOW,
 )
 
-from . import ecma418_2_hearing_model as hearing_model
+from . import sottek_hearing_model as hearing_model
 
 _EPS0 = np.finfo(np.float64).eps
 
