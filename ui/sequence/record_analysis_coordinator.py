@@ -8,7 +8,7 @@ from base.workbench_audio_paths import classified_audio_root
 from uuid import uuid4
 
 from base.record_analysis_request import (
-    RecordAnalysisConditionRequired, RecordAnalysisRequestError, build_record_analysis_request,
+    RecordAnalysisConditionRequired, RecordAnalysisRequest, RecordAnalysisRequestError, build_record_analysis_request,
 )
 from ui.sequence.record_analysis_results import build_record_analysis_results
 
@@ -25,8 +25,10 @@ class _Session:
     dialog: object
     presenter: object
     items: tuple = ()
+    pending_items: dict = field(default_factory=dict)
     connections: list = field(default_factory=list)
     waiting_for_file: bool = False
+    startup_request: RecordAnalysisRequest | None = None
     selected_condition_id: str | None = None
 
 
@@ -117,7 +119,7 @@ class RecordAnalysisCoordinator:
 
     def _submit_view(self, session):
         reference, presenter = session.reference, session.presenter
-        session_id, task_id = session.session_id, str(uuid4())
+        task_id = str(uuid4())
         try:
             request = build_record_analysis_request(
                 reference, session.analysis, task_id, record=session.record,
@@ -137,14 +139,27 @@ class RecordAnalysisCoordinator:
             presenter.show_status('无法分析该记录', str(error))
             return
         session.items = request.items
+        session.pending_items = {item.config_key: item for item in request.items if item.available_channels}
         presenter.set_items(request.items)
         if not request.items:
             presenter.show_status('当前工况未配置分析项')
             return
-        if not request.payload['tasks']:
+        if not session.pending_items:
             return
+        target, = request.payload['tasks']
+        if self._service.station_states.get(target['station_id'], {}).get('state') in ('closed', 'starting'):
+            session.startup_request = request
+            presenter.show_status('分析服务启动中，就绪后自动分析')
+            return
+        self._submit_ready(session, request)
+
+    def _submit_ready(self, session, request):
+        presenter, reference = session.presenter, session.reference
+        session_id = session.session_id
         presenter.show_status('分析中')
         target, = request.payload['tasks']
+        target['wav_path'] = reference.wav_path
+        task_id = target['task_id']
         task = _Task(task_id, target['station_id'], target['condition_id'], session_id)
         wav = Path(reference.wav_path)
         if self._file_ownership is not None and classified_audio_root(wav):
@@ -187,7 +202,10 @@ class RecordAnalysisCoordinator:
         if kind == 'service_closed':
             self.begin_shutdown()
             return False
-        if kind not in ('task_started', 'task_result'):
+        if kind == 'station_status':
+            self._station_status(event)
+            return False
+        if kind not in ('task_started', 'item_result', 'task_result'):
             return False
         task_id = event.get('task_id')
         if task_id in self._recent:
@@ -195,7 +213,7 @@ class RecordAnalysisCoordinator:
         task = self._tasks.get(task_id)
         if task is None:
             return False
-        if not self._authenticate(event, task, terminal=kind == 'task_result'):
+        if not self._authenticate(event, task, require_payload_identity=kind != 'task_started'):
             return True
         if task.provisional:
             task.buffered.append(event if task.session_id is not None else self._identity_event(event))
@@ -208,13 +226,48 @@ class RecordAnalysisCoordinator:
             self._recent[task_id] = None
             while len(self._recent) > self._recent_capacity:
                 self._recent.popitem(last=False)
-            session = self._sessions.get(task.session_id)
-            if session is not None:
-                session.presenter.show_result(build_record_analysis_results(
-                    session.items, event['payload'], channel_names={
-                        ch.wav_channel_index: ch.channel_name for ch in session.reference.channels},
-                ))
+        session = self._sessions.get(task.session_id)
+        if session is not None and kind in ('item_result', 'task_result'):
+            payload = event['payload']
+            if kind == 'item_result':
+                key = payload.get('config_key')
+                item = session.pending_items.get(key) if isinstance(key, str) else None
+                if item is None:
+                    return True
+                instances = payload.get('instance_results')
+                if not isinstance(instances, list) or [
+                    (row.get('config_key'), row.get('analysis_type'), row.get('channel_index'))
+                    for row in instances if isinstance(row, dict)
+                ] != [(key, item.analysis_type, index) for index in item.available_channels]:
+                    self._logger.warning('Incomplete item result for %s/%s', task_id, key)
+                    return True
+                del session.pending_items[key]
+                items = (item,)
+            else:
+                items = tuple(session.pending_items.values())
+                session.pending_items.clear()
+            session.presenter.show_result(build_record_analysis_results(
+                items, payload, channel_names={
+                    ch.wav_channel_index: ch.channel_name for ch in session.reference.channels},
+            ))
         return True
+
+    def _station_status(self, event):
+        station_id = event.get('station_id')
+        status = event['payload']
+        for session in tuple(self._sessions.values()):
+            request = session.startup_request
+            if request is None or request.payload['tasks'][0]['station_id'] != station_id:
+                continue
+            state = status.get('state')
+            if state in ('ready', 'busy'):
+                if self._service.station_states.get(station_id, {}).get('state') in ('ready', 'busy'):
+                    session.startup_request = None
+                    self._submit_ready(session, request)
+            elif state == 'draining' or (status.get('error') or {}).get('type') == 'WorkerUnavailable':
+                session.startup_request = None
+                session.presenter.show_status('分析服务不可用',
+                    '该工位已停止接收任务' if state == 'draining' else '分析服务启动失败')
 
     def _release_file(self, task):
         if task.permit is not None:
@@ -244,6 +297,7 @@ class RecordAnalysisCoordinator:
         session = self._sessions.pop(session_id, None)
         if session is None:
             return
+        session.startup_request = None
         self._parents.pop(session.parent_key, None)
         for signal, callback in session.connections:
             try:
@@ -268,7 +322,7 @@ class RecordAnalysisCoordinator:
                     event_type=event['event_type'],
                     payload={key: event['payload'][key] for key in keys if key in event['payload']})
 
-    def _authenticate(self, event, task, *, terminal):
+    def _authenticate(self, event, task, *, require_payload_identity):
         expected = dict(task_id=task.task_id, station_id=task.station_id,
                         condition_id=task.condition_id)
         payload = event.get('payload')
@@ -278,7 +332,7 @@ class RecordAnalysisCoordinator:
             return False
         for source_name, source in (('event', event), ('payload', payload)):
             for key, value in expected.items():
-                required = (terminal if source_name == 'payload' else key != 'condition_id')
+                required = (require_payload_identity if source_name == 'payload' else key != 'condition_id')
                 if (required or key in source) and source.get(key) != value:
                     self._logger.warning(
                         'Record analysis task %s station %s condition %s: %s.%s %r does not match %r',

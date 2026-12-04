@@ -72,6 +72,26 @@ def test_failed_heatmap_channel_remains_selectable_and_no_stale_graphics(qt_app,
     assert presenter.disposed and not presenter.results
 
 
+def test_switch_to_pending_item_then_show_its_result(qt_app, real_results):
+    _, items, payload = real_results
+    mapped = build_record_analysis_results(items, payload)
+    dialog = RecordAnalysisDialog()
+    presenter = RecordAnalysisPresenter(dialog)
+    try:
+        presenter.set_items(items)
+        presenter.show_status('分析中')
+        presenter.show_result({'SPL': mapped['SPL']})
+        assert dialog.content.plots[0].record_panel_key == 'SPL'
+        dialog.navigation.setCurrentRow(1)
+        assert dialog.status.text() == '分析中' and dialog.content is None
+        presenter.show_result({'FFT': mapped['FFT']})
+        assert dialog.content.plots[0].record_panel_key == 'FFT'
+        dialog.navigation.setCurrentRow(0)
+        assert dialog.content.plots[0].record_panel_key == 'SPL'
+    finally:
+        dialog.close()
+
+
 def test_parent_destruction_releases_presenter_results(qt_app, real_results):
     from PyQt5.QtWidgets import QDialog
     parent = QDialog()

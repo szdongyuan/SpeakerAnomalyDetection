@@ -98,6 +98,7 @@ class Presenter:
 
 class Service:
     def __init__(self):
+        self.station_states = {}
         self.payloads = []
         self.reenter = None
         self.rejection = None
@@ -307,6 +308,26 @@ def test_duplicate_open_focuses_one_view_and_submits_complete_readonly_request(p
     assert len(presenter.results) == 1
 
 
+def test_streamed_item_survives_later_task_failure_and_late_events(ports):
+    p = ports
+    p.coordinator.open_record(p.record, p.parent)
+    event = terminal(p, event_type='item_result')
+    event['payload']['config_key'] = 'pressure'
+    instances = event['payload']['instance_results']
+    presenter = p.views[0][1]
+    assert p.coordinator.handle_analysis_event(event) and not presenter.results
+    instances.append(dict(instances[0], channel_index=1))
+    assert p.coordinator.handle_analysis_event(event)
+    assert list(presenter.results[0]) == ['pressure']
+    assert p.coordinator.handle_analysis_event(event) and len(presenter.results) == 1
+    failure = terminal(p)
+    failure['payload'].update(execution_status='分析失败', error={'message': 'worker stopped'}, instance_results=[])
+    assert p.coordinator.handle_analysis_event(failure)
+    assert list(presenter.results[1]) == ['other']
+    assert 'worker stopped' in presenter.results[1]['other'].diagnostic
+    assert p.coordinator.handle_analysis_event(event) and len(presenter.results) == 2
+
+
 @pytest.mark.parametrize('state,reason', [
     ('missing_reference', '音频定位信息'), ('no_config', '分析配置'),
     ('no_stations', '工位'), ('no_conditions', '工况'), ('channels', '通道身份'),
@@ -371,6 +392,62 @@ def test_service_rejection_shows_receipt_diagnostic_and_clears_loading(ports, ki
     status = ' '.join(p.views[0][1].statuses[-1])
     assert kind in status and 'actual backend reason' in status and 'tasks[0]' in status
     assert p.views[0][1].statuses[-1][0] != '分析中'
+
+
+@pytest.mark.parametrize('initial', ['closed', 'starting'])
+def test_view_waits_for_its_station_and_submits_once_at_readiness(ports, initial):
+    p = ports
+    p.service.station_states['source'] = {'state': initial}
+    dialog = p.coordinator.open_record(p.record, p.parent)
+    assert not p.service.payloads
+    assert '启动' in p.views[0][1].statuses[-1][0]
+    assert p.coordinator.open_record(p.record, p.parent) is dialog
+    def ready(station):
+        return dict(event_type='station_status', station_id=station, payload={'state': 'ready'})
+    assert not p.coordinator.handle_analysis_event(ready('other'))
+    assert not p.service.payloads
+    p.service.station_states['source'] = {'state': 'ready'}
+    assert not p.coordinator.handle_analysis_event(ready('source'))
+    assert not p.coordinator.handle_analysis_event(ready('source'))
+    assert len(p.service.payloads) == 1
+    assert p.coordinator.handle_analysis_event(terminal(p))
+    assert p.views[0][1].results
+
+
+def test_close_while_waiting_for_startup_cancels_view(ports):
+    p = ports
+    p.service.station_states['source'] = {'state': 'starting'}
+    dialog = p.coordinator.open_record(p.record, p.parent)
+    dialog.close()
+    p.service.station_states['source'] = {'state': 'ready'}
+    assert not p.coordinator.handle_analysis_event(dict(event_type='station_status',
+        station_id='source', payload={'state': 'ready'}))
+    assert not p.service.payloads
+
+
+@pytest.mark.parametrize('state,error', [('draining', None), ('failed', {'type': 'WorkerUnavailable'})])
+def test_station_startup_wait_ends_if_worker_will_not_become_ready(ports, state, error):
+    p = ports
+    p.service.station_states['source'] = {'state': 'starting'}
+    p.coordinator.open_record(p.record, p.parent)
+    p.coordinator.handle_analysis_event(dict(event_type='station_status', station_id='source',
+        payload={'state': state, 'error': error}))
+    assert p.views[0][1].statuses[-1][0] == '分析服务不可用'
+    assert not p.service.payloads
+
+
+def test_waiting_for_station_uses_relocated_wav_at_submission(ports, tmp_path):
+    p = ports
+    ref = p.record.analysis_reference
+    p.service.station_states['source'] = {'state': 'starting'}
+    p.coordinator.open_record(p.record, p.parent)
+    moved = tmp_path / 'OK' / 'saved.wav'
+    p.coordinator.apply_wav_relocation(SimpleNamespace(record_key=ref.record_key,
+        source=Path(ref.wav_path), target=moved))
+    p.service.station_states['source']['state'] = 'ready'
+    p.coordinator.handle_analysis_event(dict(event_type='station_status', station_id='source',
+        payload={'state': 'ready'}))
+    assert p.service.payloads[0]['tasks'][0]['wav_path'] == str(moved)
 
 
 @pytest.mark.parametrize('source,field,missing', [

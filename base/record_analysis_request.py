@@ -150,6 +150,7 @@ def build_record_analysis_request(reference, analysis, task_id, *, record=None, 
             'wav_path': reference.wav_path,
             'analysis_result_directory': None,
             'persist_artifacts': False,
+            'stream_item_results': True,
         }],
     }
     try:
