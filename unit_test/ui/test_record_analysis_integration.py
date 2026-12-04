@@ -277,13 +277,23 @@ def test_mono_record_in_stereo_config_shows_graphs_and_exact_missing_channel_tex
     assert view.navigation.count() == 4
     assert view.content.diagnostic_text() == '录音缺少 CH2' and not view.content.plots
     if all_missing:
-        assert not r.submissions
+        assert not r.submissions and not session.pending_items
         view.navigation.setCurrentRow(3)
         assert view.content.diagnostic_text().splitlines() == ['录音缺少 CH2', '录音缺少 CH3']
     else:
+        early_results = []
+        show_result = session.presenter.show_result
+
+        def observe(results):
+            if r.controller._record_analysis._tasks:
+                early_results.extend(results)
+            show_result(results)
+
+        session.presenter.show_result = observe
         wait_until(lambda: not r.controller._record_analysis._tasks and 'Spec' in session.presenter.results,
                    timeout=60000)
         assert len(r.submissions) == 1
+        assert 'SPL' in early_results
         view.navigation.setCurrentRow(1)
         assert view.content.plots and not view.content.diagnostic_text()
         view.navigation.setCurrentRow(2)
@@ -311,8 +321,19 @@ def test_real_worker_details_all_types_are_read_only_and_production_still_persis
     task = r.submissions[0][0]['tasks'][0]
     assert task['persist_artifacts'] is False and task['analysis_result_directory'] is None
     session = current_session(r)
-    wait_until(lambda: bool(session.presenter.results), timeout=60000)
+    updates = []
+    show_result = session.presenter.show_result
+
+    def observe_item(results):
+        show_result(results)
+        updates.append((tuple(results), view.content, bool(r.controller._record_analysis._tasks)))
+
+    session.presenter.show_result = observe_item
+    wait_until(lambda: not r.controller._record_analysis._tasks, timeout=60000)
     assert list(session.presenter.results) == ['SPL', 'FFT', 'FBA', 'Spec', 'LOUD', 'unsupported']
+    assert [keys for keys, _, _ in updates] == [(key,) for key in session.presenter.results]
+    assert updates[0][2] and not updates[-1][2]
+    assert view.content.plots and all(content is view.content for _, content, _ in updates)
     for index, key in enumerate(session.presenter.results):
         view.navigation.setCurrentRow(index)
         result = session.presenter.results[key]

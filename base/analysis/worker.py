@@ -39,6 +39,8 @@ def analysis_worker_main(connection, station_id, generation):
                 result = execute_task(
                     task, save_executor=save_executor,
                     on_judgement_ready=lambda payload: emit("judgement_ready", task.task_id, payload),
+                    on_item_result=(lambda payload: emit("item_result", task.task_id, payload))
+                    if task.stream_item_results else None,
                 )
             except Exception as error:
                 # Last boundary around the executor, not a silent retry.

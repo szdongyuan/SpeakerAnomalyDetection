@@ -290,6 +290,9 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
         persist_artifacts = raw_task.get("persist_artifacts", True)
         if type(persist_artifacts) is not bool:
             _fail(f"{path}.persist_artifacts", "开关必须为布尔值", task_id)
+        stream_items = raw_task.get("stream_item_results", False)
+        if type(stream_items) is not bool:
+            _fail(f"{path}.stream_item_results", "开关必须为布尔值", task_id)
         task = AnalysisTask(
             task_id=task_id,
             station_id=station_id,
@@ -306,6 +309,7 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
             instances=instances,
             segmented_analysis=_snapshot(segmentation, segment_path, task_id),
             persist_artifacts=persist_artifacts,
+            stream_item_results=stream_items,
         )
         built.append(task)
         issues.extend(_preparation_issues(task, path, station_path, analysis_path))

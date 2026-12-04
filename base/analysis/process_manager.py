@@ -281,13 +281,13 @@ class AnalysisProcessManager:
         elif event.kind == "ready":
             if self.state == "starting":
                 self._status("ready")
-        elif event.kind in {"task_started", "judgement_ready", "task_result"}:
+        elif event.kind in {"task_started", "judgement_ready", "item_result", "task_result"}:
             if self._task is None:
                 return  # Already failed/closed; never emit a second terminal result.
             if event.task_id != self._task.task_id:
                 self.abort(runtime_error("communication", "TaskMismatch", "Worker event task does not match"))
                 return
-            if event.kind in {"judgement_ready", "task_result"}:
+            if event.kind != "task_started":
                 expected = (self._task.task_id, self.station_id, self._task.condition_id)
                 actual = tuple(event.payload.get(k) for k in ("task_id", "station_id", "condition_id"))
                 if actual != expected:

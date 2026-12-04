@@ -25,7 +25,7 @@ _SUPPORTED_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUG
 
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
-                 on_judgement_ready=None, save_executor=None) -> dict:
+                 on_judgement_ready=None, on_item_result=None, save_executor=None) -> dict:
     """Return a fixed result, without UI, current-config queries or processes.
 
     The caller must publish/close the WAV before calling. Preparation issues do
@@ -49,9 +49,20 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                          if item.parameters.get("limit_checked", False)), default=-1)
     try:
         results = []
+        item_start = 0
         for index, instance in enumerate(task.instances):
             result = _execute_instance(task, instance, samples, sample_rate, metadata, context)
             results.append(result)
+            # The input adapter groups all WAV channels of each configured item.
+            # The last item travels in the normal terminal result.
+            if (on_item_result is not None and index + 1 < len(task.instances)
+                    and task.instances[index + 1].config_key != instance.config_key):
+                on_item_result({
+                    "task_id": task.task_id, "station_id": task.station_id,
+                    "condition_id": task.condition_id, "config_key": instance.config_key,
+                    "instance_results": plain_data(results[item_start:index + 1]),
+                })
+                item_start = index + 1
             if index == last_required and on_judgement_ready is not None:
                 fields = ("config_key", "analysis_type", "channel_index", "execution_status",
                           "judgement_required", "judgement_status", "judgement", "error")

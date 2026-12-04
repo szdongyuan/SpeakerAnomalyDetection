@@ -57,6 +57,7 @@ class AnalysisTask:
     instances: tuple[AnalysisInstance, ...]
     segmented_analysis: dict
     persist_artifacts: bool = True
+    stream_item_results: bool = False
 
 
 @dataclass(frozen=True)

@@ -80,7 +80,7 @@ def test_selects_single_source_and_condition_with_entire_ordered_queue(analysis,
     assert payload['tasks'] == [{
         'task_id': 'view-task-unique', 'station_id': 'source-A17',
         'condition_id': 'condition-1', 'wav_path': reference.wav_path,
-        'analysis_result_directory': None, 'persist_artifacts': False,
+        'analysis_result_directory': None, 'persist_artifacts': False, 'stream_item_results': True,
     }]
     assert [(item.config_key, item.analysis_type, item.channel_indices) for item in request.items] == [
         ('声压级-复测', 'SPL', (0,)), ('频谱', 'FFT', (1,)), ('声压级', 'SPL', (1, 0)),

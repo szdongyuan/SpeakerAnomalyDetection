@@ -32,10 +32,11 @@ class RecordAnalysisPresenter:
             self.show_status('当前工况未配置分析项')
 
     def show_result(self, results):
-        """Accept Task 4's ordered config_key -> item-result mapping."""
+        """Keep finished items available while other items are being calculated."""
         if not self.disposed:
-            self.results = dict(results)
-            self._render()
+            self.results.update(results)
+            if self.selected_key in results:
+                self._render()
 
     def show_status(self, text, detail=''):
         if not self.disposed:
