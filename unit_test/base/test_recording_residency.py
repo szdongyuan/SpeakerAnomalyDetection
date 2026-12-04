@@ -190,6 +190,15 @@ def test_probe_result_wire_rejects_mutable_device_after_unpickling():
         RecordingEvent.__post_init__(event)
 
 
+def test_duplicate_default_inputs_report_ambiguous_preparation(service, tmp_path):
+    first = soundcard(name="USB Mic")
+    inventory(tmp_path, first, {**first, "index": first["index"] + 1})
+    owner = service()
+    owner.ensure_resident()
+    result = probe(owner, "default-duplicate")
+    assert not result.success and result.ambiguous and "ambiguous" in result.detail
+
+
 def test_probe_refreshes_exact_name_and_hostapi_in_same_child(service, tmp_path):
     default = soundcard(name="system default")
     selected = soundcard(name="selected", index=12, max_input_channels=4,

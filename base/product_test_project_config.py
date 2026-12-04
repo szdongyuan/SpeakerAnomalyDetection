@@ -114,18 +114,15 @@ class ProductTestProjectConfigManager:
                 errors.append(name_error)
             catalog = self.load_queue_catalog() if queue_catalog is None else queue_catalog
             errors.extend(validate_references(project, catalog))
-            available = self.get_hardware_channels()
-            keys = {(x["device_ref"], x["physical_channel_index"]) for x in available}
-            devices = {x["device_ref"] for x in available}
+            state = self.get_hardware_state()
             for station in project["stations"]:
                 for col, channel in enumerate(station["channels"], 1):
                     hw = channel["hardware_channel"]
-                    key = (hw["device_ref"], hw["physical_channel_index"])
                     label = f"{station['station_name']} WAV第{col}通道"
-                    if hw["device_ref"] in devices and key not in keys:
-                        errors.append(f"{label}超出已知硬件通道范围")
-                    elif key not in keys:
+                    if state.status != "ready" or not state.matches(hw["device_ref"]):
                         warnings.append(f"{label}硬件引用未核实（设备未连接或不在当前硬件目录中）")
+                    elif hw["physical_channel_index"] not in state.channels:
+                        errors.append(f"{label}超出已知硬件通道范围")
         return {"can_save": not errors, "save_errors": errors,
                 "is_usable": False, "is_test_mode_usable": False,
                 "use_errors": errors + [RUNTIME_UNAVAILABLE], "use_warnings": warnings,

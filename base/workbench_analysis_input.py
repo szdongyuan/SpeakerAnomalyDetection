@@ -8,6 +8,7 @@ from uuid import NAMESPACE_URL, uuid5
 from base.analysis.contracts import AnalysisInputIssue
 from base.analysis.input_adapter import ACOUSTIC_ANALYSIS_TYPES
 from base.recording_process_protocol import RecordingRequest
+from base.recording_device_state import RecordingDeviceState
 from base.wav_calibration_metadata import resolve_wav_channel_v2pa_factor
 from base.workbench_analysis_config import WorkbenchAnalysisConfig
 from base.workbench_config_values import _same_snapshot_value
@@ -26,6 +27,7 @@ class AnalysisRecordingContext:
     project_id: str
     condition_id: str
     station_plans: tuple[StationRecordingPlan, ...]
+    device_state: RecordingDeviceState | None = None
 
     def __post_init__(self):
         object.__setattr__(self, 'station_plans', tuple(self.station_plans))
@@ -105,7 +107,7 @@ def make_analysis_recording_context(
         raise WorkbenchAnalysisInputError(f'request {request.request_id!r}: missing station_group')
     context = AnalysisRecordingContext(
         request.request_id, analysis_version, analysis, group.project_id,
-        group.condition_id, group.stations,
+        group.condition_id, group.stations, RecordingDeviceState.from_device(request.device),
     )
     _validate_context(context)
     return context
@@ -153,11 +155,15 @@ def _validate_context(context):
     if [plan.station_id for plan in context.station_plans] != expected:
         raise _error(context, 'request plan station order differs from bound analysis')
     for station, plan in zip(stations, context.station_plans):
-        if len({channel.hardware_channel.device_ref for channel in station.channels}) > 1:
+        refs = {channel.hardware_channel.device_ref for channel in station.channels}
+        device = context.device_state
+        if ((device is not None and not all(device.matches(ref) for ref in refs))
+                or (device is None and len(refs) > 1)):
             raise _error(context, f'station {station.station_id!r} has inconsistent device_ref values')
         expected_channels = tuple((
             channel.channel_id, channel.channel_name, channel.signal_type,
-            channel.hardware_channel.device_ref, channel.hardware_channel.physical_channel_index, index,
+            device.device_ref if device else channel.hardware_channel.device_ref,
+            channel.hardware_channel.physical_channel_index, index,
         ) for index, channel in enumerate(station.channels))
         planned_channels = tuple((
             channel.channel_id, channel.channel_name, channel.signal_type,
@@ -207,6 +213,7 @@ def build_analysis_payload(inputs, *, result_directories=None) -> dict:
         if not _same_snapshot_value(analysis, context.analysis):
             raise _error(context, 'same version is bound to different analysis configurations')
     tasks = []
+    captured_devices = {}
     for condition in analysis.context.conditions:
         for item in inputs:
             context = item.context
@@ -214,6 +221,9 @@ def build_analysis_payload(inputs, *, result_directories=None) -> dict:
                 continue
             completed = {station.station_id: station for station in item.completion.stations}
             for station in analysis.stations_for(condition.condition_id):
+                device_ref = completed[station.station_id].channels[0].device_ref
+                if captured_devices.setdefault(station.station_id, device_ref) != device_ref:
+                    raise _error(context, f'station {station.station_id!r} changed recording device within the batch')
                 tasks.append({
                     'task_id': str(uuid5(NAMESPACE_URL, json.dumps(
                         [context.request_id, station.station_id], ensure_ascii=False, separators=(',', ':'),
@@ -223,14 +233,14 @@ def build_analysis_payload(inputs, *, result_directories=None) -> dict:
                     'wav_path': completed[station.station_id].path,
                     'analysis_result_directory': directories.get((context.request_id, station.station_id)),
                 })
-    station_ids = {task['station_id'] for task in tasks}
     condition_ids = {task['condition_id'] for task in tasks}
     description = analysis.describe()
     conditions = [condition for condition in description['conditions']
                   if condition['condition_id'] in condition_ids]
     queue_names = {condition['test_queue'] for condition in conditions}
     return {
-        'stations': [station for station in description['stations'] if station['station_id'] in station_ids],
+        'stations': [{**station, 'device_ref': captured_devices[station['station_id']]}
+                     for station in description['stations'] if station['station_id'] in captured_devices],
         'conditions': conditions,
         'test_queues': {name: test_queue for name, test_queue in description['test_queues'].items() if name in queue_names},
         'tasks': tasks,

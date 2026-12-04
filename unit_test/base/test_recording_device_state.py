@@ -28,6 +28,18 @@ def test_binding_status_distinguishes_selection_readiness_and_channel(state, exp
     assert state.binding_status(binding) == expected
 
 
+def test_station_binding_survives_api_reordering_and_rejects_an_api_switch():
+    device = {"name": "USB Mic", "hostapi": 1, "hostapi_name": "WASAPI", "physical_channels": [0]}
+    binding = RecordingDeviceState.from_device(device).hardware_channels()[0]
+    reordered = RecordingDeviceState.from_device({**device, "hostapi": 2})
+    switched = RecordingDeviceState.from_device({**device, "hostapi_name": "MME"})
+    assert reordered.binding_status(binding) == ""
+    assert switched.binding_status(binding) == "未选用"
+    legacy = {**binding, "device_ref": "sounddevice:1:USB Mic"}
+    assert RecordingDeviceState.from_device(device).binding_status(legacy) == ""
+    assert reordered.binding_status(legacy) == "未选用"
+
+
 def test_offline_device_never_exposes_cached_channels_as_available():
     state = RecordingDeviceState.from_device({
         "backend": "vkinging", "machine_id": "A", "name": "Device A",

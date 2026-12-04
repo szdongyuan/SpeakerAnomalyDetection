@@ -48,6 +48,34 @@ def test_recording_only_queue_is_selectable_and_shows_recording_summary(dialog):
     assert dialog._save_project(close_dialog=False)
 
 
+def test_legacy_binding_upgrades_only_on_explicit_channel_selection(dialog):
+    device = {"name": "USB Mic", "hostapi": 1, "hostapi_name": "WASAPI", "max_input_channels": 8}
+    dialog.manager.input_device_provider = lambda: device
+    project = dialog.collect_project()
+    legacy = "sounddevice:1:USB Mic"
+    for station in project["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_ref"] = legacy
+    dialog._show_project(project, None)
+    assert dialog._save_project(close_dialog=False)
+    def saved_refs():
+        saved = dialog.manager.load_project(dialog.current_file)[1]
+        return [c["hardware_channel"]["device_ref"] for s in saved["stations"] for c in s["channels"]]
+
+    assert saved_refs() == [legacy] * 4
+    combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert combo.currentText() == "USB Mic / 输入通道 1"
+    combo.activated[int].emit(combo.currentIndex())
+    assert dialog._save_project(close_dialog=False)
+    assert saved_refs() == ["sounddevice-api:WASAPI:USB Mic", legacy, legacy, legacy]
+
+    device["hostapi"] = 2
+    dialog.refresh_hardware_state()
+    table = dialog.station_editor.table
+    assert table.cellWidget(0, 3).findChild(QComboBox).currentText() == "USB Mic / 输入通道 1"
+    assert "未选用" in table.cellWidget(1, 3).findChild(QComboBox).currentText()
+
+
 def test_station_switch_does_not_change_shared_conditions(dialog):
     before = copy.deepcopy(dialog.project_data["conditions"])
     dialog.station_editor.tabs.setCurrentIndex(1)
@@ -61,7 +89,7 @@ def test_unavailable_hardware_shows_readable_label_without_changing_binding(dial
     identity = "3084191f3e2608c54efd079cb10b4c0f"
     for channel in project["stations"][0]["channels"]:
         channel["hardware_channel"]["device_ref"] = f"vkinging:{identity}"
-    dialog.manager.input_device_provider = lambda: {"name": "电脑麦克风", "hostapi": 0, "max_input_channels": 2}
+    dialog.manager.input_device_provider = lambda: {"name": "电脑麦克风", "hostapi": 0, "hostapi_name": "MME", "max_input_channels": 2}
     dialog._show_project(project, None)
     editor = dialog.station_editor
     combo = editor.table.cellWidget(0, 3).findChild(QComboBox)
@@ -76,15 +104,16 @@ def test_unavailable_hardware_shows_readable_label_without_changing_binding(dial
 
 
 def test_reselecting_available_channels_clears_hint_and_only_changes_selected_bindings(dialog):
-    dialog.manager.input_device_provider = lambda: {"name": "电脑麦克风", "hostapi": 0, "max_input_channels": 2}
+    dialog.manager.input_device_provider = lambda: {"name": "电脑麦克风", "hostapi": 0, "hostapi_name": "MME", "max_input_channels": 2}
     original = dialog.collect_project()
     dialog._show_project(original, None)
     editor = dialog.station_editor
     for row in range(2):
         combo = editor.table.cellWidget(row, 3).findChild(QComboBox)
         combo.setCurrentIndex(row + 1)
+        combo.activated[int].emit(combo.currentIndex())
         assert combo.currentData() == {
-            "device_ref": "sounddevice:0:电脑麦克风", "physical_channel_index": row, "device_name": "电脑麦克风",
+            "device_ref": "sounddevice-api:MME:电脑麦克风", "physical_channel_index": row, "device_name": "电脑麦克风",
         }
         assert combo.toolTip() == combo.currentText()
         if row == 0:
@@ -117,7 +146,7 @@ def test_unavailable_binding_uses_saved_device_name_not_current_device(dialog, r
     project = dialog.collect_project()
     channel = project["stations"][0]["channels"][0]
     channel["hardware_channel"] = {"device_ref": reference, "physical_channel_index": 0, "device_name": "原来的设备 A"}
-    dialog.manager.input_device_provider = lambda: {"name": "当前设备 B", "hostapi": 0, "max_input_channels": 2}
+    dialog.manager.input_device_provider = lambda: {"name": "当前设备 B", "hostapi": 0, "hostapi_name": "MME", "max_input_channels": 2}
     dialog._show_project(project, None)
     combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
     assert combo.currentText() == "原来的设备 A / 输入通道 1（未选用）"
@@ -141,10 +170,11 @@ def test_saved_device_name_does_not_participate_in_matching(dialog):
 
 
 def test_newly_selected_device_name_survives_save_and_offline_reopen(dialog):
-    dialog.manager.input_device_provider = lambda: {"name": "USB 采集设备 A", "hostapi": 0, "max_input_channels": 2}
+    dialog.manager.input_device_provider = lambda: {"name": "USB 采集设备 A", "hostapi": 0, "hostapi_name": "MME", "max_input_channels": 2}
     dialog._show_project(dialog.collect_project(), None)
     combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
     combo.setCurrentIndex(1)
+    combo.activated[int].emit(combo.currentIndex())
     assert dialog._save_project(close_dialog=False)
     code, saved = dialog.manager.load_project(dialog.current_file)
     assert saved["stations"][0]["channels"][0]["hardware_channel"]["device_name"] == "USB 采集设备 A"
@@ -312,6 +342,7 @@ def test_placeholder_requires_type_and_hardware_before_product_save(dialog, monk
     hardware = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
     hardware.addItem("测试设备 / CH1", {"device_ref": "vkinging:TEST", "physical_channel_index": 0})
     hardware.setCurrentIndex(hardware.count() - 1)
+    hardware.activated[int].emit(hardware.currentIndex())
     assert dialog._save_project(close_dialog=False)
     assert dialog.manager.load_project(dialog.current_file)[1] == dialog.collect_project()
 

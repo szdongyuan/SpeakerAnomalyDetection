@@ -12,7 +12,7 @@ from typing import Callable
 from base.log_manager import LogManager
 from base.log_exit import exit_with_log_drain
 from base.recording_capture import RecordingCapture, sounddevice_backend
-from base.recording_input_device import resolve_input_device, validate_input_device
+from base.recording_input_device import AmbiguousInputDevice, resolve_input_device, validate_input_device
 from base.recording_diagnostics import RecordingDiagnostics
 from base.recording_process_protocol import (
     RecordingCaptureTiming,
@@ -157,16 +157,16 @@ class _StageOwnershipHandshake:
 
 def _probe_soundcard(backend, request, generation):
     if request.name is None:
-        current = backend.query_devices(backend.default._default_device[0])
+        default = backend.query_devices(backend.default._default_device[0])
+        name, api = default["name"], backend.query_hostapis(default["hostapi"])["name"]
     else:
-        # Only the stable names are authoritative. No parent-side device index
-        # or channel limit takes part in selection in this process.
-        identity = {"name": request.name, "hostapi_name": request.hostapi_name, "hostapi": None}
-        resolved = resolve_input_device(backend, identity, (0,))
-        current = backend.query_devices(resolved["index"])
+        name, api = request.name, request.hostapi_name
+    # A default input must also have a unique identity before stations can bind to it.
+    identity = {"name": name, "hostapi_name": api, "hostapi": None}
+    resolved = resolve_input_device(backend, identity, (0,))
+    current = backend.query_devices(resolved["index"])
     hostapi_name = backend.query_hostapis(current["hostapi"])["name"]
-    if request.name is not None and (current["name"], hostapi_name, current["index"]) != (
-            request.name, request.hostapi_name, resolved["index"]):
+    if (current["name"], hostapi_name, current["index"]) != (name, api, resolved["index"]):
         raise ValueError("input device identity changed during preparation; reselect the input device")
     maximum = current["max_input_channels"]
     if type(maximum) is not int or maximum <= 0:
@@ -619,7 +619,8 @@ def recording_worker(control, preview, generation, backend_factory, backend_opti
                         # stream, so a bad or absent device can be probed again.
                         logger.info("Input probe %s failed: %s", command.request_id, exc)
                         result = SoundcardPrepareResult(
-                            command.request_id, generation, detail=str(exc) or type(exc).__name__)
+                            command.request_id, generation, detail=str(exc) or type(exc).__name__,
+                            ambiguous=isinstance(exc, AmbiguousInputDevice))
                     emit(SOUNDCARD_PREPARE_RESULT, command.request_id, result)
                 elif command.kind == "start":
                     logger.info("Recording timing request=%s process=child stage=start_receive", command.request_id)

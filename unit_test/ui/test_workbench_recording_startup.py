@@ -674,6 +674,16 @@ def test_saved_missing_soundcard_never_uses_legacy_fallback_and_can_be_reselecte
     assert device.snapshot.channels == (0, 1, 2)
 
 
+def test_duplicate_inputs_explain_why_workbench_cannot_record(startup):
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    startup.bridge.change_worker(1)
+    request, callback = startup.bridge.probes[-1]
+    callback(SoundcardPrepareResult(request.probe_id, 1, detail="duplicate input", ambiguous=True))
+    state = window.workbench_recording_device.configuration_state(window.mic)
+    assert state.status == "unavailable" and not state.hardware_channels()
+    assert "同名输入设备" in state.detail
+
+
 def test_configuration_reports_incomplete_saved_identity_as_unavailable(startup):
     window = startup.launch(lambda _: ("Engineer", "test"))
     device = window.workbench_recording_device
