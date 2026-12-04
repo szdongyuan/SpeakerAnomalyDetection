@@ -100,7 +100,7 @@ def test_channel_errors_stay_in_their_station_item_and_condition_until_next_roun
     failed_channel = dict(sharp, channel_index=1, execution_status="分析失败", judgement_status="not_executed",
                           metrics={}, error={"stage": "calibration", "message": "缺少标定系数"})
     sync.deliver(result_event(first["right"], [instance(metrics={"overall_spl": 65}), sharp, failed_channel]))
-    assert table.item(1, 1).text() == "CH1: 1.04 acum（判定失败） / CH2: 标定失败"
+    assert table.item(1, 1).text() == "CH1: 1.04 acum（判定失败）\nCH2: 标定失败"
     tip = "CH1: 无有效阈值\nCH2: 缺少标定系数"
     assert table.item(1, 1).toolTip() == tip
     assert table.item(0, 1).text() == "65.00" and not table.item(0, 1).toolTip()
@@ -110,8 +110,11 @@ def test_channel_errors_stay_in_their_station_item_and_condition_until_next_roun
                    metrics={**sharp["metrics"], "limit_metric": "s_max_acum"})
     sync.deliver(result_event(second["right"], [success, failed_channel]))
     assert table.item(1, 1).toolTip() == tip
-    assert table.item(1, 2).text() == "CH1: 1.04 acum / CH2: 标定失败"
+    assert table.item(1, 2).text() == "CH1: 1.04 acum\nCH2: 标定失败"
     assert table.item(1, 2).toolTip() == "CH2: 缺少标定系数"
+
+    sync.deliver(result_event(first["left"], [failed_channel]))
+    assert other_station.item(1, 1).text() == "CH1: 缺少结果\nCH2: 标定失败"
 
     sync.record()
     assert table.item(1, 1).text() == "--" and not table.item(1, 1).toolTip()
@@ -124,6 +127,18 @@ def early_event(task, judgement="OK"):
     event = result_event(task, [instance(judgement=judgement)])
     event["event_type"] = "judgement_ready"
     return event
+
+
+@pytest.mark.parametrize("early,final", [("NG", "OK"), ("OK", "NG")])
+def test_conflicting_station_reading_shows_both_verdicts(sync, early, final):
+    task = sync.record()["right"]
+    sync.deliver(early_event(task, early))
+    reading = instance(judgement=final, metrics={"overall_spl": 55, "unit": "dB(A)"})
+    sync.deliver(result_event(task, [reading]))
+    cell = sync.panel.findChild(QTableWidget, "stationTable1").item(0, 1)
+    assert cell.text() == "55.00 dB(A)（判定冲突）"
+    assert cell.toolTip() == f"提前判定：{early}，最终判定：{final}"
+    assert sync.panel.get_station_data(1)["forward"] == "NG（结果不完整）"
 
 
 def test_early_pair_updates_verdict_without_counting_or_labeling(sync):
@@ -319,6 +334,8 @@ def test_station_updates_immediately_final_result_and_summary_wait_for_both(
     first, second = sync.record(), sync.record()
     default_title = station_title(sync)
     first_status = lambda value: "结果不完整" if value == "--" else value
+    forward_cell = {"OK": "0.00 dB(A)", "NG": "0.00 dB(A)", "--": "分析完成"}[forward]
+    reverse_cell = {"OK": "64.12", "NG": "64.12", "--": "分析完成"}[reverse]
     events = [result_event(first["right"], [instance(judgement=forward, metrics={"overall_spl": 0, "unit": "dB(A)"})]),
               result_event(second["right"], [instance(judgement=reverse, metrics={"overall_spl": 64.125})])]
     if reverse_first:
@@ -328,18 +345,18 @@ def test_station_updates_immediately_final_result_and_summary_wait_for_both(
     assert sync.published == []
     right = sync.panel.get_station_data(1)
     assert right["reverse" if reverse_first else "forward"] == first_status(reverse if reverse_first else forward)
-    assert right["rows"][0][2 if reverse_first else 1] == ("64.12" if reverse_first else "0.00 dB(A)")
+    assert right["rows"][0][2 if reverse_first else 1] == (reverse_cell if reverse_first else forward_cell)
     direction_label = "stationReverse1" if reverse_first else "stationForward1"
     assert sync.panel.findChild(QLabel, direction_label).text() == first_status(reverse if reverse_first else forward)
     table = sync.panel.findChild(QTableWidget, "stationTable1")
-    assert table.item(0, 2 if reverse_first else 1).text() == ("64.12" if reverse_first else "0.00 dB(A)")
+    assert table.item(0, 2 if reverse_first else 1).text() == (reverse_cell if reverse_first else forward_cell)
     assert right["result"] == "--"
     assert station_title(sync) == default_title
     assert sync.panel.findChild(QLabel, "stationResult1").text() == "--"
     sync.deliver(events[1])
     assert labels(sync.summary) == expected
     assert len(sync.published) == 1
-    assert sync.panel.get_station_data(1)["rows"] == [["SPL", "0.00 dB(A)", "64.12"]]
+    assert sync.panel.get_station_data(1)["rows"] == [["SPL", forward_cell, reverse_cell]]
     assert sync.panel.get_station_data(1)["result"] == final_result
     assert station_title(sync) == default_title + (f' · {final_result}' if final_result != '--' else '')
     assert sync.panel.findChild(QLabel, "stationResult1").text() == final_result
@@ -495,7 +512,7 @@ def test_export_failure_preserves_completed_values_and_outward_error(sync):
     item["artifacts"] = [{"status": "failed", "error": {"stage": "saving", "message": "access denied"}}]
     incoming = result_event(first["right"], [item])
     sync.deliver(incoming, result_event(second["right"], [instance()]))
-    assert sync.panel.get_station_data(1)["rows"] == [["SPL", "42.00", "分析完成"]]
+    assert sync.panel.get_station_data(1)["rows"] == [["SPL", "42.00", "无有效数值"]]
     assert sync.events[-2]["payload"] is incoming["payload"]
     assert labels(sync.summary) == ("1", "1", "0", "0", "100.0%")
 

@@ -4,25 +4,24 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from base.analysis_display_format import format_analysis_measurement
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.audio_label_policy import aggregate_judgements, result_status
+from base.analysis_display_format import format_analysis_measurement
 from ui.sequence.workbench_units import format_workbench_spl_unit
 
 
-def _metric_text(metrics, key, unit=None):
-    value = metrics.get(key)
+def _metric_text(value, item, unit=None):
     if type(value) not in (int, float) or not math.isfinite(value):
         return ""
     if unit is None:
+        metrics = item.get("metrics", {})
         unit = (format_workbench_spl_unit(metrics["weighting"])
                 if "weighting" in metrics else (metrics.get("unit") or ""))
-    kind = "FLUC" if unit == "vacil" else ""
-    return f"{format_analysis_measurement(value, kind)} {unit}".strip()
+    return f"{format_analysis_measurement(value, item['analysis_type'])} {unit}".strip()
 
 
 def selected_station_scalars(instances):
-    """Keep only the scalar identities needed to display a failed judgement."""
+    """Freeze scalar identities for results without a returned judgement basis."""
     selected = {}
     for instance in instances:
         config = instance.parameters
@@ -66,21 +65,89 @@ def _instance_cell(item, scalar):
     if item.get("execution_status") != "分析完成":
         return "--", ""
     metrics = item.get("metrics", {})
-    if item.get("judgement_status") == "failed":
-        value = _metric_text(metrics, *scalar) if scalar else ""
+    status = item.get("judgement_status")
+    if status == "failed":
+        value = _metric_text(metrics.get(scalar[0]), item, scalar[1]) if scalar else ""
         return (f"{value}（判定失败）" if value else "判定失败"), reason
-    key = {"SPL": "overall_spl", "FBA": "overall_weighted_db"}.get(
-        item.get("analysis_type"),
-    )
-    if item.get("analysis_type") in SOUND_QUALITY_ANALYSES:
-        spec = SOUND_QUALITY_ANALYSES[item["analysis_type"]]
-        key = metrics.get("limit_metric", spec["default_metric"])
-        if key == "curve_y":
-            key = spec["default_metric"]
-    text = _metric_text(metrics, key)
-    if not text:
-        text = "无有效数值" if item.get("analysis_type") in SOUND_QUALITY_ANALYSES else "分析完成"
-    return text, ""
+    if status == "not_enabled":
+        return "分析完成", ""
+    if status != "completed":
+        return "未判定", ""
+    basis = item.get("judgement_basis") or {}
+    if basis and basis["metric"] != "curve_y":
+        value = _metric_text(basis.get("measured"), item, metrics.get("limit_unit"))
+    elif not basis and scalar:
+        value = _metric_text(metrics.get(scalar[0]), item, scalar[1])
+    else:
+        return {"OK": "合格", "NG": "超限"}.get(item.get("judgement"), "未判定"), ""
+    return value or "无有效数值", ""
+
+
+def _instance_key(item):
+    return item["config_key"], item["analysis_type"], item["channel_index"]
+
+
+def _verdict_text(item):
+    if item.get("execution_status") != "分析完成":
+        return item.get("execution_status") or "未判定"
+    if item.get("judgement_status") == "failed":
+        return "判定失败"
+    verdict = item.get("judgement")
+    if item.get("judgement_status") == "completed" and isinstance(verdict, str):
+        return verdict.strip().upper() or "未判定"
+    return "未判定"
+
+
+def _channel_cell(matches, scalar, early, multiple):
+    if not matches:
+        return ("缺少结果" if multiple else "--"), "", "", False
+    if len(matches) != 1:
+        return "结果重复", "", "同一分析项的同一通道返回了多个结果", False
+    item = matches[0]
+    text, reason = _instance_cell(item, scalar)
+    final = _verdict_text(item)
+    conflict = early is not None and early != final
+    if conflict:
+        reason = "\n".join(filter(None, (f"提前判定：{early}，最终判定：{final}", reason)))
+    return text, "（判定冲突）" if conflict else "", reason, final == "NG"
+
+
+def _station_cells(payload, configured_instances, selected_scalars, early_evidence):
+    items = payload.get("instance_results", ())
+    if not items and payload.get("execution_status") == "分析失败" and payload.get("error"):
+        return {}
+    received = {}
+    for item in items:
+        received.setdefault(_instance_key(item), []).append(item)
+    early = {_instance_key(item): _verdict_text(item) for item in early_evidence}
+    groups = {}
+    identities = configured_instances if configured_instances is not None else received
+    for identity in identities:
+        groups.setdefault(identity[0], []).append(identity)
+    values = {}
+    for key, group in groups.items():
+        texts, tips, ranges = [], [], []
+        offset = 0
+        multiple = len(group) > 1
+        all_complete = True
+        for identity in group:
+            text, suffix, reason, ng = _channel_cell(
+                received.get(identity), selected_scalars.get(identity), early.get(identity), multiple)
+            prefix = f"CH{identity[2] + 1}: " if multiple else ""
+            texts.append(prefix + text + suffix)
+            all_complete = all_complete and text == "分析完成" and not (reason or suffix or ng)
+            start = offset + len(prefix)
+            end = start + len(text)
+            if ng:
+                ranges.append((start, end))
+            offset = end + len(suffix) + 1  # newline before the next channel
+            if reason:
+                tips.append(prefix + reason)
+        if multiple and all_complete:
+            values[key] = ("分析完成", "\n".join(texts), ())
+        else:
+            values[key] = ("\n".join(texts), "\n".join(tips), tuple(ranges))
+    return values
 
 
 @dataclass(frozen=True)
@@ -93,6 +160,7 @@ class WorkbenchStationResult:
     complete: bool
     judgement_complete: bool = False
     tooltips: dict[tuple[int, int], str] = field(default_factory=dict)
+    ng_ranges: dict[tuple[int, int], tuple[tuple[int, int], ...]] = field(default_factory=dict)
 
     @property
     def forward(self):
@@ -108,7 +176,7 @@ class _Station:
     ordinal: int
     metric_keys: tuple[str, ...]
     expected_conditions: tuple[str, ...]
-    received: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
+    received: dict[str, dict[str, tuple[str, str, tuple[tuple[int, int], ...]]]] = field(default_factory=dict)
     judgements: dict[str, str] = field(default_factory=dict)
     cancelled: bool = False
 
@@ -123,20 +191,22 @@ class _Station:
             key in self.received for key in self.expected_conditions)
         judgement_complete = bool(self.expected_conditions) and all(
             key in self.judgements for key in self.expected_conditions)
-        rows, tooltips = [], {}
+        rows, tooltips, ng_ranges = [], {}, {}
         for row, key in enumerate(self.metric_keys):
             cells = [key]
             for column, condition in enumerate(condition_ids, 1):
-                text, tip = self.received.get(condition, {}).get(key, ("--", ""))
+                text, tip, ranges = self.received.get(condition, {}).get(key, ("--", "", ()))
                 cells.append(text)
                 if tip:
                     tooltips[row, column] = tip
+                if ranges:
+                    ng_ranges[row, column] = ranges
             rows.append(cells)
         return WorkbenchStationResult(
             statuses,
             aggregate_judgements(self.judgements[key] for key in self.expected_conditions)
             if judgement_complete else "--",
-            rows, complete, judgement_complete, tooltips,
+            rows, complete, judgement_complete, tooltips, ng_ranges,
         )
 
 
@@ -216,31 +286,16 @@ class WorkbenchResultState:
         station.judgements[condition_id] = result_status(payload)
         return station.snapshot(round_state.condition_ids)
 
-    def receive(self, round_id, station_id, condition_id, payload, *, selected_scalars=None):
+    def receive(self, round_id, station_id, condition_id, payload, *, selected_scalars=None,
+                configured_instances=None, early_evidence=()):
         """Accept each terminal once, independently of an earlier verdict."""
         round_state, station = self._locate(round_id, station_id, condition_id, payload)
         if condition_id in station.received:
             return None
-        items = payload.get("instance_results", ())
         status = result_status(payload)
-        grouped = {}
-        for item in items:
-            grouped.setdefault(item["config_key"], []).append(item)
-        selected_scalars = selected_scalars or {}
-        values = {}
-        for key, group in grouped.items():
-            texts, tips = [], []
-            for item in group:
-                channel = item["channel_index"]
-                scalar = selected_scalars.get((key, item["analysis_type"], channel))
-                text, reason = _instance_cell(item, scalar)
-                prefix = f"CH{channel + 1}: "
-                texts.append(prefix + text if len(group) > 1 else text)
-                if reason:
-                    tips.append(prefix + reason)
-            values[key] = (" / ".join(texts), "\n".join(tips))
         station.judgements[condition_id] = status
-        station.received[condition_id] = values
+        station.received[condition_id] = _station_cells(
+            payload, configured_instances, selected_scalars or {}, early_evidence)
         snapshot = station.snapshot(round_state.condition_ids)
         # Only the last unreceived condition can complete this round once.
         if snapshot.complete:

@@ -13,13 +13,18 @@ from ui.sequence.workbench_ui_projection import _plot_unit
 
 
 def instance(key="SPL", kind="SPL", judgement="OK", *, metrics=None,
-             execution_status="分析完成"):
-    return {
+             execution_status="分析完成", metric=None):
+    item = {
         "config_key": key, "analysis_type": kind, "channel_index": 0,
         "execution_status": execution_status, "judgement_status": "completed" if str(judgement).strip().upper() in {"OK", "NG"} else "not_enabled",
         "judgement": judgement, "metrics": {} if metrics is None else metrics,
         "display_payload": None, "violations": None, "artifacts": [], "error": None,
     }
+    if item["judgement_status"] == "completed":
+        metrics = item["metrics"]
+        metric = metric or metrics.get("limit_metric", "overall_spl" if kind == "SPL" else "curve_y")
+        item["judgement_basis"] = {"metric": metric, "measured": metrics.get(metric), "bounds": {}}
+    return item
 
 
 def payload(condition="forward", items=(), station="station-a", *, failed=False):
@@ -58,41 +63,85 @@ def test_direction_status_aggregates_all_returned_judgements(values, expected):
     assert result.complete is False
 
 
-@pytest.mark.parametrize("kind,metrics,execution_status,expected", [
-    ("SPL", {"overall_spl": 62.3, "unit": "dB(A)"}, "分析完成", "62.30 dB(A)"),
-    ("FBA", {"overall_weighted_db": 63.125, "unit": "dB(C)"}, "分析完成", "63.12 dB(C)"),
-    ("SPL", {"overall_spl": 0, "unit": "dB(Z)"}, "分析完成", "0.00 dB(Z)"),
-    ("SPL", {"overall_spl": 63.13, "unit": "dBA"}, "分析完成", "63.13 dBA"),
-    ("FBA", {"overall_weighted_db": 63.13, "unit": "dB"}, "分析完成", "63.13 dB"),
-    ("SPL", {"overall_spl": -2}, "分析完成", "-2.00"),
-    ("FBA", {"overall_weighted_db": 1, "unit": None}, "分析完成", "1.00"),
-    ("FFT", {"peak_frequency_hz": 1000, "peak_db": 90, "overall_spl": 90}, "分析完成", "分析完成"),
-    ("Spec", {"sample_rate": 44100}, "分析完成", "分析完成"),
-    ("SPL", {}, "分析完成", "分析完成"),
-    ("SPL", {"overall_spl": 60}, "分析失败", "分析失败"),
-] + [("SPL", {"overall_spl": value}, "分析完成", "分析完成")
-     for value in (None, float("nan"), float("inf"), -float("inf"), True, "12")])
-def test_metric_projection_uses_only_completed_finite_overall_value(
-        kind, metrics, execution_status, expected):
+@pytest.mark.parametrize("kind", ["SPL", "FBA", "FFT", "Spec", "LOUD", "SHRP", "ROUGH"])
+def test_unjudged_success_displays_only_completion(kind):
     state = WorkbenchResultState()
     open_round(state)
-    item = instance(kind=kind, judgement=None, metrics=metrics,
-                    execution_status=execution_status)
+    item = instance(kind=kind, judgement=None, metrics={"overall_spl": 68, "overall_weighted_db": 70,
+                                                         "s_mean_acum": 1.0, "r_mean_asper": 0.2})
     result = state.receive("round-1", "station-a", "forward", payload(items=[item]))
-    assert result.rows == [["SPL", expected, "--"], ["FFT", "--", "--"]]
-    assert result.result == "--"  # Successful execution never implies OK.
+    assert result.rows[0][1] == "分析完成"
+    assert result.forward == "--"
 
 
-@pytest.mark.parametrize("kind,key", [("SPL", "overall_spl"), ("FBA", "overall_weighted_db")])
+@pytest.mark.parametrize("kind", ["SPL", "FBA", "FFT", "LOUD", "SHRP", "ROUGH"])
+def test_curve_and_band_verdicts_preserve_independent_channels(kind):
+    state = WorkbenchResultState()
+    open_round(state)
+    items = [dict(instance(kind=kind, judgement=verdict, metric="curve_y",
+                           metrics={"overall_weighted_db": 20, "overall_spl": 42}), channel_index=idx)
+             for idx, verdict in enumerate(("OK", "NG"))]
+    result = state.receive("round-1", "station-a", "forward", payload(items=items))
+    assert result.rows[0][1] == "CH1: 合格\nCH2: 超限"
+
+
+def test_mixed_scalar_channels_mark_only_the_failed_reading():
+    state = WorkbenchResultState()
+    open_round(state)
+    items = [dict(instance(judgement=verdict, metrics={"overall_spl": value, "unit": "dB(A)"}),
+                  channel_index=index) for index, (verdict, value) in enumerate([("OK", 54), ("NG", 62)])]
+    result = state.receive("round-1", "station-a", "forward", payload(items=items))
+    cell = result.rows[0][1]
+    assert cell == "CH1: 54.00 dB(A)\nCH2: 62.00 dB(A)"
+    assert [cell[start:end] for start, end in result.ng_ranges[0, 1]] == ["62.00 dB(A)"]
+
+
+def test_unjudged_channels_share_completion_only_when_all_have_finished():
+    state = WorkbenchResultState()
+    open_round(state)
+    items = [dict(instance(judgement=None), channel_index=i) for i in range(2)]
+    configured = [("SPL", "SPL", i) for i in range(2)]
+    result = state.receive("round-1", "station-a", "forward", payload(items=items),
+                           configured_instances=configured)
+    assert result.rows[0][1] == "分析完成"
+    assert result.tooltips[0, 1] == "CH1: 分析完成\nCH2: 分析完成"
+    result = state.receive("round-1", "station-a", "reverse", payload(condition="reverse", items=items[:1]),
+                           configured_instances=configured)
+    assert result.rows[0][2] == "CH1: 分析完成\nCH2: 缺少结果"
+
+
+def test_configured_order_missing_channel_and_conflict_stay_local():
+    state = WorkbenchResultState()
+    open_round(state)
+    configured = [("SPL", "SPL", idx) for idx in (2, 0, 1)]
+    good = instance(metrics={"overall_spl": 54, "unit": "dB(A)"})
+    bad = dict(instance(judgement="NG", metrics={"overall_spl": 62, "unit": "dB(A)"}), channel_index=2)
+    result = state.receive("round-1", "station-a", "forward", payload(items=[good, bad]),
+                           configured_instances=configured, early_evidence=[good, dict(bad, judgement="OK")])
+    cell = result.rows[0][1]
+    assert cell == "CH3: 62.00 dB(A)（判定冲突）\nCH1: 54.00 dB(A)\nCH2: 缺少结果"
+    assert [cell[start:end] for start, end in result.ng_ranges[0, 1]] == ["62.00 dB(A)"]
+    assert result.tooltips[0, 1] == "CH3: 提前判定：OK，最终判定：NG"
+
+
+def test_scalar_uses_actual_measurement_and_judgement_unit():
+    state = WorkbenchResultState()
+    open_round(state)
+    item = instance(kind="LOUD", metrics={"unit": "sone", "max_transient_sone": 3, "limit_unit": "phon"})
+    item["judgement_basis"] = {"metric": "max_transient", "measured": 55.8, "bounds": {}}
+    result = state.receive("round-1", "station-a", "forward", payload(items=[item]))
+    assert result.rows[0][1] == "55.80 phon"
+
+
 @pytest.mark.parametrize("weighting,expected_unit", [
     ("A", "dB(A)"), ("b", "dB(B)"), ("C", "dB(C)"), ("D", "dB(D)"),
     ("Z", "dB(Z)"), (None, "dB(Z)"), ("None", "dB(Z)"), ("Z（None）", "dB(Z)"),
 ])
 @pytest.mark.parametrize("old_unit", ["dBA", "dB"])
-def test_actual_weighting_overrides_legacy_unit_and_matches_plot(kind, key, weighting, expected_unit, old_unit):
+def test_actual_weighting_overrides_legacy_unit_and_matches_plot(weighting, expected_unit, old_unit):
     state = WorkbenchResultState()
     open_round(state)
-    item = instance(kind=kind, metrics={key: 63.13, "weighting": weighting, "unit": old_unit})
+    item = instance(metrics={"overall_spl": 63.13, "weighting": weighting, "unit": old_unit})
     result = state.receive("round-1", "station-a", "forward", payload(items=[item]))
     assert result.rows[0][1] == f"63.13 {expected_unit}"
     assert expected_unit == _plot_unit({"weighting": weighting})
@@ -112,8 +161,8 @@ def test_real_calculation_payload_displays_actual_weighting(kind, key, weighting
     state = WorkbenchResultState()
     open_round(state)
     result = state.receive("round-1", "station-a", "forward", payload(items=[item]))
-    assert result.rows[0][1] == f"63.13 dB({weighting})"
-    assert result.rows[0][1] == f"63.13 {_plot_unit(analysis_instance.parameters)}"
+    expected = f"63.13 {_plot_unit(analysis_instance.parameters)}" if kind == "SPL" else "合格"
+    assert result.rows[0][1] == expected
 
 
 def test_values_and_judgements_survive_other_instance_and_task_failures():
@@ -133,7 +182,7 @@ def test_instance_failure_uses_the_returned_stage(stage, text):
     failed = dict(instance(execution_status="分析失败"), error={"stage": stage, "message": "实例错误"})
     result = state.receive("round-1", "station-a", "forward", payload(items=[failed]))
     assert result.rows[0][1] == text
-    assert result.tooltips == {(0, 1): "CH1: 实例错误"}
+    assert result.tooltips == {(0, 1): "实例错误"}
     cancelled = state.cancel_round("round-1")["station-a"]
     assert cancelled.rows[0][1] == "--" and not cancelled.tooltips
 
@@ -155,7 +204,7 @@ def test_failed_judgement_uses_only_the_selected_scalar(kind, metric, metrics, e
                   judgement_status="failed", error={"stage": "judgement", "message": "无有效阈值"})
     result = state.receive("round-1", "station-a", "forward", payload(items=[failed]), selected_scalars=selected)
     assert result.rows == [["item", expected, "--"]]
-    assert result.tooltips == {(0, 1): "CH1: 无有效阈值"}
+    assert result.tooltips == {(0, 1): "无有效阈值"}
 
 
 def test_config_keys_keep_same_type_items_separate_in_frozen_order():
@@ -226,7 +275,7 @@ def test_stations_rounds_and_recording_days_complete_independently():
     open_round(state, "round-2", stations=stations, recorded_at=datetime(2026, 11, 12),
                product_code="new", source_identity="new.json")
     current = state.receive("round-2", "station-a", "forward", payload(items=[instance()]))
-    assert current.reverse == "--" and current.rows == [["SPL", "分析完成", "--"]]
+    assert current.reverse == "--" and current.rows == [["SPL", "无有效数值", "--"]]
     old = state.receive("round-1", "station-a", "reverse", payload("reverse", [instance(judgement="NG")]))
     assert old.result == "NG"
     for direction in ("reverse", "forward"):

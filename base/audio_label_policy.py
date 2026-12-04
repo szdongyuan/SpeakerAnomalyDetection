@@ -79,14 +79,19 @@ def reconcile_terminal_judgement(payload, expected, early_items):
                                                      item.get("judgement_status"), verdict))
         return grouped
 
-    if summary == early and evidence(items) == evidence(early_items):
+    final_evidence = evidence(items)
+    early_evidence = evidence(early_items)
+    if summary == early and final_evidence == early_evidence:
         return summary, False
     # A contradiction must never publish OK. Preserve any authenticated NG,
     # and reuse existing incomplete semantics for all downstream consumers.
     verdict = "NG" if "NG" in (summary["judgement"], early["judgement"]) else None
+    failed = {_identity(item) for item in summary["failed_required"]}
+    # An absent final item is already recorded in missing_required.
+    failed.update(key for key, value in final_evidence.items() if value != early_evidence.get(key))
     return {**summary, "complete": False, "judgement": verdict,
             "status": NG_INCOMPLETE if verdict else INCOMPLETE,
-            "failed_required": list(expected)}, True
+            "failed_required": [item for item in expected if _identity(item) in failed]}, True
 
 def aggregate_judgements(values):
     statuses = [value.strip().upper() if isinstance(value, str) else "--"
