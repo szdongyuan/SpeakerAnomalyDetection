@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 from PyQt5 import sip
 from PyQt5.QtCore import QCoreApplication, QEvent, Qt, QTimer
-from PyQt5.QtTest import QTest
+from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QApplication
 
 import main_window
@@ -58,6 +58,25 @@ def test_current_analysis_query_uses_applied_valid_snapshot(workbench, config):
     assert w.controller.get_analysis_config() is analysis
     assert w.controller.get_current_analysis_snapshot() == (None, None)
     assert w.controller.open_record_analysis(None, None) is None
+
+
+def test_operation_is_clickable_without_scrolling_after_resize(wav_sync):
+    s = wav_sync
+    s.record()
+    s.summary.show()
+    s.summary._open_details()
+    details = s.summary._details_dialog
+    requests = QSignalSpy(details.record_analysis_requested)
+    for width in (960, 480, 820):
+        details.resize(width, details.height())
+        QApplication.processEvents()
+        item = details.table.item(0, 5)
+        rect = details.table.visualItemRect(item)
+        assert details.table.horizontalScrollBar().value() == 0
+        assert details.table.viewport().rect().contains(rect)
+        QTest.mouseClick(details.table.viewport(), Qt.LeftButton, pos=rect.center())
+        assert requests[-1][0] == item.data(Qt.UserRole)
+    assert len(requests) == 3
 
 
 def test_native_entry_routes_view_only_and_preserves_details_and_production(wav_sync):

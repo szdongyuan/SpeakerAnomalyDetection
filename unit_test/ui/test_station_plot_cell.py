@@ -21,6 +21,33 @@ def cell(qt_app):
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+def test_dispose_disconnects_geometry_updates_before_clearing_plot(qt_app, monkeypatch):
+    updates = []
+    monkeypatch.setattr(StationPlotCell, "_sync_subheader_geometry", lambda cell: updates.append(cell))
+    cell = StationPlotCell()
+    signals = (cell.subheader.resized, cell.plot_widget.getViewBox().geometryChanged)
+    try:
+        updates.clear()
+        for signal in signals:
+            signal.emit()
+        assert updates == [cell, cell]
+
+        updates.clear()
+        clear_plot = cell.clear_plot
+
+        def clear_during_resize():
+            for signal in signals:
+                signal.emit()
+            clear_plot()
+
+        monkeypatch.setattr(cell, "clear_plot", clear_during_resize)
+        cell.dispose()
+        assert not updates
+    finally:
+        cell.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 def test_axes_use_main_font_after_reconfiguring(cell):
     plot = cell.plot_widget.getPlotItem()
     for kind in ("curve", "heatmap"):
@@ -342,8 +369,11 @@ def test_header_tooltip_renders_markup_as_literal_text(cell, qt_app):
         for label in (cell.header.left, cell.header.right):
             event = QHelpEvent(QEvent.ToolTip, QPoint(1, 1), label.mapToGlobal(QPoint(1, 1)))
             QCoreApplication.sendEvent(label, event)
-            qt_app.processEvents()
-            QTest.qWait(30)
+            for _ in range(50):
+                if QToolTip.isVisible():
+                    break
+                QTest.qWait(20)
+            assert QToolTip.isVisible()
             tip = next(w for w in qt_app.allWidgets() if w.objectName() == "qtooltip_label" and w.isVisible())
             assert (tip.font().family(), tip.font().pixelSize()) == (MAIN_UI_SMALL_FONT_FAMILY_NAME, 16)
             document = QTextDocument()

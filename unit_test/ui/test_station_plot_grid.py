@@ -468,6 +468,10 @@ def test_workbench_column_tooltip_renders_elided_markup_as_literal_text(grid, qt
     pos = label.rect().center()
     try:
         QCoreApplication.sendEvent(label, QHelpEvent(QEvent.ToolTip, pos, label.mapToGlobal(pos)))
+        for _ in range(50):
+            if QToolTip.isVisible():
+                break
+            QTest.qWait(20)
         assert QToolTip.isVisible()
         document = QTextDocument()
         document.setHtml(QToolTip.text())
@@ -622,6 +626,10 @@ def test_workbench_warning_shows_short_text_and_escapes_full_tooltip(grid, qt_ap
     pos = warning.rect().center()
     try:
         QCoreApplication.sendEvent(warning, QHelpEvent(QEvent.ToolTip, pos, warning.mapToGlobal(pos)))
+        for _ in range(50):
+            if QToolTip.isVisible():
+                break
+            QTest.qWait(20)
         assert QToolTip.isVisible()
         document = QTextDocument()
         document.setHtml(QToolTip.text())
@@ -765,7 +773,11 @@ def test_actual_keyboard_and_popup_selection_emit_once(grid, qt_app):
     item = view.model().index(2, 0)
     for _ in range(2):
         box.showPopup()
-        qt_app.processEvents()
+        for _ in range(50):
+            if view.window().isVisible():
+                break
+            QTest.qWait(20)
+        assert view.window().isVisible()
         assert (view.font().family(), view.font().pixelSize()) == (MAIN_UI_SMALL_FONT_FAMILY_NAME, 12)
         viewport = view.viewport()
         text_width = max(view.fontMetrics().horizontalAdvance(text) for text, _ in options)
