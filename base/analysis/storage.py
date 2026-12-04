@@ -1,4 +1,4 @@
-"""Per-item/channel CSV persistence for overall SPL and complete curves."""
+"""Store one summary per analysis item and one complete curve per channel."""
 
 import hashlib
 import logging
@@ -8,35 +8,44 @@ from base.analysis_artifact_paths import sanitize_path_component
 from base.analysis_csv_exporter import (
     iter_curve_csv_table, loudness_summary_csv_row, sound_quality_summary_csv_row,
 )
-from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.csv_writer import write_csv_atomic
 from base.workbench_audio_paths import analysis_csv_directory
+from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 
 from .results import error_record
 
 
+SUMMARY_ARTIFACTS = {
+    "SPL": ("overall_spl_csv", "总体声压级"),
+    "LOUD": ("loudness_summary_csv", "响度汇总"),
+    **{kind: ("sound_quality_summary_csv", spec["label"] + "汇总")
+       for kind, spec in SOUND_QUALITY_ANALYSES.items()},
+}
+
+
+def _save_artifact(kind, writer, task, instance, data):
+    artifact = {"kind": kind, "status": "failed", "path": None, "error": None}
+    try:
+        artifact.update(path=writer(task, instance, data), status="saved")
+    except Exception as error:
+        logging.getLogger(__name__).exception("Cannot save %s for %s/%s", kind, task.task_id, instance.config_key)
+        artifact["error"] = error_record("saving", error)
+    return artifact
+
+
 def save_instance_artifacts(task, instance, result):
-    """Return file outcomes; the analysis thread owns the instance result."""
-    exports = []
-    if instance.analysis_type == "SPL":
-        exports.append(("overall_spl_csv", save_overall_spl))
-    elif instance.analysis_type == "LOUD":
-        exports.append(("loudness_summary_csv", save_loudness_summary))
-    elif instance.analysis_type in {"SHRP", "ROUGH"}:
-        exports.append(("sound_quality_summary_csv", save_sound_quality_summary))
-    if instance.analysis_type in {"SPL", "FFT", "FBA", "LOUD", "SHRP", "ROUGH"}:
-        exports.append(("curve_csv", save_curve))
-    artifacts = []
-    for kind, save in exports:
-        artifact = {"kind": kind, "status": "failed", "path": None, "error": None}
-        try:
-            artifact.update(path=save(task, instance, result), status="saved")
-        except Exception as error:
-            logging.getLogger(__name__).exception(
-                "Cannot save %s for %s/%s", kind, task.task_id, instance.config_key,
-            )
-            artifact["error"] = error_record("saving", error)
-        artifacts.append(artifact)
+    """Save only artifacts owned by this single channel."""
+    if instance.analysis_type in SUMMARY_ARTIFACTS or instance.analysis_type in {"FFT", "FBA"}:
+        return [_save_artifact("curve_csv", save_curve, task, instance, result)]
+    return []
+
+
+def save_summary_artifacts(task, groups):
+    artifacts = {}
+    for key, group in groups.items():
+        instance = group[0][0]
+        kind, _ = SUMMARY_ARTIFACTS[instance.analysis_type]
+        artifacts[key] = _save_artifact(kind, _write_summary, task, instance, group)
     return artifacts
 
 
@@ -50,7 +59,7 @@ def _item_file_label(config_key):
         return f"分析项_{digest}"
 
 
-def _csv_path(task, instance, suffix):
+def _csv_path(task, instance, suffix, *, shared=False):
     if not task.analysis_result_directory:
         raise ValueError("未提供 analysis_result_directory，无法保存分析 CSV")
     root = Path(task.analysis_result_directory)
@@ -62,12 +71,13 @@ def _csv_path(task, instance, suffix):
     # Windows ignores case; distinct item names may also sanitize to one label.
     if any(
         other.config_key != instance.config_key
-        and other.channel_index == instance.channel_index
         and _item_file_label(other.config_key).casefold() == label.casefold()
         for other in task.instances
     ):
         digest = hashlib.sha256(instance.config_key.encode("utf-8")).hexdigest()[:12]
         label = f"{label}_{digest}"
+    if shared:
+        return directory / f"{label}_{suffix}.csv"
     if instance.analysis_type in SOUND_QUALITY_ANALYSES:
         return directory / f"{label}_{suffix}_CH{instance.channel_index + 1}.csv"
     return directory / f"{label}_CH{instance.channel_index + 1}_{suffix}.csv"
@@ -78,12 +88,13 @@ def _csv_unit(unit):
     return f"dB({unit[-1]})" if unit in ("dBA", "dBB", "dBC", "dBD") else unit
 
 
-def save_overall_spl(task, instance, result):
-    path = _csv_path(task, instance, "总体值")
+def _overall_spl_row(instance, result):
     metrics = result["metrics"]
     scalar = str(instance.parameters.get("limit_metric", "curve_y") or "curve_y").lower() == "overall_spl"
     scalar_enabled = scalar and bool(instance.parameters.get("limit_checked"))
     unit = _csv_unit(metrics["unit"])
+    if unit == "dB":
+        unit = "dB(Z)"  # Shared archives also contain old unqualified SPL columns interpreted as A.
     judgement = "未启用"
     if scalar_enabled:
         judgement = result["judgement"] if result["judgement_status"] == "completed" else "判定失败"
@@ -94,8 +105,7 @@ def save_overall_spl(task, instance, result):
         metrics.get("overall_upper_limit") if scalar_enabled else None,
         judgement,
     ]
-    write_csv_atomic(path, header, [row])
-    return str(path)
+    return header, row
 
 
 def save_curve(task, instance, result):
@@ -120,16 +130,25 @@ def save_curve(task, instance, result):
     return str(path)
 
 
-def save_loudness_summary(task, instance, result):
-    header, row = loudness_summary_csv_row(instance.parameters, result)
-    path = _csv_path(task, instance, "汇总")
-    write_csv_atomic(path, header, [row])
-    return str(path)
-
-
-def save_sound_quality_summary(task, instance, result):
-    spec = SOUND_QUALITY_ANALYSES[instance.analysis_type]
-    header, row = sound_quality_summary_csv_row(instance.analysis_type, instance.parameters, result)
-    path = _csv_path(task, instance, spec["label"] + "汇总")
-    write_csv_atomic(path, ["通道", *header], [[f"CH{instance.channel_index + 1}", *row]])
+def _write_summary(task, instance, group):
+    kind = instance.analysis_type
+    _, suffix = SUMMARY_ARTIFACTS[kind]
+    path = _csv_path(task, instance, suffix, shared=True)
+    # A failed loudness judgement has no limit unit or bounds of its own.
+    # Its empty limit cells share the unit of the judged channels in this item.
+    limit_unit = next((r["metrics"]["limit_unit"] for _, r in group if r["metrics"].get("limit_unit")), None)
+    rows = []
+    columns = None
+    for channel, result in sorted(group, key=lambda pair: pair[0].channel_index):
+        if kind == "SPL":
+            header, row = _overall_spl_row(channel, result)
+        elif kind == "LOUD":
+            header, row = loudness_summary_csv_row(channel.parameters, result, default_limit_unit=limit_unit)
+        else:
+            header, row = sound_quality_summary_csv_row(kind, channel.parameters, result)
+        if columns is not None and header != columns:
+            raise ValueError("同一分析项的通道汇总列或单位不一致")
+        columns = header
+        rows.append([f"CH{channel.channel_index + 1}", *row])
+    write_csv_atomic(path, ["通道", *columns], rows)
     return str(path)

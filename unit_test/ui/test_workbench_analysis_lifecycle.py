@@ -361,7 +361,7 @@ def test_real_workers_reused_resized_and_closed_by_window(startup, monkeypatch, 
         assert result["instance_results"][0]["metrics"]["overall_spl"] == pytest.approx(50.9691, abs=0.01)
         output = tmp_path / "results" / "csv" / wav.stem
         assert set((tmp_path / "results").rglob("*.csv")) == {
-            output / "SPL_CH1_总体值.csv", output / "SPL_CH1_曲线.csv",
+            output / "SPL_总体声压级.csv", output / "SPL_CH1_曲线.csv",
         }
     finally:
         window.close()

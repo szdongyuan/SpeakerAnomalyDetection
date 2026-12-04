@@ -16,7 +16,7 @@ from .evaluation import evaluate_instance
 from .results import (
     calculation_payload, error_record, instance_result, plain_data, task_result,
 )
-from .storage import save_instance_artifacts
+from .storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
 from .wav_input import load_task_wav, resolve_calibration, sample_window
 
 
@@ -45,6 +45,7 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
         return task_result(task, [], error_record("wav_read", error))
     context = TaskComputeContext() if reuse_computations else None
     pending = []
+    summary_groups = {}
     last_required = max((i for i, item in enumerate(task.instances)
                          if item.parameters.get("limit_checked", False)), default=-1)
     try:
@@ -74,6 +75,8 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                 })
             if result["execution_status"] != "分析完成" or not task.persist_artifacts:
                 continue
+            if instance.analysis_type in SUMMARY_ARTIFACTS:
+                summary_groups.setdefault(instance.config_key, []).append((instance, result))
             if save_executor is None:
                 result["artifacts"] = save_instance_artifacts(task, instance, result)
             else:
@@ -82,6 +85,14 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                 )))
         for result, future in pending:
             result["artifacts"] = future.result()
+        if summary_groups:
+            if save_executor is None:
+                summaries = save_summary_artifacts(task, summary_groups)
+            else:
+                summaries = save_executor.submit(save_summary_artifacts, task, summary_groups).result()
+            for key, group in summary_groups.items():
+                for _, result in group:
+                    result["artifacts"].insert(0, summaries[key].copy())
         return plain_data(task_result(task, results))
     finally:
         # Also drain on calculation/callback/submission failure: no writes may

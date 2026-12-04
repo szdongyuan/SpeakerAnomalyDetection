@@ -386,6 +386,11 @@ def _read_spl_csv(item):
             reader = csv.DictReader(stream)
             columns, unit = resolve_overall_spl_csv_columns(reader.fieldnames)
             value_column, lower_column, upper_column = columns
+            if lower_column not in reader.fieldnames:
+                lower_column = f"下限{unit}"
+            if upper_column not in reader.fieldnames:
+                upper_column = f"上限{unit}"
+            verdict_column = "判定结果" if "判定结果" in reader.fieldnames else "result"
             voltage_column = "电压" if "电压" in reader.fieldnames else "输入电压"
             for index, row in enumerate(reader):
                 if index == 0 and voltage_column in reader.fieldnames:
@@ -394,7 +399,7 @@ def _read_spl_csv(item):
                 channel = _physical_channel_name(channel if label else row.get("通道"))
                 value = _format_number(row.get(value_column))
                 cell = _ScalarCell(
-                    value or "—", str(row.get("result") or "").strip().upper(),
+                    value or "—", str(row.get(verdict_column) or "").strip().upper(),
                     _format_number(row.get(lower_column)), _format_number(row.get(upper_column)),
                 )
                 if label:
