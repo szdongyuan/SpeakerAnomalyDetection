@@ -674,6 +674,36 @@ def test_saved_missing_soundcard_never_uses_legacy_fallback_and_can_be_reselecte
     assert device.snapshot.channels == (0, 1, 2)
 
 
+def test_duplicate_inputs_explain_why_workbench_cannot_record(startup):
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    startup.bridge.change_worker(1)
+    request, callback = startup.bridge.probes[-1]
+    callback(SoundcardPrepareResult(request.probe_id, 1, detail="duplicate input", ambiguous=True))
+    state = window.workbench_recording_device.configuration_state(window.mic)
+    assert state.status == "unavailable" and not state.hardware_channels()
+    assert "同名输入设备" in state.detail
+
+
+def test_configuration_reports_incomplete_saved_identity_as_unavailable(startup):
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    device = window.workbench_recording_device
+    device.select_soundcard(("Microphone", ""))
+    state = device.configuration_state(None)
+    assert state.status == "unavailable"
+    assert state.detail == device.detail
+    assert state.hardware_channels() == []
+
+
+def test_pending_soundcard_does_not_reuse_same_name_from_another_host_api(startup):
+    window = startup.launch(lambda _: ("Engineer", "test"))
+    device = window.workbench_recording_device
+    device.select_soundcard(("Microphone", "WASAPI"))
+    state = device.configuration_state({"name": "Microphone", "hostapi": 0, "hostapi_name": "MME"})
+    assert state.status == "preparing"
+    assert state.device_ref is None
+    assert state.hardware_channels() == []
+
+
 def test_startup_probe_uses_same_saved_identity_as_legacy_restore(startup, monkeypatch):
     startup.path.write_text(json.dumps({"api_name": "WASAPI", "mic_name": "Default", "mic_channels": [2]}))
     enumerate_devices = hardware_selection._enumerate_devices
@@ -772,9 +802,14 @@ def test_ve_prewarms_discovered_full_inventory_at_profile_rate_before_login(star
         assert request.sample_rate == 44100
         assert request.signature[-2:] == (-0.5, 0.5)
         assert device.snapshot is None
+        preparing = device.configuration_state(window.mic)
+        assert preparing.status == "preparing" and not preparing.hardware_channels()
         bridge.finish_prewarm()
         assert device.snapshot.ve_signature == request.signature
         assert device.snapshot.physical_to_column == {7: 0, 1: 1, 4: 2}
+        state = device.configuration_state(window.mic)
+        assert state.status == "ready" and state.device_ref == "vkinging:test-machine-1"
+        assert state.channels == (7, 1, 4)
         assert not device.login_ready
         return "Engineer", "test"
 
@@ -790,6 +825,12 @@ def test_ve_prewarms_discovered_full_inventory_at_profile_rate_before_login(star
     assert device.snapshot is prepared and bridge.retained_ve_signature != prepared.ve_signature
     bridge.retained_ve_signature = prepared.ve_signature
     assert device.snapshot is prepared
+
+    device.prepare_ve({**inventory, "available": False}, "test-offline")
+    assert device.configuration_state(window.mic).status == "unavailable"
+    assert device.configuration_state(window.mic).hardware_channels() == []
+    device.prepare_ve(inventory, "test-reconnected")
+    assert device.configuration_state(window.mic).status == "ready"
 
     bridge.change_worker(1, "unavailable")
     assert device.snapshot is None

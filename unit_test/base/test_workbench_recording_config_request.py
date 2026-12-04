@@ -17,7 +17,12 @@ from unit_test.base.workbench_config_fixtures import write_workbench_files
 @pytest.fixture
 def loaded(tmp_path):
     files = write_workbench_files(tmp_path)
-    return load_workbench_configuration(files["programs"], files["queues"], files["layout"])
+    config = load_workbench_configuration(files["programs"], files["queues"], files["layout"])
+    context = config.recording.context
+    stations = tuple(replace(station, channels=tuple(replace(channel, hardware_channel=replace(
+        channel.hardware_channel, device_ref="vkinging:test-machine-1")) for channel in station.channels))
+        for station in context.stations)
+    return replace(config, recording=replace(config.recording, context=replace(context, stations=stations)))
 
 
 @pytest.fixture

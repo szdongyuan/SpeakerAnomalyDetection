@@ -1,11 +1,12 @@
 """GUI-thread preparation and immutable capture capabilities for the workbench."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
 from base.recording_process_protocol import FrozenConfig, SoundcardPrepareRequest, VePrewarmRequest
+from base.recording_device_state import RecordingDeviceState
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class WorkbenchRecordingDevice(QObject):
         self._closed = False
         self._login_ready = False
         self._snapshot = None
+        self._status = "preparing"
         self._soundcard_identity = None
         self._soundcard_pending = None
         self._soundcard_needs_probe = False
@@ -68,9 +70,28 @@ class WorkbenchRecordingDevice(QObject):
     def ve_signature(self):
         return self._ve_request.signature if self._ve_request is not None else None
 
-    def _publish(self, snapshot, detail):
-        if (self._snapshot, self.detail) != (snapshot, detail):
-            self._snapshot, self.detail = snapshot, detail
+    def configuration_state(self, selected_device):
+        if self._closed:
+            return RecordingDeviceState(status="closed", detail=self.detail)
+        snapshot = self.snapshot
+        if snapshot is not None:
+            return RecordingDeviceState.from_device(snapshot.device, channels=snapshot.channels)
+        if self._soundcard_identity is None and not self._ve_selected and self._status == "unavailable":
+            return RecordingDeviceState(status="unavailable", detail=self.detail)
+        state = RecordingDeviceState.from_device(selected_device)
+        if self._soundcard_identity is not None and self._soundcard_identity[0] is not None:
+            selected = selected_device or {}
+            if self._soundcard_identity != (selected.get("name"), selected.get("hostapi_name")):
+                state = RecordingDeviceState(device_name=self._soundcard_identity[0])
+        if state.device_ref is None and self._soundcard_identity is None and not self._ve_selected:
+            return RecordingDeviceState()
+        status = "preparing" if self._status == "ready" else self._status
+        return replace(state, channels=(), status=status, detail=self.detail)
+
+    def _publish(self, snapshot, detail, *, status=None):
+        status = status or ("ready" if snapshot is not None else "preparing")
+        if (self._snapshot, self.detail, self._status) != (snapshot, detail, status):
+            self._snapshot, self.detail, self._status = snapshot, detail, status
             self.changed.emit()
 
     def _clear_selection(self):
@@ -91,7 +112,7 @@ class WorkbenchRecordingDevice(QObject):
             return
         self._clear_selection()
         if identity is not None and not all(isinstance(value, str) and value.strip() for value in identity):
-            self._publish(None, "已保存的声卡身份不完整，请在硬件设置中重新选择输入设备。")
+            self._publish(None, "已保存的声卡身份不完整，请在硬件设置中重新选择输入设备。", status="unavailable")
             return
         self._soundcard_identity = identity if identity is not None else (None, None)
         self._soundcard_needs_probe = True
@@ -109,7 +130,7 @@ class WorkbenchRecordingDevice(QObject):
             return "invalid"
         self._ve_request = None
         if not device.get("available"):
-            self._publish(None, "VE 输入设备不可用，请检查连接或在硬件设置中重新选择。")
+            self._publish(None, "VE 输入设备不可用，请检查连接或在硬件设置中重新选择。", status="unavailable")
             return "invalid"
         try:
             config = self._load_ve_profile(device)
@@ -118,7 +139,7 @@ class WorkbenchRecordingDevice(QObject):
                 config["sample_rate"], attempt=1)
         except (KeyError, TypeError, ValueError, OSError) as exc:
             self._logger.warning("Workbench VE configuration failed for %s: %s", device.get("machine_id"), exc)
-            self._publish(None, "VE 输入设备配置不可用，请检查硬件设置。")
+            self._publish(None, "VE 输入设备配置不可用，请检查硬件设置。", status="unavailable")
             return "invalid"
         result = self._prewarm_ve(device, self._ve_request.channels, source, request=self._ve_request)
         self.refresh()
@@ -140,7 +161,7 @@ class WorkbenchRecordingDevice(QObject):
         signature = request.signature
         admission = self._lifetime.admission_for(signature)
         if admission == "failed_signature":
-            self._publish(None, "VE 设备初始化失败，请检查硬件设置。")
+            self._publish(None, "VE 设备初始化失败，请检查硬件设置。", status="unavailable")
         elif admission == "pending" or status.state != "ready":
             self._publish(None, "VE 设备正在初始化…")
         else:
@@ -173,9 +194,13 @@ class WorkbenchRecordingDevice(QObject):
                 return
         self._logger.warning("Workbench soundcard preparation failed for %r: %s",
                              self._soundcard_identity, result.detail or "unexpected input identity")
-        detail = ("默认声卡不可用，请在硬件设置中选择输入设备。" if request.name is None
-                  else f"已保存的声卡 {request.name} 不可用，请在硬件设置中重新选择输入设备。")
-        self._publish(None, detail)
+        if result.ambiguous:
+            detail = "同一音频接口下有多个同名输入设备。请先断开重复设备或为设备改名，再重新选择。"
+        elif request.name is None:
+            detail = "默认声卡不可用，请在硬件设置中选择输入设备。"
+        else:
+            detail = f"已保存的声卡 {request.name} 不可用，请在硬件设置中重新选择输入设备。"
+        self._publish(None, detail, status="unavailable")
 
     def _on_worker_status(self, status):
         if self._closed or status.generation < self._worker.generation:
@@ -200,4 +225,4 @@ class WorkbenchRecordingDevice(QObject):
         if not self._closed:
             self._closed = True
             self._clear_selection()
-            self._publish(None, "应用正在退出。")
+            self._publish(None, "应用正在退出。", status="closed")

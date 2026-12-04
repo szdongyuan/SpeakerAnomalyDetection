@@ -1,8 +1,12 @@
 """Resolve ordinary input identity without owning or refreshing native audio."""
 
 
-def _identity_error(snapshot, reason):
-    return ValueError(
+class AmbiguousInputDevice(ValueError):
+    """More than one input has the requested device and Host API names."""
+
+
+def _identity_error(snapshot, reason, error_type=ValueError):
+    return error_type(
         f"input device {snapshot['name']!r} on HostAPI {snapshot.get('hostapi_name', snapshot['hostapi'])!r}: "
         f"{reason}; reselect the input device.")
 
@@ -44,9 +48,10 @@ def resolve_input_device(backend, snapshot, channels):
                if device.get("name") == snapshot["name"]
                and int(device.get("max_input_channels", 0)) > 0
                and apis[device["hostapi"]]["name"] == snapshot["hostapi_name"]]
-    if len(matches) != 1:
-        reason = "exact input identity is missing" if not matches else "exact input identity is ambiguous"
-        raise _identity_error(snapshot, reason)
+    if not matches:
+        raise _identity_error(snapshot, "exact input identity is missing")
+    if len(matches) > 1:
+        raise _identity_error(snapshot, "exact input identity is ambiguous", AmbiguousInputDevice)
     current = matches[0]
     if max(channels) >= int(current["max_input_channels"]):
         raise _identity_error(snapshot, "no longer supports selected channels")

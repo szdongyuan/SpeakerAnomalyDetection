@@ -4,6 +4,7 @@ from copy import deepcopy
 from uuid import uuid4
 
 from base.analysis_segments import normalize_segmented_analysis
+from base.recording_device_state import RecordingDeviceState
 
 
 SIGNAL_TYPES = {"sound_pressure": "声学（麦克风）", "acceleration": "振动（加速度）"}
@@ -89,6 +90,8 @@ def normalize_project(project):
         station["station_name"] = station["station_name"].strip()
         for channel in station["channels"]:
             channel["channel_name"] = channel["channel_name"].strip()
+            if "device_name" in channel["hardware_channel"]:
+                channel["hardware_channel"]["device_name"] = channel["hardware_channel"]["device_name"].strip()
     for condition in result["conditions"]:
         for key in ("condition_name", "trigger_state", "test_queue"):
             condition[key] = condition[key].strip()
@@ -98,21 +101,4 @@ def normalize_project(project):
 
 def hardware_channels(device):
     """Read the existing device snapshot only; never open or rescan hardware."""
-    if not device:
-        return []
-    if device.get("backend") == "vkinging":
-        identity = device.get("machine_id")
-        if not identity:
-            return []
-        ref = f"vkinging:{identity}"
-    else:
-        name = device.get("name")
-        if not name:
-            return []
-        ref = f"sounddevice:{device.get('hostapi', '')}:{name}"
-    indices = device.get("physical_channels")
-    if indices is None:
-        indices = range(int(device.get("max_input_channels", 0)))
-    return [{"device_ref": ref, "physical_channel_index": index,
-             "label": f"{device.get('name', identity if device.get('backend') == 'vkinging' else ref)} / 物理CH{index + 1}"}
-            for index in indices]
+    return RecordingDeviceState.from_device(device).hardware_channels()

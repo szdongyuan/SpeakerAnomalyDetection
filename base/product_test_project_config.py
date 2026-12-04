@@ -5,8 +5,9 @@ from pathlib import PureWindowsPath
 
 from base.load_config import LoadUiConfig
 from base.product_test.config_model import (
-    RUNTIME_UNAVAILABLE, copy_project, default_project, hardware_channels, normalize_project,
+    RUNTIME_UNAVAILABLE, copy_project, default_project, normalize_project,
 )
+from base.recording_device_state import RecordingDeviceState
 from base.product_test.config_validation import validate_structure, validate_references
 from base.test_queue_catalog import load_queue_info, resolve_queue_path
 from consts import error_code
@@ -27,11 +28,12 @@ def iter_test_conditions(project):
 class ProductTestProjectConfigManager:
     def __init__(self, program_dir=PRODUCT_TEST_PROGRAM_DIR,
                  registry_path=PRODUCT_TEST_PROGRAM_REGISTRY_PATH,
-                 queue_registry_path=SEQUENCE_CONFIG_REGISTRY_PATH, *, input_device_provider=None):
+                 queue_registry_path=SEQUENCE_CONFIG_REGISTRY_PATH, *, input_device_provider=None, input_state_provider=None):
         self.program_dir = os.path.abspath(program_dir)
         self.registry_path = os.path.abspath(registry_path)
         self.queue_registry_path = os.path.abspath(queue_registry_path)
         self.input_device_provider = input_device_provider
+        self.input_state_provider = input_state_provider
 
     default_project = staticmethod(default_project)
 
@@ -86,9 +88,14 @@ class ProductTestProjectConfigManager:
             return error_code.INVALID_DATA_LOADING, "\n".join(errors)
         return error_code.OK, data
 
-    def get_hardware_channels(self):
+    def get_hardware_state(self):
+        if self.input_state_provider is not None:
+            return self.input_state_provider()
         device = self.input_device_provider() if self.input_device_provider else None
-        return hardware_channels(device)
+        return RecordingDeviceState.from_device(device)
+
+    def get_hardware_channels(self):
+        return self.get_hardware_state().hardware_channels()
 
     def load_queue_catalog(self, queue_names=None):
         registry = LoadUiConfig._load_sequence_config_registry(self.queue_registry_path)
@@ -107,18 +114,15 @@ class ProductTestProjectConfigManager:
                 errors.append(name_error)
             catalog = self.load_queue_catalog() if queue_catalog is None else queue_catalog
             errors.extend(validate_references(project, catalog))
-            available = self.get_hardware_channels()
-            keys = {(x["device_ref"], x["physical_channel_index"]) for x in available}
-            devices = {x["device_ref"] for x in available}
+            state = self.get_hardware_state()
             for station in project["stations"]:
                 for col, channel in enumerate(station["channels"], 1):
                     hw = channel["hardware_channel"]
-                    key = (hw["device_ref"], hw["physical_channel_index"])
                     label = f"{station['station_name']} WAV第{col}通道"
-                    if hw["device_ref"] in devices and key not in keys:
-                        errors.append(f"{label}超出已知硬件通道范围")
-                    elif key not in keys:
+                    if state.status != "ready" or not state.matches(hw["device_ref"]):
                         warnings.append(f"{label}硬件引用未核实（设备未连接或不在当前硬件目录中）")
+                    elif hw["physical_channel_index"] not in state.channels:
+                        errors.append(f"{label}超出已知硬件通道范围")
         return {"can_save": not errors, "save_errors": errors,
                 "is_usable": False, "is_test_mode_usable": False,
                 "use_errors": errors + [RUNTIME_UNAVAILABLE], "use_warnings": warnings,
@@ -135,6 +139,18 @@ class ProductTestProjectConfigManager:
         except ValueError as error:
             return False, str(error)
         project = normalize_project(project_data)
+        # Names are display snapshots; only an exact hardware binding can refresh one.
+        device_names = {
+            (entry["device_ref"], entry["physical_channel_index"]): entry["device_name"]
+            for entry in self.get_hardware_channels()
+            if "device_name" in entry
+        }
+        for station in project["stations"]:
+            for channel in station["channels"]:
+                hardware = channel["hardware_channel"]
+                key = hardware["device_ref"], hardware["physical_channel_index"]
+                if key in device_names:
+                    hardware["device_name"] = device_names[key]
         project_id = project["project_id"]
         target_file = project["project_name"] + ".json"
         for entry in registry["configs"]:

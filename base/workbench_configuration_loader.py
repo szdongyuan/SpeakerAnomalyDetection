@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 from base.product_test.config_model import execution_settings
+from base.recording_device_state import compatible_station_refs
 
 from base.recording_preview_config import resolve_recording_preview_time_mode
 from base.workbench_analysis_config import AnalysisTestQueue, WorkbenchAnalysisConfig
@@ -198,7 +199,7 @@ def _load_station(data, path: Path, index: int) -> WorkbenchStation:
         for channel_index, channel in enumerate(channel_data)
     )
     _unique((channel.channel_id for channel in channels), path, f"{field}.channels.channel_id")
-    if len({channel.hardware_channel.device_ref for channel in channels}) > 1:
+    if not compatible_station_refs(channel.hardware_channel.device_ref for channel in channels):
         raise WorkbenchConfigurationError(
             f"{path}: {field}.channels.hardware_channel.device_ref must be consistent "
             "within a station"

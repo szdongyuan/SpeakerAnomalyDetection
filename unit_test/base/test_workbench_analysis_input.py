@@ -48,8 +48,54 @@ def test_precheck_ve_uses_selected_wav_channel_not_all_recorded_channels(selecte
 def setup(tmp_path):
     def load(*, all_stations=False):
         files = write_workbench_files(tmp_path, all_stations=all_stations)
+        product = json.loads(files['product'].read_text(encoding='utf-8'))
+        for station in product['stations']:
+            for channel in station['channels']:
+                channel['hardware_channel']['device_ref'] = 'vkinging:test-machine-1'
+        files['product'].write_text(json.dumps(product, ensure_ascii=False), encoding='utf-8')
         return load_workbench_configuration(files['programs'], files['queues'], files['layout'])
     return load
+
+
+def test_mixed_legacy_and_stable_bindings_use_one_captured_device(tmp_path):
+    from base.recording_device_state import recording_device_ref
+    from base.workbench_recording_request import WorkbenchRecordingRequestError
+
+    files = write_workbench_files(tmp_path)
+    product = json.loads(files['product'].read_text(encoding='utf-8'))
+    info = dict(backend='sounddevice', name='USB Mic', hostapi=1, hostapi_name='WASAPI',
+                index=1, max_input_channels=8)
+    stable = recording_device_ref(info)
+    legacy = 'sounddevice:1:USB Mic'
+    for station in product['stations']:
+        for index, channel in enumerate(station['channels']):
+            channel['hardware_channel']['device_ref'] = stable if index else legacy
+    files['product'].write_text(json.dumps(product), encoding='utf-8')
+    config = load_workbench_configuration(files['programs'], files['queues'], files['layout'])
+
+    def request(device_info):
+        device = WorkbenchRecordingDeviceSnapshot('probe', 1, FrozenConfig.snapshot(device_info), tuple(range(8)), 48000)
+        return build_recording_request(config.recording, 'c1', device, 'take', recorded_at=datetime(2026, 12, 4),
+                                       product_model='motor', sample_number='1')
+
+    context = make_analysis_recording_context(config.analysis, 'v1', request(info))
+    assert {c.device_ref for plan in context.station_plans for c in plan.channels} == {stable}
+    completion = WorkbenchRecordingCompletion('take', context.project_id, 'c1', 48000, 120000, tuple(
+        StationWav(plan.station_id, str(tmp_path / (plan.station_id + '.wav')), plan.channels)
+        for plan in context.station_plans))
+    payload = build_analysis_payload([WorkbenchAnalysisInput(context, completion)])
+    assert {station['device_ref'] for station in payload['stations']} == {stable}
+    with pytest.raises(WorkbenchRecordingRequestError, match='不匹配'):
+        request({**info, 'hostapi': 2})  # Only the legacy channels need reselection.
+    with pytest.raises(WorkbenchRecordingRequestError, match='不匹配'):
+        request({**info, 'hostapi_name': 'MME'})
+
+    for station in product['stations']:
+        for channel in station['channels']:
+            channel['hardware_channel']['device_ref'] = stable
+    files['product'].write_text(json.dumps(product), encoding='utf-8')
+    config = load_workbench_configuration(files['programs'], files['queues'], files['layout'])
+    assert make_analysis_recording_context(config.analysis, 'v2', request({**info, 'hostapi': 2})).station_plans
 
 
 @pytest.fixture

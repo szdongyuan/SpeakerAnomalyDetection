@@ -52,3 +52,16 @@ def test_legacy_request_keeps_strict_numeric_api(selected):
     selected.pop("hostapi_name")
     with pytest.raises(ValueError, match="identity changed at index 7: hostapi"):
         resolve_input_device(backend_for([{**selected, "hostapi": 0}]), selected, (2,))
+
+
+@pytest.mark.parametrize("use_default", [False, True])
+def test_workbench_probe_rejects_ambiguous_identity_even_for_default_input(selected, use_default):
+    from base.recording_process_protocol import SoundcardPrepareRequest
+    from base.recording_worker import _probe_soundcard
+
+    backend = backend_for([{**selected, "hostapi": 0}, {**selected, "index": 2, "hostapi": 0}])
+    backend.default = SimpleNamespace(_default_device=(selected["index"], None))
+    request = (SoundcardPrepareRequest("probe") if use_default else
+               SoundcardPrepareRequest("probe", selected["name"], selected["hostapi_name"]))
+    with pytest.raises(ValueError, match="ambiguous"):
+        _probe_soundcard(backend, request, 1)

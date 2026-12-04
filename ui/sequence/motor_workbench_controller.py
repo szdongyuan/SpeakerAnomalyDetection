@@ -66,7 +66,7 @@ class WorkbenchRecordingPorts:
     hardware_available: Callable[[WorkbenchRecordingDeviceSnapshot], bool]
     read_wav_identity: Callable[[], tuple[str, str, str]]
     set_button_state: Callable[[bool, str, bool], None]
-    notify_error: Callable[[str], None]
+    notify_error: Callable[[str | WorkbenchRecordingRequestError], None]
     completed: Callable[[WorkbenchRecordingCompletion], None]
     notify_cleanup_error: Callable[[str], None]
     submit_archive: Callable[[WorkbenchRecordingCompletion, str, date, Callable[[str, Exception | None], None]], None]
@@ -1079,7 +1079,7 @@ class MotorWorkbenchController:
                 ve_calibration_store=ports.ve_calibration_store,
             )
         except WorkbenchRecordingRequestError as exc:
-            self._reject_recording(attempt, str(exc))
+            self._reject_recording(attempt, exc)
             return
 
         attempt = replace(attempt, analysis_context=make_analysis_recording_context(
@@ -1175,7 +1175,8 @@ class MotorWorkbenchController:
         logging.getLogger("core").warning("Workbench recording %s: %s", attempt.request_id, detail)
         if not self._recording.is_closing():
             if attempt.execution_token is not None:
-                self._recording.notify_cleanup_error(detail)
+                message = detail.user_message if isinstance(detail, WorkbenchRecordingRequestError) else detail
+                self._recording.notify_cleanup_error(message)
             else:
                 self._recording.notify_error(detail)
 
