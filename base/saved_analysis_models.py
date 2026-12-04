@@ -83,13 +83,4 @@ class SavedSelectionResult:
     issues: tuple = ()
 
 
-# Saved-file schemas may outlive or precede the installed calculation backends.
-
-SAVED_SOUND_QUALITY_ANALYSES = {
-    **SOUND_QUALITY_ANALYSES,
-    "FLUC": {
-        "label": "波动度", "unit": "vacil", "default_metric": "f90_vacil_hms",
-        "metrics": (("f90_vacil_hms", "波动度90百分位值"),
-                    ("f_mean_vacil_hms", "平均波动度"), ("f_max_vacil_hms", "最大波动度")),
-    },
-}
+SAVED_SOUND_QUALITY_ANALYSES = SOUND_QUALITY_ANALYSES

@@ -37,57 +37,22 @@ from scipy import interpolate as scipy_interpolate
 from scipy import ndimage as scipy_ndimage
 from scipy import signal as scipy_signal
 
+from consts.acoustic_analysis.specific_consts.fluctuation_consts import (
+    ASSUMED_ORDERS, A_THRESHOLD, BLOCK_SIZE, CALIBRATION_FACTOR_C_F, CARRIER_REFERENCE_HZ,
+    CARRIER_WEIGHT_EXPONENT, CARRIER_WEIGHT_SCALE, DOWNSAMPLE_FACTOR, DUPLICATE_TOLERANCE_HZ,
+    EDGE_ZEROS, ENVELOPE_BLOCK_SIZE, ENVELOPE_SAMPLE_RATE_HZ, ERROR_GRID_HZ, HARMONIC_TOLERANCE,
+    HOP_SIZE, HSA_MAX_BINS, LINE_RELATIVE_THRESHOLD, MAX_HARMONIC_ORDER,
+    MIN_ANALYSIS_DURATION_S, MIN_INTERVAL_END, MIN_MODULATION_RATE_HZ, MIN_QUIET_LENGTH,
+    MIN_RELATIVE_STD, MODULATION_RESOLUTION_HZ, NEWTON_DAMPING, NEWTON_DELTA,
+    NEWTON_MAX_ITERATIONS, NEWTON_STEP_CAP, NEWTON_TOLERANCE, OUTPUT_SAMPLE_RATE_HZ,
+    PEAK_ABSOLUTE_THRESHOLD, PEAK_RELATIVE_THRESHOLD, PROMINENCE_THRESHOLD_VACIL,
+    QUIET_THRESHOLD_RATIO, REGRESSION_EDGE, REPRESENTATIVE_PERCENTILE, SILENT_ENVELOPE_PA,
+    SMOOTHING_LENGTH, SMOOTHING_TAU_S, SPREAD_EXPONENT_CENTER, SPREAD_EXPONENT_OFFSET,
+    SPREAD_EXPONENT_SCALE, SPREAD_EXPONENT_SLOPE, SPREAD_MEDIAN_LENGTH, TRANSIENT_SKIP_SAMPLES,
+    W_BW_EXPONENT, W_BW_SCALE, W_F_MAX_HZ, W_Q1_HIGH, W_Q1_LOW, W_Q2_HIGH, W_Q2_LOW,
+)
+
 from . import ecma418_2_hearing_model as hearing_model
-
-BLOCK_SIZE = 65536
-HOP_SIZE = 16384
-DOWNSAMPLE_FACTOR = 32
-ENVELOPE_SAMPLE_RATE_HZ = hearing_model.SAMPLE_RATE_HZ / DOWNSAMPLE_FACTOR
-ENVELOPE_BLOCK_SIZE = BLOCK_SIZE // DOWNSAMPLE_FACTOR
-MODULATION_RESOLUTION_HZ = ENVELOPE_SAMPLE_RATE_HZ / ENVELOPE_BLOCK_SIZE
-
-_EDGE_ZEROS = ENVELOPE_BLOCK_SIZE // 32
-_SMOOTHING_LENGTH = ENVELOPE_BLOCK_SIZE // 64 + 1
-_MIN_QUIET_LENGTH = ENVELOPE_BLOCK_SIZE * 5 // 32
-_MIN_INTERVAL_END = ENVELOPE_BLOCK_SIZE // 4 - 1
-_REGRESSION_EDGE = ENVELOPE_BLOCK_SIZE * 5 // 1024
-_MIN_RELATIVE_STD = 1e-3
-_SILENT_ENVELOPE_PA = 5e-6
-_QUIET_THRESHOLD_RATIO = 0.01
-
-_HSA_MAX_BINS = 49
-_PEAK_RELATIVE_THRESHOLD = 1e-3
-_PEAK_ABSOLUTE_THRESHOLD = 0.15
-_ERROR_GRID_HZ = 0.25 * 2.0 ** ((np.arange(1, 17) - 2) / 3.0)
-_DUPLICATE_TOLERANCE_HZ = 1.25 * MODULATION_RESOLUTION_HZ
-_LINE_RELATIVE_THRESHOLD = 0.05
-
-_W_Q1_LOW = 0.33048
-_W_Q2_LOW = 0.85902
-_W_Q1_HIGH = 0.21792
-_W_Q2_HIGH = 4.6728
-_W_F_MAX_HZ = 4.8659
-
-_NEWTON_DELTA = 1e-5
-_NEWTON_STEP_CAP = 2e-4
-_NEWTON_TOLERANCE = 1e-7
-_NEWTON_MAX_ITERATIONS = 40
-_MIN_MODULATION_RATE_HZ = 0.125
-
-_MAX_HARMONIC_ORDER = 5
-_ASSUMED_ORDERS = (1, 2, 3)
-_HARMONIC_TOLERANCE = 0.04
-_W_BW_SCALE = 0.79577
-_W_BW_EXPONENT = 0.43461
-_A_THRESHOLD = 5.2519
-
-OUTPUT_SAMPLE_RATE_HZ = 50.0
-CALIBRATION_FACTOR_C_F = 0.003840572
-_SPREAD_MEDIAN_LENGTH = 71
-_SMOOTHING_TAU_S = 0.75
-TRANSIENT_SKIP_SAMPLES = 36
-PROMINENCE_THRESHOLD_VACIL = 0.2
-REPRESENTATIVE_PERCENTILE = 90.0
 
 _EPS0 = np.finfo(np.float64).eps
 
@@ -146,14 +111,14 @@ def _analysis_window_bounds(envelope: np.ndarray) -> Optional[Tuple[int, int]]:
     """Clause 9.1.3: return (n1, n2) of the analysis window or None for a quieter block."""
 
     size = ENVELOPE_BLOCK_SIZE
-    smoothed = np.round(scipy_ndimage.median_filter(envelope, size=_SMOOTHING_LENGTH, mode="nearest"), 8)
-    n_begin = n_end = _EDGE_ZEROS
+    smoothed = np.round(scipy_ndimage.median_filter(envelope, size=SMOOTHING_LENGTH, mode="nearest"), 8)
+    n_begin = n_end = EDGE_ZEROS
     smoothed = smoothed * _rectangular_window(n_begin, n_end)
     envelope_max = float(np.max(smoothed))
-    if envelope_max <= _SILENT_ENVELOPE_PA:
+    if envelope_max <= SILENT_ENVELOPE_PA:
         return None
 
-    threshold = round(_QUIET_THRESHOLD_RATIO * envelope_max, 8)
+    threshold = round(QUIET_THRESHOLD_RATIO * envelope_max, 8)
     loud = smoothed >= threshold
     loud_indexes = np.flatnonzero(loud)
     n_begin = int(loud_indexes[0])
@@ -167,26 +132,26 @@ def _analysis_window_bounds(envelope: np.ndarray) -> Optional[Tuple[int, int]]:
     if run_starts.size:
         lengths = run_ends - run_starts + 1
         longest = int(np.argmax(lengths))
-        if lengths[longest] > _MIN_QUIET_LENGTH:
+        if lengths[longest] > MIN_QUIET_LENGTH:
             quiet_begin, quiet_end = int(run_starts[longest]), int(run_ends[longest])
-            left_length = quiet_begin - (n_begin + _EDGE_ZEROS)
-            right_length = (size - 1 - n_end - _EDGE_ZEROS) - quiet_end
+            left_length = quiet_begin - (n_begin + EDGE_ZEROS)
+            right_length = (size - 1 - n_end - EDGE_ZEROS) - quiet_end
             if left_length > right_length:
-                n_end = size - 1 - quiet_begin + _EDGE_ZEROS
+                n_end = size - 1 - quiet_begin + EDGE_ZEROS
             else:
-                n_begin = quiet_end + _EDGE_ZEROS
+                n_begin = quiet_end + EDGE_ZEROS
 
     n1, n2 = n_begin, size - 1 - n_end
-    if n2 - n1 + 1 < _MIN_QUIET_LENGTH or n2 < _MIN_INTERVAL_END:
+    if n2 - n1 + 1 < MIN_QUIET_LENGTH or n2 < MIN_INTERVAL_END:
         return None
-    segment = smoothed[n1 + _REGRESSION_EDGE : n2 - _REGRESSION_EDGE + 1]
+    segment = smoothed[n1 + REGRESSION_EDGE : n2 - REGRESSION_EDGE + 1]
     mean_value = float(np.mean(segment))
     if mean_value <= 0.0:
         return None
     index = np.arange(segment.size, dtype=np.float64)
     slope, intercept = np.polyfit(index, segment, 1)
     residual_std = float(np.std(segment - (slope * index + intercept)))
-    if residual_std / mean_value < _MIN_RELATIVE_STD:
+    if residual_std / mean_value < MIN_RELATIVE_STD:
         return None
     return n1, n2
 
@@ -200,9 +165,9 @@ class _EnvelopeSpectrum:
         self.phase_center = n1 + n2
         windowed = np.zeros(ENVELOPE_BLOCK_SIZE)
         windowed[n1 : n2 + 1] = envelope[n1 : n2 + 1]
-        self.spectrum = np.fft.fft(windowed)[:_HSA_MAX_BINS]
+        self.spectrum = np.fft.fft(windowed)[:HSA_MAX_BINS]
         self.power = np.abs(self.spectrum) ** 2
-        self._bins = np.arange(_HSA_MAX_BINS, dtype=np.float64)
+        self._bins = np.arange(HSA_MAX_BINS, dtype=np.float64)
 
     def _kernel(self, rates_hz: np.ndarray, bins: int) -> np.ndarray:
         """Formula (127) with the corrected phase term; one row per rate."""
@@ -218,7 +183,7 @@ class _EnvelopeSpectrum:
     def bin_count(highest_rate_hz: float) -> int:
         """Formula (125)."""
 
-        return min(max(17, _round_half_away(highest_rate_hz / MODULATION_RESOLUTION_HZ) + 8), _HSA_MAX_BINS)
+        return min(max(17, _round_half_away(highest_rate_hz / MODULATION_RESOLUTION_HZ) + 8), HSA_MAX_BINS)
 
     def _solve(self, basis: np.ndarray, bins: int) -> Tuple[np.ndarray, np.ndarray]:
         """Real least squares of Formulae (130)-(134), stacked over the leading axis."""
@@ -269,19 +234,20 @@ def _modulation_weight(rate_hz: float, center_frequency_hz: float) -> float:
 
     if rate_hz <= 0.0:
         return 0.0
-    detuning = rate_hz / _W_F_MAX_HZ - _W_F_MAX_HZ / rate_hz
-    if rate_hz <= _W_F_MAX_HZ:
-        return 1.0 / (1.0 + (detuning * _W_Q1_LOW) ** 2) ** _W_Q2_LOW
-    carrier = 1.0 / (1.0 + 0.092623 * abs(np.log2(center_frequency_hz / 1000.0)) ** 1.24)
-    return carrier / (1.0 + (detuning * _W_Q1_HIGH) ** 2) ** _W_Q2_HIGH
+    detuning = rate_hz / W_F_MAX_HZ - W_F_MAX_HZ / rate_hz
+    if rate_hz <= W_F_MAX_HZ:
+        return 1.0 / (1.0 + (detuning * W_Q1_LOW) ** 2) ** W_Q2_LOW
+    octaves = abs(np.log2(center_frequency_hz / CARRIER_REFERENCE_HZ))
+    carrier = 1.0 / (1.0 + CARRIER_WEIGHT_SCALE * octaves ** CARRIER_WEIGHT_EXPONENT)
+    return carrier / (1.0 + (detuning * W_Q1_HIGH) ** 2) ** W_Q2_HIGH
 
 
 def _local_maxima_rates(power: np.ndarray) -> List[float]:
     """Clause 9.1.5 local maxima (Formula (143)) and their rates (Formula (144))."""
 
-    threshold = max(_PEAK_RELATIVE_THRESHOLD * power[0], _PEAK_ABSOLUTE_THRESHOLD)
+    threshold = max(PEAK_RELATIVE_THRESHOLD * power[0], PEAK_ABSOLUTE_THRESHOLD)
     rates = []
-    for k in range(1, _HSA_MAX_BINS - 1):
+    for k in range(1, HSA_MAX_BINS - 1):
         if power[k] > power[k - 1] and power[k] > power[k + 1] and power[k] >= threshold:
             neighbours = power[k - 1 : k + 2]
             centroid = float(np.dot(np.arange(k - 1, k + 2), neighbours) / np.sum(neighbours))
@@ -290,12 +256,12 @@ def _local_maxima_rates(power: np.ndarray) -> List[float]:
 
 
 def _error_grid_minimum(spectrum: _EnvelopeSpectrum) -> Optional[float]:
-    errors = spectrum.single_pair_fits(_ERROR_GRID_HZ)[2]
+    errors = spectrum.single_pair_fits(ERROR_GRID_HZ)[2]
     interior = np.arange(1, errors.size - 1)
     minima = interior[(errors[interior] < errors[interior - 1]) & (errors[interior] < errors[interior + 1])]
     if minima.size == 0:
         return None
-    return float(_ERROR_GRID_HZ[minima[np.argmin(errors[minima])]])
+    return float(ERROR_GRID_HZ[minima[np.argmin(errors[minima])]])
 
 
 def _candidate_rates(spectrum: _EnvelopeSpectrum) -> Optional[Tuple[List[float], np.ndarray]]:
@@ -310,7 +276,7 @@ def _candidate_rates(spectrum: _EnvelopeSpectrum) -> Optional[Tuple[List[float],
         _, lines, _ = spectrum.fit(rates)
         return rates, lines
 
-    duplicates = {i for i, rate in enumerate(peak_rates) if abs(minimum_rate - rate) < _DUPLICATE_TOLERANCE_HZ}
+    duplicates = {i for i, rate in enumerate(peak_rates) if abs(minimum_rate - rate) < DUPLICATE_TOLERANCE_HZ}
     if duplicates:
         options = [
             sorted([minimum_rate] + [r for i, r in enumerate(peak_rates) if i not in duplicates]),
@@ -330,14 +296,14 @@ def _fine_tune(spectrum: _EnvelopeSpectrum, start_hz: float) -> float:
     """Clause 9.1.7 damped Newton search on the normalised modulation rate."""
 
     x = start_hz / ENVELOPE_SAMPLE_RATE_HZ
-    for _ in range(1, _NEWTON_MAX_ITERATIONS):
-        probes = np.array([x - _NEWTON_DELTA, x, x + _NEWTON_DELTA]) * ENVELOPE_SAMPLE_RATE_HZ
+    for _ in range(1, NEWTON_MAX_ITERATIONS):
+        probes = np.array([x - NEWTON_DELTA, x, x + NEWTON_DELTA]) * ENVELOPE_SAMPLE_RATE_HZ
         e_minus, e_center, e_plus = spectrum.single_pair_fits(probes)[2]
-        first = (e_plus - e_minus) / (2.0 * _NEWTON_DELTA)
-        second = (e_plus - 2.0 * e_center + e_minus) / _NEWTON_DELTA**2
-        step = 0.25 * np.sign(first) * min(abs(first) / (abs(second) + _EPS0), _NEWTON_STEP_CAP)
+        first = (e_plus - e_minus) / (2.0 * NEWTON_DELTA)
+        second = (e_plus - 2.0 * e_center + e_minus) / NEWTON_DELTA**2
+        step = NEWTON_DAMPING * np.sign(first) * min(abs(first) / (abs(second) + _EPS0), NEWTON_STEP_CAP)
         x -= step
-        if abs(step) <= _NEWTON_TOLERANCE:
+        if abs(step) <= NEWTON_TOLERANCE:
             break
     return x * ENVELOPE_SAMPLE_RATE_HZ
 
@@ -346,13 +312,13 @@ def _harmonic_orders(rates: np.ndarray, weighted: np.ndarray, reference_hz: floa
     """Clause 9.1.8: fundamental rate and the harmonic orders of the dominant complex."""
 
     best_energy, best_fundamental, best_orders = -1.0, reference_hz, [1]
-    for order in _ASSUMED_ORDERS:
+    for order in ASSUMED_ORDERS:
         fundamental = reference_hz / order
         ratios = np.array([_round_half_away(rate / fundamental) for rate in rates])
-        ratios[ratios > _MAX_HARMONIC_ORDER] = 0
+        ratios[ratios > MAX_HARMONIC_ORDER] = 0
         valid = ratios > 0
         members = np.zeros(rates.size, dtype=bool)
-        members[valid] = np.abs(rates[valid] / (ratios[valid] * fundamental) - 1.0) < _HARMONIC_TOLERANCE
+        members[valid] = np.abs(rates[valid] / (ratios[valid] * fundamental) - 1.0) < HARMONIC_TOLERANCE
         energy = float(np.sum(weighted[members]))
         if energy > best_energy:
             best_energy, best_fundamental = energy, fundamental
@@ -373,7 +339,7 @@ def _analyse_block(envelope: np.ndarray, center_frequency_hz: float) -> _BlockAn
         return _SILENT_BLOCK
     rates, lines = candidates
     amplitudes = np.abs(lines) ** 2
-    keep = amplitudes > _LINE_RELATIVE_THRESHOLD * np.max(amplitudes)
+    keep = amplitudes > LINE_RELATIVE_THRESHOLD * np.max(amplitudes)
     if not np.any(keep):
         return _SILENT_BLOCK
     rates_arr = np.asarray(rates)[keep]
@@ -383,13 +349,13 @@ def _analyse_block(envelope: np.ndarray, center_frequency_hz: float) -> _BlockAn
 
     reference_hz = float(rates_arr[i_max])
     tuned_hz = _fine_tune(spectrum, reference_hz)
-    if abs(tuned_hz - reference_hz) <= _DUPLICATE_TOLERANCE_HZ:
+    if abs(tuned_hz - reference_hz) <= DUPLICATE_TOLERANCE_HZ:
         reference_hz = tuned_hz
         _, tuned_lines, _ = spectrum.single_pair_fits(tuned_hz)
         rates_arr[i_max] = tuned_hz
         amplitudes[i_max] = abs(tuned_lines[0]) ** 2
         weighted[i_max] = amplitudes[i_max] * _modulation_weight(tuned_hz, center_frequency_hz)
-    if reference_hz < _MIN_MODULATION_RATE_HZ:
+    if reference_hz < MIN_MODULATION_RATE_HZ:
         return _SILENT_BLOCK
 
     fundamental_hz, orders = _harmonic_orders(rates_arr, weighted, reference_hz)
@@ -403,7 +369,7 @@ def _analyse_block(envelope: np.ndarray, center_frequency_hz: float) -> _BlockAn
 
     weighted_total = float(np.sum(order_weighted))
     centroid = float(np.dot(order_rates_arr, order_weighted)) / (weighted_total + _EPS0)
-    spread_weight = 1.0 + _W_BW_SCALE * abs(centroid - reference_hz) ** _W_BW_EXPONENT
+    spread_weight = 1.0 + W_BW_SCALE * abs(centroid - reference_hz) ** W_BW_EXPONENT
     return _BlockAnalysis(
         weighted_sum=spread_weight * weighted_total,
         harmonic_power=constant**2 + 2.0 * float(np.sum(order_amplitudes_arr)),
@@ -452,7 +418,7 @@ def _scale_with_hsa_loudness(blocks: List[List[_BlockAnalysis]]) -> Tuple[np.nda
         * ENVELOPE_BLOCK_SIZE
         * weighted_sum
     )
-    below = scaled < _A_THRESHOLD
+    below = scaled < A_THRESHOLD
     scaled[below] = 0.0
     fundamental[below] = 0.0
     return scaled, fundamental
@@ -469,11 +435,12 @@ def _specific_fluctuation_strength(
 
     quadratic_mean = np.sqrt(np.mean(estimate**2, axis=1))
     linear_mean = np.mean(estimate, axis=1)
-    spread = _truncated_moving_median(quadratic_mean / (linear_mean + _EPS0), _SPREAD_MEDIAN_LENGTH)
-    exponent = 0.37106 * (np.tanh(1.6407 * (spread - 2.5804)) + 1.0) * 0.5 + 0.58449
+    spread = _truncated_moving_median(quadratic_mean / (linear_mean + _EPS0), SPREAD_MEDIAN_LENGTH)
+    spread_response = np.tanh(SPREAD_EXPONENT_SLOPE * (spread - SPREAD_EXPONENT_CENTER))
+    exponent = SPREAD_EXPONENT_SCALE * (spread_response + 1.0) * 0.5 + SPREAD_EXPONENT_OFFSET
     calibrated = CALIBRATION_FACTOR_C_F * estimate ** exponent[:, None]
 
-    decay = np.exp(-1.0 / (OUTPUT_SAMPLE_RATE_HZ * _SMOOTHING_TAU_S))
+    decay = np.exp(-1.0 / (OUTPUT_SAMPLE_RATE_HZ * SMOOTHING_TAU_S))
     smoothed, _ = scipy_signal.lfilter(
         [1.0 - decay], [1.0, -decay], calibrated, axis=0, zi=decay * calibrated[:1]
     )
@@ -493,7 +460,7 @@ def compute_fluctuation_strength(
     duration_s = n_samples / float(hearing_model.SAMPLE_RATE_HZ)
     if int(np.floor(duration_s * OUTPUT_SAMPLE_RATE_HZ)) < TRANSIENT_SKIP_SAMPLES:
         raise ValueError(
-            f"signal too short: at least {TRANSIENT_SKIP_SAMPLES / OUTPUT_SAMPLE_RATE_HZ:.2f} s are required"
+            f"signal too short: at least {MIN_ANALYSIS_DURATION_S:.2f} s are required"
         )
 
     ear_filtered = hearing_model.apply_ear_filter(np.concatenate([np.zeros(BLOCK_SIZE), x]), field_type)

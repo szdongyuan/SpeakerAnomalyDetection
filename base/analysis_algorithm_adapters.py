@@ -13,6 +13,7 @@ import os
 
 import numpy as np
 
+from base.core_algorithm.sound_quality.ecma418_2_hearing_model import as_mono_signal
 from base.loudness_analysis_adapter import calculate_loudness
 from base.sound_quality_analysis_adapter import (
     calculate_fluctuation, calculate_roughness, calculate_sharpness,
@@ -497,6 +498,8 @@ def calculate_analysis_instance(
         handler = _HANDLERS[analysis_type]
     except KeyError as exc:
         raise ValueError(f"不支持的分析类型：{(config or {}).get('unsupported_type', analysis_type)}") from exc
+    if analysis_type == "FLUC":
+        signal = as_mono_signal(signal)
     values = np.asarray(signal, dtype=np.float32).reshape(-1)
     window = (sequence_snapshot or {}).get("segment_window_samples")
     if window is not None and analysis_type != "SPL":

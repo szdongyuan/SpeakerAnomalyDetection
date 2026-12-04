@@ -5,24 +5,23 @@ from copy import deepcopy
 import numpy as np
 
 from base.analysis_config_validation import sharpness_execution_issue
-from consts.acoustic_analysis.common_consts import (
-    FLUCTUATION_METHOD, SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS,
-)
 from base.analysis_limit_evaluation import (
     compare_with_limits, interpolate_spl_limit_curves, limits_from_constant_values,
     resolve_limit_source,
 )
 from base.core_algorithm.sound_quality.roughness import compute_roughness_daniel_weber
-from base.core_algorithm.sound_quality.ecma418_2_fluctuation import (
-    TRANSIENT_SKIP_SAMPLES, compute_fluctuation_strength,
-)
+from base.core_algorithm.sound_quality.ecma418_2_hearing_model import as_mono_signal
+from base.core_algorithm.sound_quality.ecma418_2_fluctuation import compute_fluctuation_strength
 from base.core_algorithm.sound_quality.service import (
     compute_loudness_raw, loudness_compute_options, sound_quality_time_window,
 )
 from base.core_algorithm.sound_quality.sharpness import compute_sharpness_din45692
-
-
-from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from consts.acoustic_analysis.common_consts import (
+    FLUCTUATION_METHOD, SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS, SOUND_QUALITY_ANALYSES,
+)
+from consts.acoustic_analysis.specific_consts.fluctuation_consts import (
+    MIN_ANALYSIS_DURATION_S, TRANSIENT_SKIP_SAMPLES,
+)
 
 _UNITS = {kind: spec["unit"] for kind, spec in SOUND_QUALITY_ANALYSES.items()}
 _SUMMARY_METRICS = {kind: tuple(key for key, _ in spec["metrics"]) for kind, spec in SOUND_QUALITY_ANALYSES.items()}
@@ -68,6 +67,14 @@ def calculate_sharpness(signal, sample_rate, config, v2pa_factor, **context):
     }, sharp.metadata, config)
 
 
+def _calibrated_pressure_window(signal, sample_rate, advanced, factor, window):
+    """Return the selected pressure samples in Pa and their start time in the recording."""
+    first, stop, source_start, _ = sound_quality_time_window(signal.size, sample_rate, advanced)
+    signal_pa = signal[first:stop].astype(np.float64, copy=False) * factor
+    offset = window[0] / sample_rate if window is not None else source_start
+    return signal_pa, offset
+
+
 def calculate_roughness(signal, sample_rate, config, v2pa_factor, **context):
     settings, factor, window = _prepare_config(config, v2pa_factor, context)
     if settings.get("method", "daniel_weber") != "daniel_weber":
@@ -75,12 +82,9 @@ def calculate_roughness(signal, sample_rate, config, v2pa_factor, **context):
     advanced = settings["advanced"]
     if advanced.get("background_noise_processing_enabled", False):
         raise ValueError("ROUGH 尚未接入背景参考降噪")
-    first, stop, source_start, _ = sound_quality_time_window(signal.size, sample_rate, advanced)
-    # Core accepts Pa. Calibration is applied here once, after selecting samples.
-    signal_pa = signal[first:stop].astype(np.float64, copy=False) * factor
+    signal_pa, offset = _calibrated_pressure_window(signal, sample_rate, advanced, factor, window)
     options = {"overlap": settings["overlap"]} if "overlap" in settings else {}
     rough = compute_roughness_daniel_weber(signal_pa, sample_rate, **options)
-    offset = window[0] / sample_rate if window is not None else source_start
     return _quality_result("ROUGH", rough.time_s + offset, rough.roughness_asper, {
         "r_mean_asper": rough.summary.r_mean_asper, "r_max_asper": rough.summary.r_max_asper,
     }, rough.metadata, config)
@@ -88,6 +92,7 @@ def calculate_roughness(signal, sample_rate, config, v2pa_factor, **context):
 
 def calculate_fluctuation(signal, sample_rate, config, v2pa_factor, **context):
     """Preserve the audited core and summarize its settled curve for product use."""
+    signal = as_mono_signal(signal)
     settings, factor, window = _prepare_config(config, v2pa_factor, context)
     if settings.get("method", FLUCTUATION_METHOD) != FLUCTUATION_METHOD:
         raise ValueError("FLUC 仅支持 ECMA-418-2:2025 方法")
@@ -101,12 +106,10 @@ def calculate_fluctuation(signal, sample_rate, config, v2pa_factor, **context):
     advanced = settings["advanced"]
     if advanced.get("background_noise_processing_enabled", False):
         raise ValueError("FLUC 尚未接入背景参考降噪")
-    first, stop, source_start, _ = sound_quality_time_window(signal.size, sample_rate, advanced)
-    signal_pa = signal[first:stop].astype(np.float64, copy=False) * factor
-    if signal_pa.size / sample_rate < 0.72:
-        raise ValueError("波动度分析区间至少需要 0.72 秒；短记录可能尚未达到稳态")
+    signal_pa, offset = _calibrated_pressure_window(signal, sample_rate, advanced, factor, window)
+    if signal_pa.size / sample_rate < MIN_ANALYSIS_DURATION_S:
+        raise ValueError(f"波动度分析区间至少需要 {MIN_ANALYSIS_DURATION_S:g} 秒；短记录可能尚未达到稳态")
     fluctuation = compute_fluctuation_strength(signal_pa, sample_rate, field_type=field_type)
-    offset = window[0] / sample_rate if window is not None else source_start
     settled = slice(TRANSIENT_SKIP_SAMPLES, None)
     values = fluctuation.fluctuation_strength_vs_time[settled]
     metadata = {
