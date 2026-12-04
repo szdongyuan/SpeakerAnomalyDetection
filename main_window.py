@@ -45,6 +45,7 @@ from ui.sequence.sequence_widget import SequenceWindow
 from ui.sequence.workbench_editor_context import WorkbenchEditorContext
 from ui.vkinging_presentation import device_display_name, ve_failure_text
 from ui.workbench_recording_archive_bridge import WorkbenchRecordingArchiveBridge
+from ui.workbench_recording_error_dialog import recording_error_dialog
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
 from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 
@@ -394,7 +395,7 @@ class MainWindow(QMainWindow):
                 sequence.lineedit_s_or_n.text() if sequence.barcode_scanner_box.isChecked() else "",
             ),
             set_button_state=sequence.set_workbench_recording_state,
-            notify_error=lambda detail: QMessageBox.warning(self, "工作台录制", detail),
+            notify_error=lambda detail: recording_error_dialog(self, detail).exec_(),
             completed=self.workbench_recording_completed.emit,
             notify_cleanup_error=lambda detail: self.statusBar().showMessage(detail),
             submit_archive=self._submit_recording_archive,
@@ -1024,14 +1025,20 @@ class MainWindow(QMainWindow):
                 self._open_analysis_model_select,
                 self,
                 contextual_queue_editor_callback=self._open_analysis_model_select,
-                input_device_provider=lambda: self.mic,
+                input_state_provider=lambda: self.workbench_recording_device.configuration_state(self.mic),
                 deletion_busy=self._configuration_deletion_busy,
                 deletion_completed=self._on_configuration_deleted,
                 deletion_failed=self._configuration_deletion_failed,
                 deletion_error=lambda: self._configuration_deletion_error,
             )
             dialog.projects_changed.connect(self.on_workbench_configuration_committed)
-            dialog.exec()
+            device_changed = self.workbench_recording_device.changed
+            device_changed.connect(dialog.refresh_hardware_state)
+            try:
+                dialog.exec()
+            finally:
+                device_changed.disconnect(dialog.refresh_hardware_state)
+                dialog.deleteLater()
         finally:
             self._configuration_editor_open = False
             self.workbench_controller.refresh_recording_state()

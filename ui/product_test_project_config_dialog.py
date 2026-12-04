@@ -29,9 +29,11 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
 
     def __init__(self, manager=None, queue_editor_callback=None, parent=None, *,
                  contextual_queue_editor_callback=None, deletion_busy=None, deletion_completed=None,
-                 deletion_failed=None, deletion_error=None, input_device_provider=None):
+                 deletion_failed=None, deletion_error=None, input_device_provider=None, input_state_provider=None):
         super().__init__(parent)
-        self.manager = manager or ProductTestProjectConfigManager(input_device_provider=input_device_provider)
+        self.manager = manager or ProductTestProjectConfigManager(
+            input_device_provider=input_device_provider, input_state_provider=input_state_provider,
+        )
         self.queue_editor_callback = queue_editor_callback
         self.contextual_queue_editor_callback = contextual_queue_editor_callback
         self.deletion_busy, self.deletion_completed = deletion_busy, deletion_completed
@@ -61,7 +63,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self.project_name_input.setPlaceholderText("请输入项目名称")
         name.addWidget(self.project_name_input)
         layout.addLayout(name)
-        self.station_editor = StationEditor(self.manager.get_hardware_channels)
+        self.station_editor = StationEditor(self.manager.get_hardware_state)
         layout.addWidget(self.station_editor)
         self.condition_editor = ConditionEditor()
         layout.addWidget(self.condition_editor, 1)
@@ -139,6 +141,9 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         label = QLabel(text)
         label.setObjectName("productProjectSectionHeader")
         return label
+
+    def refresh_hardware_state(self):
+        self.station_editor.refresh_hardware_state()
 
     def _show_project(self, project, file_name):
         self._current_project_deleted = False

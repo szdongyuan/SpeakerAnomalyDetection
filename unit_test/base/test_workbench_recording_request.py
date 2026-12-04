@@ -19,6 +19,7 @@ def recording_config(repository):
     config = recording.context
     condition = replace(config.conditions[0], applicable_station_ids=("NUL", "../s:3"))
     channel = config.stations[0].channels[0]
+    channel = replace(channel, hardware_channel=replace(channel.hardware_channel, device_ref="vkinging:test-machine-1"))
     first = replace(channel, hardware_channel=replace(channel.hardware_channel, physical_channel_index=7))
     second = replace(channel, channel_id="second",
                      hardware_channel=replace(channel.hardware_channel, physical_channel_index=1))
@@ -43,6 +44,24 @@ class ChangingCalibrationStore:
             "calibrated_at": "2026-11-07T00:00:00+00:00",
             "calibration_sample_rate": 51200, "calibration_duration_seconds": 2.0,
         }}
+
+
+@pytest.mark.parametrize("reference", ["vkinging:another-device", "sounddevice:0:Other", "default", "device-1"])
+def test_mismatched_device_is_rejected_before_calibration(recording_config, reference, monkeypatch):
+    from unittest.mock import Mock
+    from base import workbench_recording_request
+    from base.workbench_recording_request import WorkbenchRecordingRequestError
+
+    recording, stations, device = recording_config
+    stations = tuple(replace(station, channels=tuple(replace(channel, hardware_channel=replace(
+        channel.hardware_channel, device_ref=reference)) for channel in station.channels)) for station in stations)
+    calibration = Mock(wraps=workbench_recording_request._calibration_snapshot)
+    monkeypatch.setattr("base.workbench_recording_request._calibration_snapshot", calibration)
+    with pytest.raises(WorkbenchRecordingRequestError) as caught:
+        request_for(recording, stations, device, "mismatch", ve_calibration_store=ChangingCalibrationStore())
+    assert "设备不匹配" in caught.value.user_message
+    assert reference in str(caught.value)
+    calibration.assert_not_called()
 
 
 def with_detail(recording, **detail):
@@ -292,6 +311,33 @@ def test_request_errors_identify_condition_before_calibration(recording_config, 
     assert recording.context.conditions[0].condition_name in str(caught.value)
     assert recording.context.project_id in str(caught.value)
     assert calibration.reads == 0
+    if invalid in {"empty", "duplicate", "unavailable", "mixed"}:
+        message = caught.value.user_message
+        assert second.station_name in message
+        assert "产品配置" in message
+        assert "NUL" not in message
+        assert "other-device" not in message
+        assert "物理索引" not in message
+
+
+def test_missing_input_keeps_ids_in_diagnostics_only(recording_config):
+    from base.workbench_recording_request import WorkbenchRecordingRequestError
+
+    recording, stations, device = recording_config
+    station = replace(stations[0], station_id="663123ee-808f-42ac-a5c7-b077da404f9a", station_name="工位2")
+    channel = replace(station.channels[0], channel_name="CH1",
+                      channel_id="6210f14a-4d28-4bd5-96b9-bf2b40814719")
+    station = replace(station, channels=(replace(channel, hardware_channel=replace(
+        channel.hardware_channel, physical_channel_index=2)),))
+    recording = recording_with(recording, condition_name="正转", applicable_station_ids=(station.station_id,))
+    with pytest.raises(WorkbenchRecordingRequestError) as caught:
+        request_for(recording, (station,), device, "take", project_name="电机测试")
+    error = caught.value
+    assert "产品：电机测试\n工况：正转\n位置：工位2 / CH1" in error.user_message
+    assert "硬件输入不可用" in error.user_message
+    for identifier in (station.station_id, channel.channel_id):
+        assert identifier in str(error)
+        assert identifier not in error.user_message
 
 
 
