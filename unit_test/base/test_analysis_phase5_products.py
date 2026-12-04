@@ -15,6 +15,7 @@ from base.analysis_report_source import AnalysisItemIdentity, ReportCandidate, _
 from base.audio_label_policy import aggregate_judgements, audio_label_for_results, judgement_summary
 from base.audio_label_sync import AudioLabelJob, AudioLabelSyncService
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from unit_test.base.analysis.test_executor import task
 from unit_test.base.analysis.test_sound_quality_backend import quality_task
 
 
@@ -66,6 +67,38 @@ def test_frozen_required_item_needs_explicit_success_status(field):
     assert judgement_summary([result], [item("a")])["status"] == "结果不完整"
 
 
+def test_stereo_spl_summary_roundtrips_through_viewer_and_report(task, tmp_path):
+    from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
+
+    wav = tmp_path / "audio" / "NG" / "test.wav"
+    wav.parent.mkdir(parents=True)
+    Path(task.wav_path).rename(wav)
+    config = {"weighting": "Z", "limit_checked": True, "limit_metric": "overall_spl",
+              "scalar_upper_enabled": True, "scalar_upper_value": 80,
+              "scalar_lower_enabled": True, "scalar_lower_value": 50}
+    instances = tuple(AnalysisInstance("测试SPL", "SPL", index, config) for index in (1, 0))
+    result = execute_task(replace(task, wav_path=str(wav), analysis_result_directory=str(tmp_path),
+                                  instances=instances))
+    folder = tmp_path / "csv" / "NG" / wav.stem
+    assert len(list(folder.glob("*.csv"))) == 3
+    view_item, = discover_recording_results(wav).items
+    report_item, = _discover_analysis_items(folder, tmp_path / "images")
+    candidate = ReportCandidate(str(wav), "project", "model", "sample", analysis_items=(report_item,))
+    report = _prepare_record(candidate, report_item.identity, "values_only")
+    assert not report.issues
+    for item in result["instance_results"]:
+        channel = f"CH{item['channel_index'] + 1}"
+        selection = read_saved_selection(view_item, channel)
+        assert not selection.issues and len(selection.curves) == 1
+        metric, = selection.metrics
+        assert metric.channel_id == selection.curves[0].channel_id == channel
+        assert metric.unit == metric.limit_unit == "dB(Z)"
+        assert float(metric.value) == pytest.approx(item["metrics"]["overall_spl"])
+        cell = report.scalar_map()[channel]
+        assert metric.judgement == cell.judgement == ("OK" if channel == "CH1" else "NG")
+        assert (float(cell.lower_limit), float(cell.upper_limit)) == (metric.lower, metric.upper) == (50, 80)
+
+
 @pytest.mark.parametrize("kind", ["SHRP", "ROUGH"])
 def test_quality_csv_report_and_full_curve(quality_task, kind, monkeypatch):
     spec = SOUND_QUALITY_ANALYSES[kind]
@@ -84,7 +117,18 @@ def test_quality_csv_report_and_full_curve(quality_task, kind, monkeypatch):
     assert prepared.unit == spec["unit"]
     assert len(prepared.charts) == 2 and set(prepared.scalar_map()) == {"CH1", "CH2"}
     for instance in result["instance_results"]:
-        curve_file = next(a["path"] for a in instance["artifacts"] if a["kind"] == "curve_csv")
+        saved = {a["kind"]: a["path"] for a in instance["artifacts"] if a["status"] == "saved"}
+        with open(saved["sound_quality_summary_csv"], encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+            assert [r["通道"] for r in rows] == ["CH1", "CH2"]
+            row = rows[instance["channel_index"]]
+        if kind == "SHRP":
+            assert "有效帧数" not in row and "总帧数" not in row
+            for key, label in spec["metrics"]:
+                assert float(row[label + spec["unit"]]) == pytest.approx(instance["metrics"][key])
+        assert row["判定结果"] == "OK"
+        assert row["判定指标"] == spec["default_metric"]
+        curve_file = saved["curve_csv"]
         with open(curve_file, encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.reader(stream))
         assert spec["unit"] in rows[0][1]
@@ -93,7 +137,7 @@ def test_quality_csv_report_and_full_curve(quality_task, kind, monkeypatch):
                                    np.asarray(instance["display_payload"]["y"], dtype=float), rtol=1e-9, equal_nan=True)
     # Both saves may fail, while computation and a valid verdict remain usable.
     from base.analysis import storage
-    monkeypatch.setattr(storage, "save_sound_quality_summary", lambda *a: (_ for _ in ()).throw(OSError("denied")))
+    monkeypatch.setattr(storage, "_write_summary", lambda *a: (_ for _ in ()).throw(OSError("denied")))
     failed_save = execute_task(task)
     assert failed_save["judgement_summary"]["status"] == "OK"
     assert all(i["artifacts"][0]["status"] == "failed" and i["artifacts"][1]["status"] == "saved"

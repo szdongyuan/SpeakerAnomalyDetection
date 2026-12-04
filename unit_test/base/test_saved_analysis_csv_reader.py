@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from base.analysis.storage import save_instance_artifacts
+from base.analysis.storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
 from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
 from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
 from base.saved_analysis_models import SAVED_SOUND_QUALITY_ANALYSES as SOUND_QUALITY_ANALYSES
@@ -63,8 +63,10 @@ def current_artifacts(tmp_path, kind='SPL', channel=0):
         metrics.update({key: .25 for key, _ in SOUND_QUALITY_ANALYSES[kind]['metrics']})
     payload = {'x': np.array([0., 1., 2.]), 'y': np.array([20., 25., 21.]),
                'lower': np.array([10., 10., 10.]), 'upper': np.array([40., 40., 40.]), 'y_unit': unit}
-    outcomes = save_instance_artifacts(task, instance, {'metrics': metrics, 'display_payload': payload,
-                                      'judgement': 'OK', 'judgement_status': 'completed'})
+    result = {'metrics': metrics, 'display_payload': payload, 'judgement': 'OK', 'judgement_status': 'completed'}
+    outcomes = save_instance_artifacts(task, instance, result)
+    if kind in SUMMARY_ARTIFACTS:
+        outcomes.extend(save_summary_artifacts(task, {instance.config_key: [(instance, result)]}).values())
     assert all(a['status'] == 'saved' for a in outcomes), outcomes
     return wav, tuple(Path(a['path']) for a in outcomes)
 
@@ -146,6 +148,21 @@ def test_old_summary_weighting_segments_and_missing_verdict(tmp_path):
     assert second.value == '数值不可用'
 
 
+def test_old_split_spl_summaries_remain_selectable_by_channel(tmp_path):
+    wav = tmp_path / 'audio' / 'OK' / 'record.wav'
+    data = tmp_path / 'csv' / 'OK' / wav.stem
+    header = ['总体声压级dB(A)', '下限dB(A)', '上限dB(A)', '判定结果']
+    for channel, value, verdict in [('CH1', 65, 'OK'), ('CH2', 75, 'NG')]:
+        write(data / f'SPL_{channel}_总体值.csv', header, [[value, '', 70, verdict]])
+    item, = discover_recording_results(wav).items
+    for channel, value, verdict in [('CH1', 65, 'OK'), ('CH2', 75, 'NG')]:
+        result = read_saved_selection(item, channel)
+        assert not result.issues
+        metric, = result.metrics
+        assert (metric.channel_id, float(metric.value), metric.upper, metric.judgement) == (
+            channel, value, 70, verdict)
+
+
 def test_summary_channel_conflict_is_not_assigned_to_another_channel(tmp_path):
     result = read(write(tmp_path / '尖锐度_尖锐度汇总_CH1.csv',
                         ['通道', '最大尖锐度acum', '平均尖锐度acum', '稳态尖锐度acum', '判定结果'],
@@ -173,7 +190,7 @@ def test_selection_duplicate_curve_and_broken_summary_preserve_other_data(tmp_pa
     assert '重复曲线' in ' '.join(result.issues)
     # Unreadable summary does not suppress a different recording's valid curve.
     wav2, files2 = current_artifacts(tmp_path / 'other')
-    next(p for p in files2 if p.stem.endswith('总体值')).write_bytes(b'broken')
+    next(p for p in files2 if p.stem.endswith('总体声压级')).write_bytes(b'broken')
     result2 = read_saved_selection(discover_recording_results(wav2).items[0], 'CH1')
     assert result2.curves and not result2.metrics and result2.issues
 

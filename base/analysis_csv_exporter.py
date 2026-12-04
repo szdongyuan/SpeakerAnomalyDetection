@@ -130,21 +130,23 @@ def sound_quality_summary_csv_row(kind, config, result):
     metrics, unit = result["metrics"], spec["unit"]
     enabled = bool(config.get("limit_checked"))
     header = [label + unit for _, label in spec["metrics"]]
-    header += ["有效帧数", "总帧数", "判定指标", f"下限{unit}", f"上限{unit}", "判定结果"]
     row = [_csv_number(metrics.get(key)) for key, _ in spec["metrics"]]
-    row += [metrics.get("valid_frame_count"), metrics.get("frame_count"),
-            config.get("limit_metric", "curve_y") if enabled else "",
+    if kind != "SHRP":
+        header += ["有效帧数", "总帧数"]
+        row += [metrics.get("valid_frame_count"), metrics.get("frame_count")]
+    header += ["判定指标", f"下限{unit}", f"上限{unit}", "判定结果"]
+    row += [config.get("limit_metric", "curve_y") if enabled else "",
             _csv_number(metrics.get("overall_lower_limit")),
             _csv_number(metrics.get("overall_upper_limit")),
             (result.get("judgement") or "判定失败") if enabled else "未启用"]
     return header, row
 
 
-def loudness_summary_csv_row(config, result):
+def loudness_summary_csv_row(config, result, *, default_limit_unit=None):
     """Share summary columns between station and legacy multichannel exports."""
     metrics = result["metrics"]
     unit = metrics["unit"]
-    limit_unit = metrics.get("limit_unit", unit)
+    limit_unit = metrics.get("limit_unit") or default_limit_unit or unit
     header = [f"稳态平均响度{unit}", f"最大瞬态响度{unit}", "判定指标",
               f"下限{limit_unit}", f"上限{limit_unit}", "判定结果"]
     enabled = bool(config.get("limit_checked"))

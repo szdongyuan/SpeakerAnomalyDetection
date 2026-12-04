@@ -288,6 +288,30 @@ def test_silence_is_valid_zero_loudness_and_nonfinite_samples_fail(loud_task):
     assert invalid["error"]["stage"] == "validation"
 
 
+def test_shared_summary_retains_measured_channel_when_other_judgement_fails(loud_task, monkeypatch):
+    from base.analysis import executor
+
+    config = {**loud_task.instances[0].parameters, "limit_checked": True,
+              "limit_metric": "max_transient", "curve_limit_unit": "phon",
+              "scalar_upper_enabled": True, "scalar_upper_value": 200}
+    evaluate = executor.evaluate_instance
+
+    def evaluate_channel(instance, calculation):
+        if instance.channel_index == 0:
+            raise ValueError("no valid judgement")
+        return evaluate(instance, calculation)
+
+    monkeypatch.setattr(executor, "evaluate_instance", evaluate_channel)
+    items = tuple(replace(i, parameters=config) for i in loud_task.instances)
+    first, second = execute_task(replace(loud_task, instances=items))["instance_results"]
+    summary = second["artifacts"][0]
+    assert first["artifacts"][0] == summary and summary["status"] == "saved"
+    with open(summary["path"], encoding="utf-8-sig", newline="") as stream:
+        failed, passed = csv.DictReader(stream)
+    assert (failed["通道"], failed["判定结果"], failed["上限phon"]) == ("CH1", "判定失败", "")
+    assert (passed["通道"], passed["判定结果"], float(passed["上限phon"])) == ("CH2", "OK", 200)
+
+
 def _payload(task):
     return {
         "stations": [{"station_id": task.station_id, "channels": [

@@ -49,7 +49,7 @@ def test_overall_save_failure_still_saves_complete_curve(task, monkeypatch):
     def fail(*args):
         raise PermissionError("overall CSV is locked")
 
-    monkeypatch.setattr(storage, "save_overall_spl", fail)
+    monkeypatch.setattr(storage, "_write_summary", fail)
     item = execute_task(task)["instance_results"][0]
     assert item["execution_status"] == "分析完成"
     assert item["artifacts"][0]["status"] == "failed"
@@ -180,7 +180,7 @@ def test_special_item_names_save_independently_and_keep_stable_paths(task):
             assert path.parent == Path(task.analysis_result_directory) / "csv" / "input"
             paths[item["config_key"], artifact["kind"]] = str(path)
     assert len({path.casefold() for path in paths.values()}) == 2 * len(names)
-    assert Path(paths["SPL 1", "overall_spl_csv"]).name == "SPL_1_CH1_总体值.csv"
+    assert Path(paths["SPL 1", "overall_spl_csv"]).name == "SPL_1_总体声压级.csv"
     assert Path(paths["/", "overall_spl_csv"]).name.startswith("分析项_")
 
     repeated = execute_task(replace(current, task_id="task-2", instances=instances[::-1]))
@@ -192,7 +192,7 @@ def test_special_item_names_save_independently_and_keep_stable_paths(task):
     assert len(list(Path(task.analysis_result_directory).rglob("*.csv"))) == len(paths)
 
 
-def test_each_item_channel_has_own_csv_and_wav_is_read_once(task, monkeypatch):
+def test_item_summary_combines_channels_and_curves_stay_independent(task, monkeypatch):
     original = sf.read
     calls = []
 
@@ -202,7 +202,7 @@ def test_each_item_channel_has_own_csv_and_wav_is_read_once(task, monkeypatch):
 
     monkeypatch.setattr(sf, "read", read)
     items = tuple(AnalysisInstance(name, "SPL", channel, {"weighting": "Z"})
-                  for name in ("SPL/a", "SPL\\a") for channel in (0, 1))
+                  for name in ("SPL/a", "SPL\\a") for channel in (1, 0))
     result = execute_task(replace(task, instances=items))
     assert calls == [task.wav_path]
     assert result["execution_status"] == "分析完成"
@@ -222,18 +222,18 @@ def test_each_item_channel_has_own_csv_and_wav_is_read_once(task, monkeypatch):
         assert_curve_csv(item)
         with path.open(encoding="utf-8-sig", newline="") as stream:
             rows = list(csv.DictReader(stream))
-        assert len(rows) == 1
-        assert list(rows[0]) == ["总体声压级dB", "下限dB", "上限dB", "判定结果"]
-        assert f"_CH{configured.channel_index + 1}_" in path.name
-        assert rows[0]["判定结果"] == "未启用"
-        assert rows[0]["下限dB"] == rows[0]["上限dB"] == ""
-        assert float(rows[0]["总体声压级dB"]) == pytest.approx(item["metrics"]["overall_spl"])
-    assert len(set(paths)) == 8
+        assert [r["通道"] for r in rows] == ["CH1", "CH2"]
+        row = rows[configured.channel_index]
+        assert list(row) == ["通道", "总体声压级dB(Z)", "下限dB(Z)", "上限dB(Z)", "判定结果"]
+        assert row["判定结果"] == "未启用"
+        assert row["下限dB(Z)"] == row["上限dB(Z)"] == ""
+        assert float(row["总体声压级dB(Z)"]) == pytest.approx(item["metrics"]["overall_spl"])
+    assert len(set(paths)) == 6
     assert set(Path(task.analysis_result_directory).rglob("*.csv")) == set(paths)
     json.dumps(result, allow_nan=False)
 
 
-@pytest.mark.parametrize("weighting,unit", [("A", "dB(A)"), ("C", "dB(C)"), ("Z", "dB")])
+@pytest.mark.parametrize("weighting,unit", [("A", "dB(A)"), ("C", "dB(C)"), ("Z", "dB(Z)")])
 @pytest.mark.parametrize("upper,expected_judgement", [(100, "OK"), (60, "NG")])
 def test_compact_csv_preserves_weighting_scalar_limits_and_judgement(
     task, weighting, unit, upper, expected_judgement,
@@ -246,11 +246,12 @@ def test_compact_csv_preserves_weighting_scalar_limits_and_judgement(
     item = execute_task(replace(task, instances=(replace(task.instances[0], parameters=config),)))["instance_results"][0]
     with open(item["artifacts"][0]["path"], encoding="utf-8-sig", newline="") as stream:
         header, row = list(csv.reader(stream))
-    assert header == [f"总体声压级{unit}", f"下限{unit}", f"上限{unit}", "判定结果"]
-    assert float(row[0]) == pytest.approx(item["metrics"]["overall_spl"])
-    assert row[1] == ""
-    assert float(row[2]) == upper
-    assert row[3] == expected_judgement == item["judgement"]
+    assert header == ["通道", f"总体声压级{unit}", f"下限{unit}", f"上限{unit}", "判定结果"]
+    assert row[0] == "CH1"
+    assert float(row[1]) == pytest.approx(item["metrics"]["overall_spl"])
+    assert row[2] == ""
+    assert float(row[3]) == upper
+    assert row[4] == expected_judgement == item["judgement"]
     assert item["display_payload"]["upper"] == []
     assert_curve_csv(item)
 
@@ -283,7 +284,7 @@ def test_result_root_and_wav_stem_control_csv_layout(task, tmp_path):
         paths = {Path(a["path"]) for a in item["artifacts"]}
         expected = result_root / "csv" / name
         assert paths == {
-            expected / "声压级_CH1_总体值.csv", expected / "声压级_CH1_曲线.csv",
+            expected / "声压级_总体声压级.csv", expected / "声压级_CH1_曲线.csv",
         }
         assert all(path.is_file() for path in paths)
         assert_curve_csv(item)
@@ -510,7 +511,7 @@ def test_curve_judgement_is_not_written_as_overall_judgement(task):
     with open(item["artifacts"][0]["path"], encoding="utf-8-sig", newline="") as stream:
         row, = csv.DictReader(stream)
     assert row["判定结果"] == "未启用"
-    assert row["下限dB"] == row["上限dB"] == ""
+    assert row["下限dB(Z)"] == row["上限dB(Z)"] == ""
     assert_curve_csv(item)
 
 
@@ -526,6 +527,9 @@ def test_channel_count_and_selected_nonfinite_samples(task):
     assert result["execution_status"] == "结果不完整"
     assert result["instance_results"][0]["error"]["stage"] == "validation"
     assert result["instance_results"][1]["execution_status"] == "分析完成"
+    summary = result["instance_results"][1]["artifacts"][0]
+    with open(summary["path"], encoding="utf-8-sig", newline="") as stream:
+        assert [row["通道"] for row in csv.DictReader(stream)] == ["CH2"]
 
 
 def test_same_wav_reanalysis_updates_same_files_and_atomic_failure_preserves_output(task, monkeypatch):
@@ -537,7 +541,7 @@ def test_same_wav_reanalysis_updates_same_files_and_atomic_failure_preserves_out
     item = execute_task(replace(task, task_id="task-2", instances=(changed,)))["instance_results"][0]
     second = item["artifacts"][0]["path"]
     assert first == second
-    assert Path(second).name == "声压级_CH1_总体值.csv"
+    assert Path(second).name == "声压级_总体声压级.csv"
     with open(second, encoding="utf-8-sig", newline="") as stream:
         row = next(csv.DictReader(stream))
         assert float(row["总体声压级dB(A)"]) == pytest.approx(item["metrics"]["overall_spl"])
