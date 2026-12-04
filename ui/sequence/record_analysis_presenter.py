@@ -69,22 +69,23 @@ class RecordAnalysisPresenter:
         heatmaps = (result.analysis_type == 'Spec'
                     or any(panel.kind == 'heatmap' for ch in result.channels for panel in ch.panels)
                     or (result.analysis_type == 'LOUD' and bool(parameters.get('display', {}).get('heatmaps'))))
+        has_graphs = heatmaps or any(ch.panels for ch in result.channels)
         channels = tuple(ch for ch in result.channels
-                         if ch.channel_index not in item.missing_channels) if heatmaps else ()
-        if channels and self.selected_channel not in {ch.channel_index for ch in channels}:
-            self.selected_channel = channels[0].channel_index
-        self.dialog.set_channels(channels, self.selected_channel)
-        judgements = tuple((channel.wav_channel,
-            (channel.judgement or '未判定') if channel.judgement_status == 'completed'
-            else '判定失败' if channel.judgement_status == 'failed' else '未判定')
-            for channel in result.channels)
-        self.dialog.show_judgements(judgements or ((None, '未判定'),))
+                         if has_graphs and ch.channel_index not in item.missing_channels)
+        if self.selected_channel not in {ch.channel_index for ch in channels}:
+            self.selected_channel = channels[0].channel_index if channels and heatmaps else None
+        self.dialog.set_channels(channels, self.selected_channel,
+                                 allow_all=len(channels) > 1 and not heatmaps)
+        content = self.renderer.render(result, parameters, channel_index=self.selected_channel)
+        judgements = tuple((ch.wav_channel, ch.judgement_text) for ch in result.channels)
+        if not judgements:
+            judgements = ((None, '未判定'),)
+        self.dialog.show_judgements(() if content.judgement_cells else judgements)
         self.dialog.status.setText(result.status)
         # Channel diagnostics belong with their graphics/summary in the scroll area.
         self.dialog.status_detail.clear()
         self.dialog.status_detail.hide()
-        self.dialog.set_content(self.renderer.render(
-            result, parameters, channel_index=self.selected_channel if heatmaps else None))
+        self.dialog.set_content(content)
 
     def _view_destroyed(self, *_):
         # Qt has already destroyed the child graphics; never call back into it.

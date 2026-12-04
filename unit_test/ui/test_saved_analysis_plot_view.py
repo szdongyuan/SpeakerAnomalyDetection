@@ -35,7 +35,8 @@ def test_saved_details_and_station_measurement_precision_match(qt_app, kind, met
 
     saved = SavedMetric('CH1', '', '', metric, str(value), unit, 'OK')
     channel = SimpleNamespace(panels=(), metrics={'unit': unit}, channel_index=0, wav_channel=1,
-                              summary_cards=({'label': metric, 'value': value, 'unit': unit},),
+                              judgement_status='not_enabled', judgement_basis=None,
+                              summary_cards=({'key': key, 'label': metric, 'value': value, 'unit': unit},),
                               diagnostic='', status='完成')
     content = RecordAnalysisRenderer().render(SimpleNamespace(
         channels=(channel,), analysis_type=kind, diagnostic='', status='完成'), {})

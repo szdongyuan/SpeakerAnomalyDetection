@@ -54,28 +54,30 @@ def result(kind='SPL', *, metrics=None, unit='dBA', channels=1):
     return RecordAnalysisItemResult(kind, kind, values, '分析完成')
 
 
-def test_header_removes_duplicate_widgets_and_stacks_independent_colored_results(qt_app):
+def test_single_channel_judgement_shares_status_row(qt_app):
     dialog = RecordAnalysisDialog()
     presenter = RecordAnalysisPresenter(dialog)
     try:
         dialog.show_record(DailyWavRecord(datetime(2026, 11, 18), 7, 'saved.wav', '正转', 'NG'))
-        presenter.set_items((RecordAnalysisItem('SPL', 'SPL', (0,), {}),))
+        presenter.set_items((RecordAnalysisItem('SPL', 'SPL', (0,), {'show_overall_spl': True}),))
         current = result()
         presenter.show_result({'SPL': replace(current, channels=(replace(current.channels[0], judgement='OK'),))})
         dialog.show()
         qt_app.processEvents()
         assert not hasattr(dialog, 'record_info')
         assert not hasattr(dialog, 'item_title')
-        assert text(dialog.original_result) == '原记录结果：NG'
-        assert text(dialog.current_result) == '本次判定：OK'
+        assert text(dialog.original_result) == '原测试结果：NG'
+        assert text(dialog.current_result) == '判定结果：OK'
         assert token_color(dialog.original_result, 'NG') == MOTOR_STATION_STATUS_COLORS['NG']
         assert token_color(dialog.current_result, 'OK') == MOTOR_STATION_STATUS_COLORS['OK']
-        assert token_color(dialog.current_result, '本次判定') != MOTOR_STATION_STATUS_COLORS['OK']
+        assert token_color(dialog.current_result, '判定结果') != MOTOR_STATION_STATUS_COLORS['OK']
         assert dialog.original_result.mapTo(dialog, dialog.original_result.rect().bottomLeft()).y() < dialog.current_result.mapTo(dialog, dialog.current_result.rect().topLeft()).y()
-        assert dialog.original_result.geometry().right() == dialog.current_result.geometry().right()
+        assert dialog.status.geometry().center().y() == dialog.current_result.geometry().center().y()
+        assert dialog.current_result.geometry().left() > dialog.status.geometry().right()
+        assert dialog.channel_label.isHidden() and dialog.channel_selector.isHidden()
         assert not dialog.content.title_labels
         labels = [label.text() for label in dialog.content.findChildren(QLabel)]
-        assert not any('CH1' in value or '分析完成' in value or '本次判定' in value for value in labels)
+        assert not any('CH1' in value or '分析完成' in value or '判定结果' in value for value in labels)
         assert '总体声压级：21.00' in dialog.content.summary_labels[0].text()
         bar = dialog.content_scroll.verticalScrollBar()
         assert bar.objectName() == 'workbenchStationVerticalScrollBar'
@@ -89,29 +91,35 @@ def test_judgement_switch_multi_failure_unsupported_wait_and_disposal(qt_app):
     dialog = RecordAnalysisDialog()
     presenter = RecordAnalysisPresenter(dialog)
     try:
-        items = tuple(RecordAnalysisItem(key, key, (0, 1), {}) for key in ('SPL', 'FFT', 'AI', 'missing'))
+        items = tuple(RecordAnalysisItem(key, key, (0, 1), {'show_overall_spl': True} if key == 'SPL' else {})
+                      for key in ('SPL', 'FFT', 'AI', 'missing'))
         presenter.set_items(items)
         multi = result(channels=2)
         failed = RecordAnalysisItemResult('FFT', 'FFT', (replace(multi.channels[0],
             judgement=None, judgement_status='failed', status='分析失败', diagnostic='bad calibration', panels=()),), '分析失败')
         unsupported = RecordAnalysisItemResult('AI', 'AI', (), '不支持', 'unsupported')
         presenter.show_result({'SPL': multi, 'FFT': failed, 'AI': unsupported})
-        assert text(dialog.current_result) == '本次判定：CH1 NG · CH2 OK'
-        assert token_color(dialog.current_result, 'NG') == MOTOR_STATION_STATUS_COLORS['NG']
-        assert token_color(dialog.current_result, 'OK') == MOTOR_STATION_STATUS_COLORS['OK']
-        assert all(label.text().startswith(f'CH{i}') for i, label in enumerate(dialog.content.summary_labels, 1))
+        assert dialog.current_result.isHidden()
+        assert not dialog.channel_label.isHidden() and not dialog.channel_selector.isHidden()
+        assert dialog.channel_label.buddy() is dialog.channel_selector
+        assert {ch: cell.text() for ch, cell in dialog.content.judgement_cells.items()} == {1: 'NG', 2: 'OK'}
+        for cell in dialog.content.judgement_cells.values():
+            cell.ensurePolished()
+            assert cell.palette().color(cell.foregroundRole()).name() == MOTOR_STATION_STATUS_COLORS[cell.text()]
+        labels = [label.text() for label in dialog.content.summary_labels]
+        assert labels.count('CH1') == labels.count('CH2') == 1
         old = dialog.content
         dialog.navigation.setCurrentRow(1)
         assert old.disposed
-        assert text(dialog.current_result) == '本次判定：判定失败'
+        assert text(dialog.current_result) == '判定结果：判定失败'
         assert 'bad calibration' in dialog.content.diagnostic_text()
         dialog.navigation.setCurrentRow(2)
-        assert text(dialog.current_result) == '本次判定：未判定'
+        assert text(dialog.current_result) == '判定结果：未判定'
         assert 'unsupported' in dialog.content.diagnostic_text()
         dialog.navigation.setCurrentRow(3)
-        assert text(dialog.current_result) == '本次判定：--'
+        assert dialog.current_result.isHidden() and not dialog.current_result.text()
         presenter.show_status('分析中')
-        assert text(dialog.current_result) == '本次判定：--'
+        assert dialog.current_result.isHidden() and not dialog.current_result.text()
         assert dialog.status.text() == '分析中'
         assert dialog.content is None
     finally:

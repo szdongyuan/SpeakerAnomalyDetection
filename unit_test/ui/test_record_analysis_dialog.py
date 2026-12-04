@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import QDialog, QLabel, QPushButton
 from base.motor_daily_wav_records import DailyWavRecord
 from base.record_analysis_request import RecordAnalysisItem
 from ui.sequence.record_analysis_dialog import RecordAnalysisDialog
+from ui.sequence.record_analysis_presenter import RecordAnalysisPresenter
 from unit_test.ui.test_record_analysis_view_layout import text as label_text
 
 
@@ -49,7 +50,7 @@ def test_native_parent_navigation_record_and_scroll(qt_app):
     qt_app.processEvents()
     assert dialog.file_name.toolTip() == name
     assert dialog.file_name.text() != name
-    assert label_text(dialog.original_result) == '原记录结果：NG'
+    assert label_text(dialog.original_result) == '原测试结果：NG'
     assert '仅用于查看' in dialog.read_only_note.text()
     assert dialog.content_scroll.verticalScrollBar().maximum() > 0
     assert not hasattr(dialog, 'return_button')
@@ -59,6 +60,45 @@ def test_native_parent_navigation_record_and_scroll(qt_app):
     QTest.mouseClick(dialog.navigation.viewport(), Qt.LeftButton, pos=second)
     assert list(selected[-1]) == ['second']
     dialog.close()
+
+
+def test_analysis_names_fit_navigation_at_desktop_width(qt_app, main_ui_font):
+    from PyQt5.QtGui import QFont
+    dialog = RecordAnalysisDialog()
+    try:
+        dialog.setFont(QFont('SimSun', 12))
+        dialog.resize(960, 680)
+        dialog.set_analysis_items((RecordAnalysisItem('快速傅里叶变换 (FFT) 1', 'FFT', (0,), {}),))
+        dialog.show()
+        qt_app.processEvents()
+        assert dialog.navigation.horizontalScrollBar().maximum() == 0
+        assert dialog.content_scroll.width() >= dialog.navigation.width() * 2
+    finally:
+        dialog.close()
+
+
+def test_first_open_lays_out_the_longest_name_without_a_manual_resize(qt_app, main_ui_font):
+    from PyQt5.QtGui import QFont
+    parent = QDialog()
+    parent.show()
+    dialog = RecordAnalysisDialog(parent)
+    presenter = RecordAnalysisPresenter(dialog)
+    try:
+        dialog.setFont(QFont('SimSun', 12))
+        dialog.resize(1220, 920)
+        dialog.show_record(DailyWavRecord(datetime(2026, 12, 1), 1, 'sample.wav', '反转', 'OK'))
+        dialog.show()
+        names = [('声压级', 'SPL'), ('快速傅里叶变换', 'FFT'), ('频谱分析', 'Spec'),
+                 ('响度', 'LOUD'), ('尖锐度', 'SHRP'), ('波动度', 'FLUC')]
+        presenter.set_items([RecordAnalysisItem(f'{name} ({kind}) 1', kind, (0,), {}) for name, kind in names])
+        presenter.show_status('分析中')
+        qt_app.processEvents()
+        nav = dialog.navigation
+        assert nav.viewport().width() >= nav.sizeHintForColumn(0)
+        assert nav.horizontalScrollBar().maximum() == 0
+    finally:
+        dialog.close()
+        parent.close()
 
 
 @pytest.mark.parametrize('method', ['escape', 'system'])

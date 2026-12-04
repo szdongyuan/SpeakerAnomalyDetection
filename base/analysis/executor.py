@@ -203,7 +203,7 @@ def _judge(instance, calculation, result):
                     presentation.update(upper=upper, lower=lower)
         result.update(
             judgement_status="completed", judgement=evaluation["judgement"],
-            violations=evaluation["violations"],
+            violations=evaluation["violations"], judgement_basis=evaluation["basis"],
         )
     except Exception as error:
         _LOGGER.exception("Judgement failed: %s/CH%s", instance.config_key, instance.channel_index)

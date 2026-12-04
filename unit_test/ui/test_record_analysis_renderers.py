@@ -17,6 +17,45 @@ from ui.sequence.record_analysis_results import build_record_analysis_results
 from unit_test.ui.test_record_analysis_results import real_results
 
 
+@pytest.mark.parametrize('kind,unit,x_enabled,y_enabled', [
+    ('SPL', 'dB(A)', True, True), ('FFT', 'dB(A)', True, False),
+    ('SHRP', 'acum', False, True), ('ROUGH', 'asper', True, True),
+    ('FBA', 'dB(A)', True, True), ('SPL', 'dB(A)', False, False),
+])
+def test_record_plot_uses_configured_axis_ranges(qt_app, kind, unit, x_enabled, y_enabled):
+    frequency_axis = kind in ('FFT', 'FBA')
+    x = [100., 200., 400., 800.] if frequency_axis else [0., 1., 2., 3.]
+    parameters = {'display': {'plot_view': {
+        'x_enabled': x_enabled, 'x_min': x[1], 'x_max': x[2],
+        'y_enabled': y_enabled, 'y_min': 20., 'y_max': 40.,
+    }}}
+    plot = {'kind': 'bands' if kind == 'FBA' else 'curve', 'x': x, 'y': [10., 25., 45., 75.],
+            'x_unit': 'Hz' if frequency_axis else 's', 'y_unit': unit}
+    if kind == 'FBA':
+        plot['band_labels'] = [str(value) for value in x]
+    instance = {'config_key': kind, 'analysis_type': kind, 'channel_index': 0,
+                'execution_status': '分析完成', 'judgement_status': 'not_enabled',
+                'metrics': {'unit': unit}, 'display_payload': plot}
+    item = RecordAnalysisItem(kind, kind, (0,), parameters)
+    mapped = build_record_analysis_results((item,), {'instance_results': [instance]})[kind]
+    content = RecordAnalysisRenderer().render(mapped, parameters)
+    try:
+        content.show()
+        qt_app.processEvents()
+        view = content.plots[0].getViewBox()
+        fixed_x = x_enabled and kind != 'FBA'
+        assert list(view.autoRangeEnabled()) == [not fixed_x, not y_enabled]
+        x_range, y_range = view.viewRange()
+        if fixed_x:
+            expected = np.log10(x[1:3]) if kind == 'FFT' else x[1:3]
+            assert x_range == pytest.approx(expected)
+        if y_enabled:
+            assert y_range == pytest.approx([20., 40.])
+    finally:
+        content.dispose()
+        content.close()
+
+
 @pytest.mark.parametrize('kind', ['SPL', 'FFT'])
 def test_real_multichannel_curves_limits_and_disposal(qt_app, real_results, kind):
     _, items, result = real_results
@@ -70,13 +109,17 @@ def test_loud_selected_composite_uses_independent_axes_and_metadata(qt_app, real
     content = RecordAnalysisRenderer().render(mapped, {}, channel_index=1)
     assert [plot.record_panel_key for plot in content.plots] == [
         'loudness_time', 'specific_loudness_profile', 'specific_loudness']
+    assert all(plot.height() >= 360 for plot in content.plots)
     assert [(plot.record_x_unit, plot.record_y_unit) for plot in content.plots] == [
         ('s', 'phon'), ('Bark', 'sone/Bark'), ('s', 'Bark')]
     assert len(content.images) == 1
-    assert not content.summary_labels
-    assert all('本次判定' not in label.text() for label in content.card_labels)
-    assert all(card['unit'] in label.text() for card, label in zip(
-        [card for ch in mapped.channels for card in ch.summary_cards], content.card_labels))
+    cells = [label.text() for label in content.summary_labels]
+    cards = mapped.channels[0].summary_cards
+    assert cells[:5] == ['通道', *(f"{card['label']}（{card['unit']}）" for card in cards), '上限（phon）', '判定结果']
+    for row, channel in enumerate(mapped.channels, start=1):
+        assert cells[row * 5:(row + 1) * 5] == [
+            f'CH{channel.wav_channel}', *(f"{card['value']:.2f}" for card in channel.summary_cards),
+            '0.001', channel.judgement]
     assert content.plots[0].record_metadata['zero_based'] is True
     assert content.plots[2].record_metadata['color_map'] == 'viridis'
     assert content.plots[0].viewRange()[1][0] == 0
@@ -108,8 +151,9 @@ def test_fft_configured_log_axis_and_delta_unit_are_preserved(qt_app, real_resul
     content = RecordAnalysisRenderer().render(replace(mapped, channels=channels), {'x_axis_scale': 'log'})
     assert content.plots[0].plotItem.getAxis('bottom').logMode
     assert content.plots[0].getAxis('left').labelText == 'dB'
-    assert 'dB(A)' not in content.summary_labels[0].text()
-    assert 'Hz' in content.summary_labels[0].text()
+    text = ' '.join(label.text() for label in content.summary_labels)
+    assert 'dB(A)' not in text
+    assert 'Hz' in text
     content.dispose()
 
 
@@ -118,7 +162,7 @@ def test_loud_cards_only_and_bad_color_map_have_explicit_content(qt_app, real_re
     mapped = build_record_analysis_results(items, result)['LOUD']
     cards_only = replace(mapped, channels=tuple(replace(ch, panels=()) for ch in mapped.channels))
     content = RecordAnalysisRenderer().render(cards_only, {})
-    assert not content.plots and len(content.card_labels) == 4
+    assert not content.plots and [cell.text() for cell in content.summary_labels].count('CH2') == 1
     content.dispose()
     selected = mapped.channels[0]
     panel = replace(selected.panels[-1], metadata={'color_map': 'not-a-local-map'})
@@ -307,7 +351,7 @@ def test_human_summary_keeps_measurements_without_backend_metadata(qt_app, real_
     _, items, result = real_results
     mapped = build_record_analysis_results(items, result)[kind]
     metrics = dict(mapped.channels[0].metrics)
-    content = RecordAnalysisRenderer().render(mapped, {})
+    content = RecordAnalysisRenderer().render(mapped, {'show_overall_spl': True})
     try:
         text = '\n'.join(label.text() for label in content.summary_labels + content.card_labels)
         for internal in ('sample_rate', 'wav_duration_sec', 'analysis_start_time_sec',
@@ -316,7 +360,7 @@ def test_human_summary_keeps_measurements_without_backend_metadata(qt_app, real_
             assert internal not in text
         if kind != 'Spec':
             assert 'CH1' in text and 'CH2' in text
-        assert '本次判定' not in text
+        assert ('判定结果' in text) == (kind != 'Spec')
         if kind == 'SPL':
             assert '总体声压级' in text
         if kind == 'FFT':
@@ -341,7 +385,8 @@ def test_loud_has_no_title_rows_while_internal_panel_identity_is_preserved(qt_ap
         content.dispose()
 
 
-def test_default_stereo_single_plot_axes_fit_initial_viewport(qt_app, real_results):
+@pytest.mark.parametrize('size', [(960, 680), (1220, 920)])
+def test_default_stereo_single_plot_axes_fit_initial_viewport(qt_app, real_results, size):
     from PyQt5.QtCore import QCoreApplication, QEvent, QRect
     from PyQt5.QtTest import QTest
     from ui.sequence.record_analysis_dialog import RecordAnalysisDialog
@@ -353,7 +398,7 @@ def test_default_stereo_single_plot_axes_fit_initial_viewport(qt_app, real_resul
     try:
         presenter.set_items(items)
         presenter.show_result(build_record_analysis_results(items, result))
-        dialog.resize(960, 680)
+        dialog.resize(*size)
         dialog.show()
         QTest.qWait(30)
         viewport = dialog.content_scroll.viewport()
@@ -363,6 +408,9 @@ def test_default_stereo_single_plot_axes_fit_initial_viewport(qt_app, real_resul
         assert dialog.content_scroll.verticalScrollBar().value() == 0
         assert dialog.content_scroll.verticalScrollBar().maximum() == 0
         assert plot.getViewBox().height() >= 120
+        assert plot.height() <= 480
+        legend = dialog.content.legends[0]
+        assert 0 <= plot.y() - legend.geometry().bottom() - 1 <= 10
         assert len([curve for curve in dialog.content.curves if curve.record_role == 'curve']) == 2
         low, high = plot.viewRange()[1]
         for curve in dialog.content.curves:
@@ -435,6 +483,7 @@ def test_real_loud_scalar_bounds_use_backend_limit_units_without_converting_resu
         assert f'上限：{upper:.2f} {display_unit}' not in text
         assert f'下限：{lower:.2f} {display_unit}' not in text
         assert content.plots[0].record_y_unit == display_unit
+        assert mapped.status == '分析完成'
         for card, label in zip(mapped.channels[0].summary_cards, content.card_labels):
             assert card['unit'] == display_unit
             assert f'{card["value"]:.2f} {display_unit}' in label.text()
@@ -446,11 +495,55 @@ def test_real_loud_scalar_bounds_use_backend_limit_units_without_converting_resu
         content.dispose()
 
 
-def test_real_spl_scalar_bounds_keep_canonical_weighted_unit_without_limit_unit(qt_app, real_results):
+def test_loud_curve_keeps_phon_limits_off_sone_axis(qt_app, real_results):
+    task, _, _ = real_results
+    params = {'limit_checked': True, 'limit_metric': 'curve_y', 'curve_limit_unit': 'phon',
+              'advanced': {'curve_y_unit': 'sone'}, 'display': {'curves': ['loudness_time']},
+              'limit_mode': 'manual', 'manual_input_mode': 'constant',
+              'constant_upper_enabled': False, 'constant_lower_enabled': True, 'constant_lower_value': 100.}
+    item = RecordAnalysisItem('LOUD', 'LOUD', (0,), params)
+    source = execute_task(replace(task, instances=(AnalysisInstance('LOUD', 'LOUD', 0, params),)))
+    mapped = build_record_analysis_results((item,), source)['LOUD']
+    assert mapped.channels[0].judgement == 'NG'
+    content = RecordAnalysisRenderer().render(mapped, params)
+    try:
+        assert [curve.record_role for curve in content.curves] == ['curve']
+        assert content.summary_labels[0].text() == '下限：100.00 phon'
+    finally:
+        content.dispose()
+
+
+@pytest.mark.parametrize('kind,key,label,unit', [
+    ('SHRP', 's_max_acum', '最大尖锐度', 'acum'),
+    ('ROUGH', 'r_mean_asper', '平均粗糙度', 'asper'),
+])
+def test_quality_details_show_selected_scalar(qt_app, real_results, kind, key, label, unit):
+    task, _, _ = real_results
+    parameters = {'limit_checked': True, 'limit_metric': key,
+                  'scalar_upper_enabled': True, 'scalar_upper_value': 100.}
+    item = RecordAnalysisItem(kind, kind, (0,), parameters)
+    source = execute_task(replace(task, instances=(AnalysisInstance(kind, kind, 0, parameters),)))
+    instance, = source['instance_results']
+    mapped = build_record_analysis_results((item,), source)[kind]
+    content = RecordAnalysisRenderer().render(mapped, parameters)
+    try:
+        assert not content.card_labels
+        summary, = content.summary_labels
+        assert summary.text().startswith(f'{label}：')
+        measured = float(summary.text().split('：', 1)[1].split()[0])
+        assert measured == float(f"{instance['metrics'][key]:.2f}")
+        assert f'上限：100.00 {unit}' in summary.text()
+    finally:
+        content.dispose()
+
+
+@pytest.mark.parametrize('show_overall', [False, True])
+def test_real_spl_scalar_bounds_keep_canonical_weighted_unit_without_limit_unit(qt_app, real_results, show_overall):
     task, _, _ = real_results
     parameters = {'weighting': 'A', 'limit_checked': True, 'limit_metric': 'overall_spl',
                   'scalar_upper_enabled': True, 'scalar_upper_value': 65.,
                   'scalar_lower_enabled': True, 'scalar_lower_value': 30.}
+    parameters['show_overall_spl'] = show_overall
     item = RecordAnalysisItem('scalar-spl', 'SPL', (0,), parameters)
     source = execute_task(replace(task, instances=(AnalysisInstance('scalar-spl', 'SPL', 0, parameters),)))
     instance, = source['instance_results']
@@ -462,7 +555,7 @@ def test_real_spl_scalar_bounds_keep_canonical_weighted_unit_without_limit_unit(
         text = content.summary_labels[0].text()
         assert '上限：65.00 dB(A)' in text
         assert '下限：30.00 dB(A)' in text
-        assert f'总体声压级：{instance["metrics"]["overall_spl"]:.2f} dB(A)' in text
+        assert text.count('总体声压级：') == 1
     finally:
         content.dispose()
 

@@ -6,6 +6,8 @@ import re
 
 import numpy as np
 
+from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+
 from ui.sequence.spectrogram_data import validate_spectrogram
 from ui.sequence.workbench_plot_display import ConditionSegmentDisplay
 from ui.sequence.workbench_plot_results import build_condition_result
@@ -44,6 +46,13 @@ class RecordAnalysisChannelResult:
     violations: list | None = None
     panels: tuple[RecordAnalysisPanel, ...] = ()
     summary_cards: tuple = ()
+    judgement_basis: dict | None = None
+
+    @property
+    def judgement_text(self):
+        if self.judgement_status == 'completed' and self.judgement:
+            return self.judgement
+        return '判定失败' if self.judgement_status == 'failed' else '未判定'
 
 
 @dataclass(frozen=True)
@@ -118,8 +127,9 @@ def _loudness_panels(item, instance, channel_name, payload):
             raise TypeError('loudness_display.curves 条目必须是字典')
         key = _text(value.get('key'), 'curve.key')
         data = dict(value, x_unit=_display_unit(value, 'x'), y_unit=_display_unit(value, 'y'))
-        # Only the time curve shares the backend main curve's limit domain.
-        if key == 'loudness_time':
+        # Only draw limits and violation marks on their own quantity and unit.
+        limit_unit = instance['metrics'].get('limit_unit', data['y_unit'])
+        if key == 'loudness_time' and data['y_unit'] == limit_unit:
             data.update(upper=payload.get('upper', []), lower=payload.get('lower', []))
             current = instance
         else:
@@ -178,7 +188,16 @@ def _panels(item, instance, name):
         raise ValueError('没有折线或频段绘图数据')
     panel, detail = _curve_panel(item, instance, name, payload,
                                   key=item.analysis_type, kind=payload['kind'])
-    return (panel,), (), detail
+    cards = []
+    if item.analysis_type in SOUND_QUALITY_ANALYSES:
+        config = item.parameters
+        selected = config.get('limit_metric') if config.get('limit_checked') else None
+        for key, label in SOUND_QUALITY_ANALYSES[item.analysis_type]['metrics']:
+            if key == selected:
+                value = instance['metrics'].get(key)
+                if isinstance(value, (float, int)) and np.isfinite(value):
+                    cards.append(dict(key=key, label=label, value=value, unit=panel.y_unit))
+    return (panel,), tuple(cards), detail
 
 
 def build_record_analysis_results(items, result, *, channel_names=None):
@@ -222,7 +241,8 @@ def build_record_analysis_results(items, result, *, channel_names=None):
             fields.update(execution_status=instance.get('execution_status'),
                           judgement_status=instance.get('judgement_status'),
                           judgement=instance.get('judgement'), metrics=deepcopy(instance.get('metrics')),
-                          violations=deepcopy(instance.get('violations')))
+                          violations=deepcopy(instance.get('violations')),
+                          judgement_basis=deepcopy(instance.get('judgement_basis')))
             if instance.get('execution_status') != '分析完成':
                 channels.append(RecordAnalysisChannelResult(
                     **fields, status='分析失败', diagnostic=f'{location}：' +

@@ -66,8 +66,10 @@ def test_new_queue_uses_original_format_and_station_local_default_channel(editor
     assert sequence["analysis_list"][item_name]["analysis_channels"] == [0]
 
 
-def test_channel_styles_survive_item_confirmation_queue_save_as_and_reopen(editor, monkeypatch, tmp_path):
+def test_channel_styles_survive_item_confirmation_queue_save_as_and_wav_view(editor, monkeypatch, tmp_path):
+    from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer
     from ui.ui_analysis_config.spl_config_dialog import SplConfigWindow
+    from unit_test.ui.test_record_analysis_legend import result
     from unit_test.ui.test_spl_spec_config_dialog import _ConfigManager
 
     widget, path, project = editor
@@ -102,12 +104,19 @@ def test_channel_styles_survive_item_confirmation_queue_save_as_and_reopen(edito
     assert saved['analysis_channels'] == [0, 1]
     assert saved['display']['channel_curve_styles']['2'] == {'color': '#4338CA', 'line_style': 'dotted'}
     reopened = SplConfigWindow(_ConfigManager({'声压级': saved}), '声压级', [0, 1], allow_multiple_channels=True)
+    view = RecordAnalysisRenderer().render(result(kind='SPL', roles=('curve',)), saved, channel_index=1)
     try:
         restored = reopened.get_default_config()['display']['channel_curve_styles']
         assert restored['2'] == saved['display']['channel_curve_styles']['2']
         assert reopened.curve_color_widget._channel_combos[2].currentData() == 'dotted'
+        curve, = view.curves
+        assert curve.opts['pen'].color().name() == '#4338ca'
+        assert curve.opts['pen'].style() == Qt.DotLine
+        assert view.legends[0].entries[0][1] == curve.opts['pen']
     finally:
         reopened.close()
+        view.dispose()
+        view.close()
 
 
 def test_original_save_as_keeps_selected_channel_without_conversion(editor, monkeypatch, tmp_path):
