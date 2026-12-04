@@ -63,7 +63,7 @@ def audio_manager_window(ui_qapp, monkeypatch):
     "role, enabled",
     [(None, False), ("unknown", False), ("Operator", True), ("Engineer", True), ("Admin", True)],
 )
-def test_audio_manager_matches_report_export_permissions(audio_manager_window, role, enabled):
+def test_audio_manager_access_by_role(audio_manager_window, role, enabled):
     harness = audio_manager_window
     window = harness.window
     window.access_lvl = role
@@ -73,7 +73,6 @@ def test_audio_manager_matches_report_export_permissions(audio_manager_window, r
 
     assert harness.dialog.call_count == int(enabled)
     assert window.function_audio_manager.isEnabled() is enabled
-    assert window.function_action_report_export.isEnabled() is enabled
     if enabled:
         assert harness.dialog.call_args.kwargs == {
             "raw_audio_csv_service": window.raw_audio_csv_service,
@@ -95,7 +94,6 @@ def test_audio_manager_is_disabled_before_login_and_after_cancellation(audio_man
     harness.login.return_value.on_exec.assert_called_once_with()
     assert window.access_lvl is None
     assert not window.function_audio_manager.isEnabled()
-    assert not window.function_action_report_export.isEnabled()
     activate_audio_manager(window)
     harness.dialog.assert_not_called()
 
@@ -113,4 +111,3 @@ def test_audio_manager_refreshes_on_role_transitions(audio_manager_window):
 
         assert harness.dialog.call_count == int(enabled)
         assert window.function_audio_manager.isEnabled() is enabled
-        assert window.function_action_report_export.isEnabled() is enabled

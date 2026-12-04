@@ -1,4 +1,4 @@
-"""Product integration: real algorithms, stored artifacts, reports and required verdicts."""
+"""Product integration: real algorithms, stored artifacts and required verdicts."""
 import csv
 from dataclasses import replace
 from pathlib import Path
@@ -10,8 +10,6 @@ import pytest
 from base.analysis.contracts import AnalysisInstance
 from base.analysis.executor import execute_task
 from base.analysis.runtime_protocol import failed_task
-from base.analysis_report import _prepare_record
-from base.analysis_report_source import AnalysisItemIdentity, ReportCandidate, _discover_analysis_items
 from base.audio_label_policy import aggregate_judgements, audio_label_for_results, judgement_summary
 from base.audio_label_sync import AudioLabelJob, AudioLabelSyncService
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
@@ -67,7 +65,7 @@ def test_frozen_required_item_needs_explicit_success_status(field):
     assert judgement_summary([result], [item("a")])["status"] == "结果不完整"
 
 
-def test_stereo_spl_summary_roundtrips_through_viewer_and_report(task, tmp_path):
+def test_stereo_spl_summary_roundtrips_through_viewer(task, tmp_path):
     from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
 
     wav = tmp_path / "audio" / "NG" / "test.wav"
@@ -82,10 +80,6 @@ def test_stereo_spl_summary_roundtrips_through_viewer_and_report(task, tmp_path)
     folder = tmp_path / "csv" / "NG" / wav.stem
     assert len(list(folder.glob("*.csv"))) == 3
     view_item, = discover_recording_results(wav).items
-    report_item, = _discover_analysis_items(folder, tmp_path / "images")
-    candidate = ReportCandidate(str(wav), "project", "model", "sample", analysis_items=(report_item,))
-    report = _prepare_record(candidate, report_item.identity, "values_only")
-    assert not report.issues
     for item in result["instance_results"]:
         channel = f"CH{item['channel_index'] + 1}"
         selection = read_saved_selection(view_item, channel)
@@ -94,28 +88,18 @@ def test_stereo_spl_summary_roundtrips_through_viewer_and_report(task, tmp_path)
         assert metric.channel_id == selection.curves[0].channel_id == channel
         assert metric.unit == metric.limit_unit == "dB(Z)"
         assert float(metric.value) == pytest.approx(item["metrics"]["overall_spl"])
-        cell = report.scalar_map()[channel]
-        assert metric.judgement == cell.judgement == ("OK" if channel == "CH1" else "NG")
-        assert (float(cell.lower_limit), float(cell.upper_limit)) == (metric.lower, metric.upper) == (50, 80)
+        assert metric.judgement == ("OK" if channel == "CH1" else "NG")
+        assert (metric.lower, metric.upper) == (50, 80)
 
 
 @pytest.mark.parametrize("kind", ["SHRP", "ROUGH"])
-def test_quality_csv_report_and_full_curve(quality_task, kind, monkeypatch):
+def test_quality_csv_and_full_curve(quality_task, kind, monkeypatch):
     spec = SOUND_QUALITY_ANALYSES[kind]
     config = {"limit_checked": True, "limit_metric": spec["default_metric"],
               "scalar_upper_enabled": True, "scalar_upper_value": 99.0}
     task = replace(quality_task, instances=tuple(AnalysisInstance("测量项目", kind, ch, config) for ch in [0, 1]))
     result = execute_task(task)
     assert result["judgement_summary"]["status"] == "OK"
-    directory = Path(task.analysis_result_directory) / "csv" / Path(task.wav_path).stem
-    discovered = _discover_analysis_items(directory, directory / "absent-images")
-    assert len(discovered) == 1 and discovered[0].identity == AnalysisItemIdentity("测量项目", kind)
-    assert discovered[0].has_scalar_values and discovered[0].has_charts
-    candidate = ReportCandidate(task.wav_path, "project", "model", "sample", analysis_items=discovered)
-    prepared = _prepare_record(candidate, discovered[0].identity, "values_and_charts")
-    assert not prepared.issues and not prepared.chart_issues
-    assert prepared.unit == spec["unit"]
-    assert len(prepared.charts) == 2 and set(prepared.scalar_map()) == {"CH1", "CH2"}
     for instance in result["instance_results"]:
         saved = {a["kind"]: a["path"] for a in instance["artifacts"] if a["status"] == "saved"}
         with open(saved["sound_quality_summary_csv"], encoding="utf-8-sig", newline="") as stream:
@@ -157,12 +141,6 @@ def test_silent_sharpness_keeps_missing_values_and_failed_judgement(quality_task
     with open(record["artifacts"][0]["path"], encoding="utf-8-sig", newline="") as stream:
         row = next(csv.DictReader(stream))
     assert row["平均尖锐度acum"] == "" and row["判定结果"] == "判定失败"
-    directory = Path(record["artifacts"][0]["path"]).parent
-    discovered = _discover_analysis_items(directory, directory / "absent-images")
-    candidate = ReportCandidate(task.wav_path, "project", "model", "sample", analysis_items=discovered)
-    prepared = _prepare_record(candidate, discovered[0].identity, "values_only")
-    assert prepared.scalar_map()["CH1"].value == "—"
-    assert "CH1 测量值缺失" in prepared.issues
 
 
 @pytest.mark.parametrize("verdict,complete,label", [
@@ -215,13 +193,3 @@ def test_daily_incomplete_results_use_three_categories_and_preserve_pass_rate():
                    for i, status in enumerate(["OK", "NG", "结果不完整", "NG（结果不完整）", "未标记"])], now.date())
     assert (store.summary.total, store.summary.ok, store.summary.ng,
             store.summary.unmarked, store.summary.pass_rate) == (5, 1, 2, 2, "20.0%")
-
-
-def test_report_counts_and_status_preserve_incomplete_ng():
-    from datetime import datetime
-    from base.analysis_report import _build_summary_html
-    candidates = [ReportCandidate("x.wav", "project", "model", "sample", label="OK", judgement_status=status)
-                  for status in ["OK", "结果不完整", "NG（结果不完整）"]]
-    html = _build_summary_html(candidates, [], "values_only", datetime(2026, 11, 17), 2)
-    assert "OK 1" in html and "NG 1" in html and "结果不完整 2" in html
-    assert candidates[1].result_text == "结果不完整" and candidates[2].data_status == "结果不完整"

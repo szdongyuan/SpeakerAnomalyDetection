@@ -150,7 +150,6 @@ class MainWindow(QMainWindow):
         self.function_action_product_test_program = QAction("产品测试程序配置", self)
         self.function_action_ai_model_manager = QAction("AI模型管理", self)
         self.function_audio_manager = QAction("音频数据管理", self)
-        self.function_action_report_export = QAction("报告导出", self)
         self.function_action_exit = QAction("退出", self)
         self.hardware_action_selection = QAction("硬件选择", self)
         self.hardware_action_calibration = QAction("校准", self)
@@ -161,7 +160,6 @@ class MainWindow(QMainWindow):
         self.widget_list_operator = [
             self.user_action_change_pwd,
             self.function_audio_manager,
-            self.function_action_report_export,
         ]
         self.widget_list_engineer = self.widget_list_operator + [
             self.function_action_product_test_program,
@@ -940,11 +938,6 @@ class MainWindow(QMainWindow):
         function_menu.addAction(self.function_action_ai_model_manager)
         self.function_action_ai_model_manager.triggered.disconnect()
         self.function_action_ai_model_manager.triggered.connect(self.on_ai_model_manager)
-        function_menu.addAction(self.function_action_report_export)
-        self.function_action_report_export.triggered.disconnect()
-        self.function_action_report_export.triggered.connect(
-            self.on_analysis_report_export
-        )
         function_menu.addSeparator()
 
         function_menu.addAction(self.function_action_exit)
@@ -1123,12 +1116,6 @@ class MainWindow(QMainWindow):
         dialog = AiModelManagerDialog(AiModelCatalog(DATABASE_PATH, DEFAULT_DIR), self)
         dialog.exec()
         dialog.deleteLater()
-
-    def on_analysis_report_export(self):
-        from ui.analysis_report_export_dialog import AnalysisReportExportDialog
-
-        dialog = AnalysisReportExportDialog(self)
-        dialog.exec()
 
     def on_access_lvl_changed(self):
         # Set the executable function according to the user level

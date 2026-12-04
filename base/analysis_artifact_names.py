@@ -1,4 +1,4 @@
-"""Saved analysis artifact naming shared by reports and the recording viewer."""
+"""Saved analysis artifact naming for storage and the recording viewer."""
 
 import re
 from pathlib import Path
@@ -9,9 +9,6 @@ CHANNEL_IMAGE_RE = re.compile(
 CHANNEL_ARTIFACT_RE = re.compile(
     r"^CH(?P<channel>[1-9][0-9]*)(?:\((?P<label>[^)]*)\))?(?=$|_)"
 )
-CHANNEL_NAME_RE = re.compile(r"^CH(?P<channel>[1-9][0-9]*)$")
-NATURAL_PART_RE = re.compile(r"([0-9]+)")
-JUDGEMENT_STATUS_FILE = "analysis_judgement.csv"
 CSV_ROLES = (
     ("总体声压级", "SPL", True),
     ("实时声压级", "SPL", False),
@@ -39,27 +36,6 @@ def parse_csv_artifact(path: Path):
             key = stem[: -len(suffix)]
             return key, analysis_type, role
     return None
-
-
-def infer_analysis_type(key: str) -> str:
-    normalized = str(key or "").upper()
-    hints = (
-        ("SHRP", "SHRP"), ("尖锐度", "SHRP"),
-        ("ROUGH", "ROUGH"), ("粗糙度", "ROUGH"),
-        ("LOUD", "LOUD"), ("响度", "LOUD"),
-        ("SPEC", "Spec"),
-        ("频谱分析", "Spec"),
-        ("SPL", "SPL"),
-        ("声压级", "SPL"),
-        ("FBA", "FBA"),
-        ("频段能量", "FBA"),
-        ("FFT", "FFT"),
-        ("快速傅里叶", "FFT"),
-    )
-    for hint, analysis_type in hints:
-        if hint in normalized:
-            return analysis_type
-    return ""
 
 
 def split_segment_channel(value):

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from base.analysis_artifact_paths import AnalysisStorageContext
 from base.analysis_csv_exporter import export_item_csvs
+from base.spl_csv_schema import resolve_overall_spl_csv_columns
 
 
 def test_streamed_arrays_preserve_interpolation_and_empty_values():
@@ -211,3 +212,29 @@ def test_removed_ai_does_not_create_csv(tmp_path):
     )
     assert records == ()
     assert not list(tmp_path.rglob("*.csv"))
+
+
+@pytest.mark.parametrize("weighting", ["A", "B", "C", "D", "Z", "None", None])
+def test_overall_csv_records_weighting_without_changing_values(tmp_path, weighting):
+    unit = weighting if weighting in ("A", "B", "C", "D", "Z") else "Z"
+    outputs = [{"raw_channel": 0, "judgement": "OK", "metrics": {
+        "overall_spl": 50.969, "overall_lower_limit": 40, "overall_upper_limit": 60,
+    }}]
+    saved = export_item_csvs(_context(tmp_path), "recording", "SPL1", "SPL", {
+        "weighting": weighting, "show_overall_spl": True, "limit_checked": True,
+    }, outputs, {})
+    rows = _read(saved[0].file_path)
+    assert saved[0].ok
+    assert rows[0] == ["通道", f"总体声压级dB({unit})", f"总体下限dB({unit})",
+                       f"总体上限dB({unit})", "result"]
+    assert rows[1][1:] == ["50.969", "40", "60", "OK"]
+
+
+@pytest.mark.parametrize("headers", [
+    ["通道"], ["总体声压级dB(A)", "总体声压级dB(C)"],
+    ["总体声压级dB(A)", "总体上限dB(Z)"],
+    ["总体声压级dB", "总体下限dB(C)"],
+])
+def test_conflicting_or_missing_unit_columns_are_rejected(headers):
+    with pytest.raises(ValueError):
+        resolve_overall_spl_csv_columns(headers)
