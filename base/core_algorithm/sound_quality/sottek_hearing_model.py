@@ -15,7 +15,7 @@ import numpy as np
 from scipy import signal as scipy_signal
 
 from consts.acoustic_analysis.common_consts import REFERENCE_PRESSURE_PA as P_REF_PA
-from consts.acoustic_analysis.specific_consts.ecma418_2_hearing_consts import (
+from consts.acoustic_analysis.specific_consts.sottek_hearing_consts import (
     AUDITORY_FILTER_E, AUDITORY_FILTER_ORDER, BAND_CENTER_FREQUENCIES_HZ, BAND_COUNT,
     BAND_WIDTHS_HZ, CRITICAL_BAND_RATE, CRITICAL_BAND_STEP, EAR_FILTER_TABLE_1, FADE_IN_SAMPLES,
     NONLINEARITY_ALPHA, NONLINEARITY_C_N, NONLINEARITY_EXPONENTS, NONLINEARITY_THRESHOLDS_DB,

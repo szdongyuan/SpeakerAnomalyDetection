@@ -13,7 +13,7 @@ import os
 
 import numpy as np
 
-from base.core_algorithm.sound_quality.ecma418_2_hearing_model import as_mono_signal
+from base.core_algorithm.sound_quality.sottek_hearing_model import as_mono_signal
 from base.loudness_analysis_adapter import calculate_loudness
 from base.sound_quality_analysis_adapter import (
     calculate_fluctuation, calculate_roughness, calculate_sharpness,
