@@ -38,6 +38,21 @@ def payload(condition="forward", items=(), station="station-a", *, failed=False)
     }
 
 
+@pytest.mark.parametrize("selected", [
+    ["f_mean_vacil_hms"], ["f90_vacil_hms", "f_max_vacil_hms"], [],
+])
+def test_fluc_display_selection_does_not_change_judgement(selected):
+    state = WorkbenchResultState()
+    open_round(state, stations=(("station-a", 1, ("FLUC",)),))
+    item = instance("FLUC", "FLUC", "NG", metrics={
+        "display_metrics": selected, "limit_metric": "f_max_vacil_hms", "unit": "vacil",
+        "f90_vacil_hms": .96, "f_mean_vacil_hms": .85, "f_max_vacil_hms": .97,
+    })
+    result = state.receive("round-1", "station-a", "forward", payload(items=[item]))
+    assert result.rows == [["FLUC", "0.9700 vacil", "--"]]
+    assert result.forward == "NG"
+
+
 def open_round(state, round_id="round-1", *, recorded_at=None, stations=None,
                product_code="007", source_identity="product.json"):
     state.open_round(
@@ -63,7 +78,7 @@ def test_direction_status_aggregates_all_returned_judgements(values, expected):
     assert result.complete is False
 
 
-@pytest.mark.parametrize("kind", ["SPL", "FBA", "FFT", "Spec", "LOUD", "SHRP", "ROUGH"])
+@pytest.mark.parametrize("kind", ["SPL", "FBA", "FFT", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"])
 def test_unjudged_success_displays_only_completion(kind):
     state = WorkbenchResultState()
     open_round(state)
@@ -74,7 +89,7 @@ def test_unjudged_success_displays_only_completion(kind):
     assert result.forward == "--"
 
 
-@pytest.mark.parametrize("kind", ["SPL", "FBA", "FFT", "LOUD", "SHRP", "ROUGH"])
+@pytest.mark.parametrize("kind", ["SPL", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC"])
 def test_curve_and_band_verdicts_preserve_independent_channels(kind):
     state = WorkbenchResultState()
     open_round(state)
@@ -189,6 +204,7 @@ def test_instance_failure_uses_the_returned_stage(stage, text):
 
 @pytest.mark.parametrize("kind,metric,metrics,expected", [
     ("SHRP", "curve_y", {"s_mean_acum": 1.03}, "判定失败"),
+    ("FLUC", "f90_vacil_hms", {"f90_vacil_hms": .0106, "unit": "vacil"}, "0.0106 vacil（判定失败）"),
     ("SHRP", "s_max_acum", {"s_mean_acum": 1.03}, "判定失败"),
     ("ROUGH", "r_max_asper", {"r_max_asper": 0.25, "unit": "asper"}, "0.25 asper（判定失败）"),
     ("SPL", "overall_spl", {"overall_spl": 60, "weighting": "A"}, "60.00 dB(A)（判定失败）"),

@@ -1,16 +1,21 @@
-"""SHRP/ROUGH configuration and result adaptation; numerical cores stay independent."""
+"""Sound-quality configuration and result adaptation; numerical cores stay independent."""
 
 from copy import deepcopy
 
 import numpy as np
 
 from base.analysis_config_validation import sharpness_execution_issue
-from consts.acoustic_analysis.common_consts import SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS
+from consts.acoustic_analysis.common_consts import (
+    FLUCTUATION_METHOD, SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS,
+)
 from base.analysis_limit_evaluation import (
     compare_with_limits, interpolate_spl_limit_curves, limits_from_constant_values,
     resolve_limit_source,
 )
 from base.core_algorithm.sound_quality.roughness import compute_roughness_daniel_weber
+from base.core_algorithm.sound_quality.ecma418_2_fluctuation import (
+    TRANSIENT_SKIP_SAMPLES, compute_fluctuation_strength,
+)
 from base.core_algorithm.sound_quality.service import (
     compute_loudness_raw, loudness_compute_options, sound_quality_time_window,
 )
@@ -79,6 +84,53 @@ def calculate_roughness(signal, sample_rate, config, v2pa_factor, **context):
     return _quality_result("ROUGH", rough.time_s + offset, rough.roughness_asper, {
         "r_mean_asper": rough.summary.r_mean_asper, "r_max_asper": rough.summary.r_max_asper,
     }, rough.metadata, config)
+
+
+def calculate_fluctuation(signal, sample_rate, config, v2pa_factor, **context):
+    """Preserve the audited core and summarize its settled curve for product use."""
+    settings, factor, window = _prepare_config(config, v2pa_factor, context)
+    if settings.get("method", FLUCTUATION_METHOD) != FLUCTUATION_METHOD:
+        raise ValueError("FLUC 仅支持 ECMA-418-2:2025 方法")
+    field_type = settings.get("field_type", "free")
+    if field_type not in {"free", "diffuse"}:
+        raise ValueError("FLUC 声场必须为 free 或 diffuse")
+    if "display_metrics" in settings:
+        selected = settings["display_metrics"]
+        if not isinstance(selected, list) or any(key not in _SUMMARY_METRICS["FLUC"] for key in selected):
+            raise ValueError("FLUC 显示指标必须为受支持的统计量列表")
+    advanced = settings["advanced"]
+    if advanced.get("background_noise_processing_enabled", False):
+        raise ValueError("FLUC 尚未接入背景参考降噪")
+    first, stop, source_start, _ = sound_quality_time_window(signal.size, sample_rate, advanced)
+    signal_pa = signal[first:stop].astype(np.float64, copy=False) * factor
+    if signal_pa.size / sample_rate < 0.72:
+        raise ValueError("波动度分析区间至少需要 0.72 秒；短记录可能尚未达到稳态")
+    fluctuation = compute_fluctuation_strength(signal_pa, sample_rate, field_type=field_type)
+    offset = window[0] / sample_rate if window is not None else source_start
+    settled = slice(TRANSIENT_SKIP_SAMPLES, None)
+    values = fluctuation.fluctuation_strength_vs_time[settled]
+    metadata = {
+        **fluctuation.metadata, "method": FLUCTUATION_METHOD, "field_type": field_type,
+        "implementation_revision": "project_ecma_20261119",
+        "transient_skip_samples": TRANSIENT_SKIP_SAMPLES,
+        "curve_transient_discarded": True,
+    }
+    result = _quality_result(
+        "FLUC", fluctuation.time_s[settled] + offset,
+        values,
+        {"f90_vacil_hms": fluctuation.fluctuation_strength_vacil,
+         "f_mean_vacil_hms": float(np.mean(values)),
+         "f_max_vacil_hms": float(np.max(values))}, metadata, config,
+    )
+    result["metrics"].update(
+        field_type=field_type, standard=fluctuation.metadata["standard"],
+        implementation_revision=metadata["implementation_revision"],
+        source_frame_count=int(fluctuation.time_s.size),
+        transient_skip_samples=TRANSIENT_SKIP_SAMPLES,
+    )
+    if "display_metrics" in settings:
+        result["metrics"]["display_metrics"] = list(settings["display_metrics"])
+    return result
 
 
 def _quality_result(kind, time_s, values, summary, metadata, config):

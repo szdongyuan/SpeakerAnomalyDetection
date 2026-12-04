@@ -45,7 +45,7 @@ def calculation_payload(instance, calculation, start_time):
     metrics = dict(calculation["metrics"])
     config = instance.parameters
     kind = instance.analysis_type
-    if kind in {"SHRP", "ROUGH"}:
+    if kind in {"SHRP", "ROUGH", "FLUC"}:
         curve = calculation["curve"]
         return metrics, {
             "kind": "curve", **curve, "x_unit": "s", "y_unit": metrics["unit"],

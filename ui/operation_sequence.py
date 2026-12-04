@@ -70,6 +70,7 @@ SUPPORTED_ANALYSIS_ITEMS = [
     "AI 分析 ",
     "尖锐度 (SHRP) ",
     "粗糙度 (ROUGH) ",
+    "波动度 (FLUC) ",
 ]
 PENDING_ANALYSIS_ITEMS = []
 SUPPORTED_ANALYSIS_TYPES = {
@@ -83,6 +84,7 @@ SUPPORTED_ANALYSIS_TYPES = {
     "LOUD",
     "SHRP",
     "ROUGH",
+    "FLUC",
 }
 MULTI_CHANNEL_ANALYSIS_TYPES = {
     "SPL",
@@ -93,6 +95,7 @@ MULTI_CHANNEL_ANALYSIS_TYPES = {
     "LOUD",
     "SHRP",
     "ROUGH",
+    "FLUC",
 }
 
 
@@ -1131,7 +1134,7 @@ class OptionList(QListView):
                 available_channels=available_channels,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        if type in {"SHRP", "ROUGH"}:
+        if type in {"SHRP", "ROUGH", "FLUC"}:
             return SoundQualityConfigWindow(config_manager, name, type,
                                             available_channels=available_channels,
                                             allow_multiple_channels=allow_multiple_channels)
@@ -1609,7 +1612,7 @@ class OptionList(QListView):
         code, data = LoadUiConfig.load_data_from_json(default_config_file)
         if code != 0:
             self.default_logger.error(f"Failed to load the default config file. {data}")
-            if analysis_type not in {"SPL", "Spec", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "AI"}:
+            if analysis_type not in {"SPL", "Spec", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "AI"}:
                 return
             data = {}
 
@@ -1636,7 +1639,7 @@ class OptionList(QListView):
                 **FftConfigWindow.DEFAULT_CONFIG,
                 **default_of_type,
             }
-        elif analysis_type in {"SHRP", "ROUGH"}:
+        elif analysis_type in {"SHRP", "ROUGH", "FLUC"}:
             default_of_type = SoundQualityConfigWindow.merge_with_defaults(analysis_type, default_of_type)
         elif analysis_type == "LOUD":
             default_of_type = LoudnessConfigWindow.merge_with_defaults(

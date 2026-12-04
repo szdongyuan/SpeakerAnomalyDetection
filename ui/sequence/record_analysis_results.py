@@ -6,7 +6,7 @@ import re
 
 import numpy as np
 
-from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES, fluctuation_display_metrics
 
 from ui.sequence.spectrogram_data import validate_spectrogram
 from ui.sequence.workbench_plot_display import ConditionSegmentDisplay
@@ -191,9 +191,12 @@ def _panels(item, instance, name):
     cards = []
     if item.analysis_type in SOUND_QUALITY_ANALYSES:
         config = item.parameters
-        selected = config.get('limit_metric') if config.get('limit_checked') else None
+        if item.analysis_type == 'FLUC':
+            selected = fluctuation_display_metrics(config)
+        else:
+            selected = [config.get('limit_metric')] if config.get('limit_checked') else []
         for key, label in SOUND_QUALITY_ANALYSES[item.analysis_type]['metrics']:
-            if key == selected:
+            if key in selected:
                 value = instance['metrics'].get(key)
                 if isinstance(value, (float, int)) and np.isfinite(value):
                     cards.append(dict(key=key, label=label, value=value, unit=panel.y_unit))

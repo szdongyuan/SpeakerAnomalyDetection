@@ -23,7 +23,7 @@ def evaluate_instance(instance, calculation):
     unit = "dB"
     if instance.analysis_type == "LOUD":
         x, y, upper, lower, scalar, unit = loudness_limit_data(config, calculation)
-    elif instance.analysis_type in {"SHRP", "ROUGH"}:
+    elif instance.analysis_type in {"SHRP", "ROUGH", "FLUC"}:
         x, y, upper, lower, scalar, unit = sound_quality_limit_data(config, calculation)
     elif scalar:
         x = np.asarray([0.0])
@@ -56,7 +56,7 @@ def evaluate_instance(instance, calculation):
     violations = _violations(
         x, y, upper, lower, valid, scalar=scalar,
         discrete=instance.analysis_type == "FBA",
-        x_unit="s" if instance.analysis_type in {"SPL", "LOUD", "SHRP", "ROUGH"} else "Hz",
+        x_unit="s" if instance.analysis_type in {"SPL", "LOUD", "SHRP", "ROUGH", "FLUC"} else "Hz",
         y_unit=unit,
     )
     bounds = {}

@@ -85,7 +85,7 @@ def check_recorded_analysis_input(item, batch):
                             f"{task.station_name or task.station_id}：硬件 CH{physical} {error}。",
                         ))
             parameters = (instance.parameters.get("advanced", {})
-                          if instance.analysis_type in {"LOUD", "SHRP", "ROUGH"} else instance.parameters)
+                          if instance.analysis_type in {"LOUD", "SHRP", "ROUGH", "FLUC"} else instance.parameters)
             try:
                 sample_window(parameters, item.completion.final_frames, item.completion.sample_rate)
             except (ValueError, TypeError, OverflowError) as error:
