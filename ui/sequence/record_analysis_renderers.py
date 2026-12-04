@@ -7,11 +7,13 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from base.analysis_curve_style import resolve_curve_colors, show_threshold_lines
+from base.analysis_curve_style import resolve_channel_styles, resolve_curve_colors, show_threshold_lines
 from base.analysis_display_format import format_analysis_measurement
-from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
+from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME, MOTOR_STATION_STATUS_COLORS
+from ui.plot_view import apply_plot_view_range
 from ui.plotting import heatmap, renderers
 from ui.sequence.spectrogram_data import bin_edges
 from ui.sequence.station_plot_cell import _BottomAxis
@@ -24,8 +26,9 @@ from ui.sequence.workbench_units import format_workbench_spl_unit
 class RecordAnalysisContent(QWidget):
     """Own all graphics and their full data for exactly one selection."""
 
-    def __init__(self):
+    def __init__(self, channel_numbers=()):
         super().__init__()
+        self.channel_numbers = channel_numbers
         self.setStyleSheet('background:white;')
         self.content_layout = QVBoxLayout(self)
         self.content_layout.setContentsMargins(10, 8, 10, 8)
@@ -34,6 +37,7 @@ class RecordAnalysisContent(QWidget):
         self.bars, self.annotations = [], []
         self.legends, self.title_labels = [], []
         self.summary_labels, self.card_labels, self.diagnostics = [], [], []
+        self.judgement_cells = {}
         self.display_units = {}
         self._connections = []
         self.disposed = False
@@ -48,6 +52,39 @@ class RecordAnalysisContent(QWidget):
 
     def diagnostic_text(self):
         return '\n'.join(label.text() for label in self.diagnostics)
+
+    def show_channel_summary(self, rows):
+        columns = list(dict.fromkeys(key for _, values in rows for key in values))
+        if not columns:
+            return
+        table = QWidget()
+        table.setObjectName('channelSummary')
+        table.setStyleSheet(
+            'QWidget#channelSummary QLabel { padding:3px 8px; color:#293b4d; }'
+            'QWidget#channelSummary QLabel[heading="true"] { background:#eff4f8; color:#46617d; }')
+        grid = QGridLayout(table)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(0)
+        headings = ['通道', *(f'{label}（{unit}）' if unit else label for label, unit in columns), '判定结果']
+        lines = [headings]
+        for channel, values in rows:
+            lines.append([f'CH{channel.wav_channel}', *(values.get(key, '—') for key in columns),
+                          channel.judgement_text])
+        for row, line in enumerate(lines):
+            for column, text in enumerate(line):
+                cell = QLabel(text)
+                cell.setTextFormat(Qt.PlainText)
+                cell.setWordWrap(True)
+                cell.setProperty('heading', row == 0)
+                if row and column == len(headings) - 1:
+                    color = MOTOR_STATION_STATUS_COLORS.get(text, MOTOR_STATION_STATUS_COLORS['--'])
+                    cell.setStyleSheet(f'color:{color};')
+                    self.judgement_cells[rows[row - 1][0].wav_channel] = cell
+                cell.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                grid.addWidget(cell, row, column)
+                self.summary_labels.append(cell)
+        table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.content_layout.insertWidget(0, table)
 
     def dispose(self):
         if self.disposed:
@@ -144,6 +181,9 @@ def _legend_entry(entries, seen, raw, pen):
 
 
 class CurveRenderer:
+    _channel_styles = ((Qt.SolidLine, 'o'), (Qt.DashDotLine, 't'),
+                       (Qt.DotLine, 's'), (Qt.DashDotDotLine, 'd'))
+
     def render(self, content, panels, parameters):
         panel = panels[0]
         widget = _plot(content, panel)
@@ -162,6 +202,7 @@ class CurveRenderer:
         plot.setLogMode(x=x_log, y=y_log)
         colors = resolve_curve_colors(parameters)
         limits_visible = show_threshold_lines(parameters)
+        styles = resolve_channel_styles(parameters, content.channel_numbers)
         owned = []
         for current in panels:
             checked = validate_curve_series(current.series, context=panel.key, allow_gaps=True)
@@ -169,10 +210,15 @@ class CurveRenderer:
                 role = raw.get('role', 'curve')
                 if role in ('upper', 'lower') and not limits_visible:
                     continue
-                curve_pen = renderers.analysis_curve_pen(role, colors, panel.key)
+                curve_pen = renderers.analysis_curve_pen(role, colors, panel.key,
+                                                         channel_style=styles[raw['wav_channel']])
+                index = content.channel_numbers.index(raw['wav_channel'])
+                line_style, symbol = self._channel_styles[index % len(self._channel_styles)]
+                if role == 'exceedance':
+                    curve_pen.setStyle(line_style)
                 options = {}
                 if role == 'exceedance':
-                    options.update(symbol='o', symbolSize=5, symbolPen=None, symbolBrush=curve_pen.color())
+                    options.update(symbol=symbol, symbolSize=5, symbolPen=None, symbolBrush=curve_pen.color())
                 sampling = parameters.get('display_downsampling', {'method': 'preserve_min_max', 'pixel_bucket_width': 1})
                 if role != 'curve' or x_log:
                     # Log-domain viewport sampling needs transformed X; retain all original points.
@@ -197,6 +243,8 @@ class CurveRenderer:
         if (panel.metadata or {}).get('zero_based'):
             high = max((np.nanmax(curve.full_y) for curve in owned if curve.full_y.size), default=1)
             plot.setYRange(0, max(float(high) * 1.05, 1e-6), padding=0)
+        if panel.key in ('SPL', 'FFT') or panel.key in SOUND_QUALITY_ANALYSES:
+            apply_plot_view_range(widget, parameters)
         refresh()
 
 
@@ -255,6 +303,7 @@ class BandRenderer:
                 text.record_channel = channel
                 content.annotations.append(text)
         legend.set_entries(entries)
+        apply_plot_view_range(widget, parameters, allow_x=False)
 
 
 class HeatmapRenderer:
@@ -343,53 +392,93 @@ def _display_unit(analysis_type, metrics, panel_unit, parameters):
     return _normalize_absolute_unit(panel_unit or metrics.get('unit') or '')
 
 
+def _threshold_values(kind, basis, unit):
+    def number(value):
+        if kind == 'FLUC':
+            return f'{value:.4f}'
+        return f'{value:.2f}' if round(value, 2) == value else f'{value:.6g}'
+
+    parts = []
+    bound_prefix = ''
+    if basis['measured'] is not None:
+        labels = {'overall_spl': '总体声压级', 'steady_state_average': '稳态平均响度',
+                  'max_transient': '最大瞬态响度', 'specific_loudness_summed_exceedance': '特征响度超限总量'}
+        labels.update(SOUND_QUALITY_ANALYSES.get(kind, {}).get('metrics', ()))
+        measured = basis['measured']
+        reading = format_analysis_measurement(measured, kind)
+        parts.append((labels[basis['metric']], reading, unit))
+    else:
+        # The adjacent overall level or FFT peak is not the bounded quantity.
+        bound_prefix = {'FBA': '频段', 'FFT': '频谱', 'SPL': '曲线'}.get(kind, '')
+    for side, label in (('upper', '上限'), ('lower', '下限')):
+        if side in basis['bounds']:
+            low, high = basis['bounds'][side]
+            value = number(low) if low == high else f'{number(low)}～{number(high)}'
+            parts.append((bound_prefix + label, value, unit))
+    return parts
+
+
 class RecordAnalysisRenderer:
     def __init__(self):
         self.strategies = {'curve': CurveRenderer(), 'bands': BandRenderer(), 'heatmap': HeatmapRenderer()}
 
     def render(self, result, parameters, *, channel_index=None):
-        content = RecordAnalysisContent()
+        content = RecordAnalysisContent(tuple(sorted(ch.wav_channel for ch in result.channels)))
         for channel in result.channels:
             for panel in channel.panels:
                 content.display_units[id(panel)] = _display_unit(
                     result.analysis_type, channel.metrics or {}, panel.y_unit, parameters)
-        if channel_index is None and any(panel.kind == 'heatmap' for ch in result.channels for panel in ch.panels):
-            channel_index = result.channels[0].channel_index
         selected = next((ch for ch in result.channels if ch.channel_index == channel_index), None)
-        if selected is not None and not selected.panels and not selected.summary_cards:
-            content.diagnostics.append(content.label(selected.diagnostic or selected.status))
-            content.content_layout.addStretch(1)
-            return content
+        heatmap_channel = selected or next((ch for ch in result.channels
+                                            if any(p.kind == 'heatmap' for p in ch.panels)), None)
+        channel_rows = []
         for channel in result.channels:
             metrics = channel.metrics or {}
             fallback_unit = channel.panels[0].y_unit if channel.panels else ''
             unit = _display_unit(result.analysis_type, metrics, metrics.get('unit') or fallback_unit, parameters)
             values = []
             measurements = {
-                'SPL': (('overall_spl', '总体声压级', unit),),
+                'SPL': (('overall_spl', '总体声压级', unit),) if parameters.get('show_overall_spl') else (),
                 'FFT': (('peak_value', '峰值', unit), ('peak_frequency_hz', '峰值频率', 'Hz')),
                 'FBA': (('overall_weighted_db', '总体频段声级', unit),),
             }.get(result.analysis_type, ())
             bound_unit = _normalize_absolute_unit(metrics.get('limit_unit') or unit)
-            bounds = (('overall_upper_limit', '上限', bound_unit),
-                      ('overall_lower_limit', '下限', bound_unit))
+            basis = channel.judgement_basis if channel.judgement_status == 'completed' else None
+            scalar = basis['metric'] if basis and basis['measured'] is not None else None
+            bounds = () if basis else (
+                ('overall_upper_limit', '上限', bound_unit), ('overall_lower_limit', '下限', bound_unit))
             for key, label, measurement_unit in (*measurements, *bounds):
+                if key == scalar:
+                    continue
                 value = metrics.get(key)
                 if isinstance(value, Real) and not isinstance(value, bool) and np.isfinite(value):
-                    values.append(f'{label}：{format_analysis_measurement(value, result.analysis_type)}' +
-                                  (f' {measurement_unit}' if measurement_unit else ''))
-            prefix = f'CH{channel.wav_channel}  ' if len(result.channels) > 1 else ''
-            if values:
-                content.summary_labels.append(content.label(prefix + '  ·  '.join(values)))
+                    values.append((label, format_analysis_measurement(value, result.analysis_type), measurement_unit))
+            if basis:
+                values.extend(_threshold_values(result.analysis_type, basis, bound_unit))
+            cards = []
+            for card in channel.summary_cards:
+                if scalar and card['unit'] == bound_unit and card['key'] in (scalar, f'{scalar}_{bound_unit}'):
+                    continue
+                cards.append((card['label'], format_analysis_measurement(card['value'], result.analysis_type), card['unit']))
+            if len(result.channels) > 1:
+                channel_rows.append((channel, {
+                    (label, unit): value for label, value, unit in (*cards, *values)}))
+            else:
+                if values:
+                    text = '  ·  '.join(f'{label}：{value} {unit}'.rstrip() for label, value, unit in values)
+                    content.summary_labels.append(content.label(text))
+                for label, value, unit in cards:
+                    content.card_labels.append(content.label(f'{label}：{value} {unit}'.rstrip()))
             if channel.diagnostic:
                 content.diagnostics.append(content.label(channel.diagnostic))
-            for card in channel.summary_cards:
-                content.card_labels.append(content.label(
-                    f'{prefix}{card["label"]}：{format_analysis_measurement(card["value"], result.analysis_type)} {card["unit"]}'))
+        if channel_rows:
+            content.show_channel_summary(channel_rows)
         grouped = {}
         for channel in result.channels:
+            if selected is not None and channel is not selected:
+                continue
             for panel in channel.panels:
-                if panel.kind == 'heatmap' and channel is not selected:
+                if panel.kind == 'heatmap' and channel is not heatmap_channel:
                     continue
                 key = (panel.key, panel.kind, panel.x_unit, panel.y_unit, panel.value_unit)
                 key += (content.display_units[id(panel)],)
@@ -399,7 +488,13 @@ class RecordAnalysisRenderer:
                 grouped.setdefault(key, []).append(panel)
         for panels in grouped.values():
             self.strategies[panels[0].kind].render(content, panels, parameters)
-        if not grouped and not content.card_labels and not content.diagnostics:
+            if len(grouped) == 1 and panels[0].kind == 'curve':
+                content.plots[0].setMaximumHeight(480)
+                content.content_layout.addStretch(0)
+        if len(content.plots) > 1:
+            for widget in content.plots:
+                widget.setMinimumHeight(360)
+        if not grouped and not content.card_labels and not content.summary_labels and not content.diagnostics:
             content.diagnostics.append(content.label(result.diagnostic or result.status or '结果不可用'))
         if not content.plots:
             content.content_layout.addStretch(1)

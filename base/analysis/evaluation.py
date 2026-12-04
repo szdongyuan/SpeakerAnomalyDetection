@@ -59,9 +59,17 @@ def evaluate_instance(instance, calculation):
         x_unit="s" if instance.analysis_type in {"SPL", "LOUD", "SHRP", "ROUGH"} else "Hz",
         y_unit=unit,
     )
+    bounds = {}
+    for side, values in (("upper", upper), ("lower", lower)):
+        used = values[valid & np.isfinite(values)]
+        if used.size:
+            bounds[side] = (float(used.min()), float(used.max()))
+    metric = config["limit_metric"].lower() if scalar else "curve_y"
     return {
         "judgement": "OK" if passed else "NG", "violations": violations,
         "upper": upper, "lower": lower, "scalar": scalar, "unit": unit,
+        "basis": {"metric": metric, "bounds": bounds,
+                  "measured": float(y[0]) if scalar else None},
     }
 
 

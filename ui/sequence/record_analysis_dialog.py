@@ -19,7 +19,7 @@ def _result_token(value):
 
 class RecordAnalysisDialog(QDialog):
     item_selected = pyqtSignal(str)
-    channel_selected = pyqtSignal(int)
+    channel_selected = pyqtSignal(object)
     view_closed = pyqtSignal()
     retry_requested = pyqtSignal()
     condition_selected = pyqtSignal(str)
@@ -28,6 +28,7 @@ class RecordAnalysisDialog(QDialog):
         super().__init__(parent)
         self.setObjectName('recordAnalysisDialog')
         self.setWindowTitle('记录分析')
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         self.setWindowModality(Qt.WindowModal)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self._closed = False
@@ -65,37 +66,42 @@ class RecordAnalysisDialog(QDialog):
         identity.addWidget(title)
         identity.addWidget(self.file_name)
         heading.addLayout(identity, 1)
-        results = QVBoxLayout()
         self.original_result = QLabel()
-        self.current_result = QLabel()
-        for label in (self.original_result, self.current_result):
-            label.setTextFormat(Qt.RichText)
-            label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            label.setWordWrap(True)
-            results.addWidget(label)
-        self.original_result.setText('原记录结果：' + _result_token('--'))
-        self.show_judgements(())
-        heading.addLayout(results, 1)
+        self.original_result.setTextFormat(Qt.RichText)
+        self.original_result.setText('原测试结果：' + _result_token('--'))
+        heading.addWidget(self.original_result, 0, Qt.AlignRight | Qt.AlignTop)
         layout.addLayout(heading)
         body = QHBoxLayout()
         self.navigation = QListWidget()
         self.navigation.setHorizontalScrollBar(WorkbenchHorizontalScrollBar(
             self.navigation, object_name='workbenchPlotHorizontalScrollBar'))
-        self.navigation.setMinimumWidth(120)
-        self.navigation.setMaximumWidth(200)
         self.navigation.currentItemChanged.connect(self._item_changed)
-        body.addWidget(self.navigation, 1)
+        body.addWidget(self.navigation)
         right = QVBoxLayout()
         self.channel_selector = QComboBox()
         self.channel_selector.setMinimumContentsLength(8)
         self.channel_selector.currentIndexChanged.connect(self._channel_changed)
         self.channel_selector.hide()
-        right.addWidget(self.channel_selector, 0, Qt.AlignRight)
+        self.channel_selector.setAccessibleName('图形通道')
+        self.channel_selector.setToolTip('选择图形显示的通道')
+        self.channel_label = QLabel('图形通道：')
+        self.channel_label.setBuddy(self.channel_selector)
+        self.channel_label.hide()
+        self.current_result = QLabel()
+        self.current_result.setTextFormat(Qt.RichText)
+        self.current_result.setWordWrap(True)
+        self.current_result.hide()
         self.status = QLabel('待分析')
         self.status_detail = QLabel()
         self.status_detail.setWordWrap(True)
         self.status_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        right.addWidget(self.status)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self.status)
+        status_row.addWidget(self.current_result, 1)
+        status_row.addStretch()
+        status_row.addWidget(self.channel_label)
+        status_row.addWidget(self.channel_selector)
+        right.addLayout(status_row)
         right.addWidget(self.status_detail)
         self.condition_selector = QComboBox()
         self.condition_selector.hide()
@@ -113,20 +119,20 @@ class RecordAnalysisDialog(QDialog):
         scrollbar.setObjectName('workbenchStationVerticalScrollBar')
         scrollbar.setStyleSheet(MOTOR_WORKBENCH_SCROLLBAR_STYLE)
         right.addWidget(self.content_scroll, 1)
-        body.addLayout(right, 4)
+        body.addLayout(right, 1)
         layout.addLayout(body, 1)
         self.read_only_note = QLabel('按打开时当前配置分析，仅用于查看')
         self.read_only_note.setStyleSheet('color:#617183;')
         layout.addWidget(self.read_only_note)
         screen = parent.screen() if parent is not None else QApplication.primaryScreen()
         available = screen.availableGeometry()
-        self.resize(min(960, available.width()), min(680, available.height()))
+        self.resize(min(1220, available.width() - 20), min(740, available.height() - 50))
 
     def show_record(self, record):
         self._full_file_name = record.file_name
         self.file_name.setToolTip(record.file_name)
         self._elide_filename()
-        self.original_result.setText('原记录结果：' + _result_token(record.result))
+        self.original_result.setText('原测试结果：' + _result_token(record.result))
 
     def set_retry_available(self, available):
         self.retry_button.setVisible(available)
@@ -149,7 +155,8 @@ class RecordAnalysisDialog(QDialog):
         multi = len(judgements) > 1
         values = [(f'CH{channel} ' if multi else '') + _result_token(value)
                   for channel, value in judgements]
-        self.current_result.setText('本次判定：' + ('  ·  '.join(values) if values else _result_token('--')))
+        self.current_result.setText('判定结果：' + '  ·  '.join(values) if values else '')
+        self.current_result.setVisible(bool(values))
 
     def _elide_filename(self):
         self.file_name.setText(self.file_name.fontMetrics().elidedText(
@@ -158,6 +165,17 @@ class RecordAnalysisDialog(QDialog):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._elide_filename()
+        self._fit_navigation()
+
+    def _fit_navigation(self):
+        # Include the native item padding and leave room for a vertical scrollbar.
+        nav = self.navigation
+        preferred = nav.sizeHintForColumn(0) + 2 * nav.frameWidth() + nav.verticalScrollBar().sizeHint().width()
+        # Populating the list invalidates the layout geometry until the next Qt event.
+        layout = self.layout()
+        margins = layout.contentsMargins()
+        body_width = self.contentsRect().width() - margins.left() - margins.right() - layout.spacing()
+        nav.setFixedWidth(min(max(250, preferred), max(120, body_width // 3)))
 
     def set_analysis_items(self, items):
         self.navigation.clear()
@@ -168,22 +186,28 @@ class RecordAnalysisDialog(QDialog):
             self.navigation.addItem(row)
         if self.navigation.count():
             self.navigation.setCurrentRow(0)
+        self._fit_navigation()
 
     def _item_changed(self, current, previous):
         if current is not None:
             self.item_selected.emit(current.data(Qt.UserRole))
 
-    def set_channels(self, channels, selected_index=None):
-        """Populate configured heatmap channels without generating selection intents."""
+    def set_channels(self, channels, selected_index=None, *, allow_all=False):
+        """Populate the graph selector without changing the presentation state."""
         self.channel_selector.blockSignals(True)
         self.channel_selector.clear()
+        if allow_all:
+            self.channel_selector.addItem('全部通道', None)
         for channel in channels:
-            self.channel_selector.addItem(
-                f'CH{channel.wav_channel} · {channel.name}', channel.channel_index)
+            label = f'CH{channel.wav_channel}'
+            if channel.name and channel.name != label:
+                label += f' · {channel.name}'
+            self.channel_selector.addItem(label, channel.channel_index)
         index = self.channel_selector.findData(selected_index)
         self.channel_selector.setCurrentIndex(max(0, index) if channels else -1)
         self.channel_selector.blockSignals(False)
-        self.channel_selector.setVisible(bool(channels))
+        self.channel_selector.setVisible(len(channels) > 1)
+        self.channel_label.setVisible(len(channels) > 1)
 
     def _channel_changed(self, index):
         if index >= 0:

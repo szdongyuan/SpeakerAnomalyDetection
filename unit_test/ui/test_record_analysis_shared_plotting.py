@@ -6,8 +6,11 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QPen
 
-from base.analysis_curve_style import resolve_curve_colors, show_threshold_lines
+from base.analysis_curve_style import resolve_channel_styles, resolve_curve_colors, show_threshold_lines
+from base.analysis.executor import execute_task
 from base.record_analysis_request import RecordAnalysisItem
 from base.workbench_plot_config import parse_plot_templates
 from ui.plotting import heatmap, renderers
@@ -23,6 +26,23 @@ from unit_test.ui.test_record_analysis_results import real_results
 from unit_test.ui.test_shared_plot_pipeline import close_widget, station_layout
 
 
+def test_saved_channel_styles_preserve_stereo_wav_results(real_results):
+    task, _, original = real_results
+    instances = tuple(replace(instance, parameters={
+        **instance.parameters, 'display': {'channel_curve_styles': {
+            '2': {'color': '#4338CA', 'line_style': 'dotted'}}}})
+        for instance in task.instances if instance.analysis_type == 'SPL')
+    updated = execute_task(replace(task, instances=instances))
+    expected = [r for r in original['instance_results'] if r['analysis_type'] == 'SPL']
+    assert len(expected) == len(updated['instance_results']) == 2
+    for old, new in zip(expected, updated['instance_results']):
+        assert old['execution_status'] == new['execution_status'] == '分析完成'
+        for key in ('metrics', 'judgement', 'judgement_status', 'violations'):
+            np.testing.assert_equal(old[key], new[key])
+        for axis in ('x', 'y', 'upper', 'lower'):
+            np.testing.assert_equal(old['display_payload'].get(axis), new['display_payload'].get(axis))
+
+
 def main_cell(kind, parameters, panel, source):
     layout = station_layout()
     template = layout['plot_templates']['spl']
@@ -33,6 +53,7 @@ def main_cell(kind, parameters, panel, source):
         'condition', '正转', duration_seconds=.4, channels=((1, 'near'), (2, 'far')),
         x_unit=panel.x_unit, y_unit=panel.y_unit, analysis_type=kind,
         curve_colors=tuple(resolve_curve_colors(parameters).items()),
+        channel_styles=tuple(resolve_channel_styles(parameters, (1, 2)).items()),
         show_threshold_lines=show_threshold_lines(parameters))
     mapped = build_condition_result(SimpleNamespace(analysis_item=kind, analysis_type=kind),
                                     segment, source)
@@ -79,11 +100,17 @@ def test_view_pens_match_actual_main_gui(qt_app, real_results, kind, display, vi
         assert [curve.record_role for curve in view] == roles
         main = cell.plot_widget.listDataItems()
         assert len(main) == len(view)
-        for expected, actual in zip(main, view):
-            assert actual.opts['pen'] == expected.opts['pen']
+        for raw, expected, actual in zip(
+                [raw for ch in mapped.channels for raw in ch.panels[0].series
+                 if visible or raw['role'] not in ('upper', 'lower')], main, view):
+            pen = QPen(expected.opts['pen'])
+            if raw['wav_channel'] == 2 and actual.record_role == 'exceedance':
+                pen.setStyle(Qt.DashDotLine)
+            assert actual.opts['pen'] == pen
         mains = [curve for curve in view if curve.record_role == 'curve']
         assert [curve.name() for curve in mains] == ['CH1 · near', 'CH2 · far']
-        assert mains[0].opts['pen'] == mains[1].opts['pen']
+        assert [curve.opts['pen'].style() for curve in mains] == [Qt.SolidLine, Qt.DashLine]
+        assert [curve.opts['symbol'] for curve in view if curve.record_role == 'exceedance'] == ['o', 't']
         assert any(curve.record_role == 'exceedance' for curve in view)
         if kind == 'FFT':
             assert any(curve.record_role == 'baseline' for curve in view)

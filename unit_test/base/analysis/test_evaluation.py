@@ -44,14 +44,17 @@ def test_no_threshold_overlap_is_not_ok():
 
 
 def test_missing_measurement_splits_violation_run():
-    result = evaluate("SPL", [0, 1, 2], [20, np.nan, 30], [10] * 3, [None] * 3)
+    result = evaluate("SPL", [0, 1, 2], [20, np.nan, 30], [10, 100, 12], [None] * 3)
     assert len(result["violations"]) == 2
+    assert result["basis"] == {"metric": "curve_y", "measured": None, "bounds": {"upper": (10, 12)}}
 
 
-def test_scalar_limits_ignore_inactive_csv_configuration():
+@pytest.mark.parametrize("metric", ["overall_spl", "OVERALL_SPL"])
+def test_scalar_limits_ignore_inactive_csv_configuration(metric):
     instance = AnalysisInstance("SPL", "SPL", 0, {
-        "limit_metric": "overall_spl", "limit_data": [],
+        "limit_metric": metric, "limit_data": [],
         "scalar_upper_enabled": True, "scalar_upper_value": 100.0,
     })
     result = evaluate_instance(instance, {"metrics": {"overall_spl": 80.0}})
     assert result["judgement"] == "OK"
+    assert result["basis"] == {"metric": "overall_spl", "measured": 80., "bounds": {"upper": (100., 100.)}}

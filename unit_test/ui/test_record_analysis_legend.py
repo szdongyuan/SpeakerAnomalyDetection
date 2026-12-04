@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from PyQt5.QtCore import QCoreApplication, QEvent
+from PyQt5.QtCore import QCoreApplication, QEvent, Qt
 from PyQt5.QtWidgets import QDialog
 
 from base.analysis_curve_style import resolve_curve_colors
@@ -61,7 +61,11 @@ def test_legend_matches_actual_main_names_font_and_pens(qt_app, kind, visible, s
     try:
         legend, = content.legends
         assert type(legend) is StationPlotLegend
-        assert legend.entries == cell.legend_bar.entries
+        assert [name for name, _ in legend.entries] == [name for name, _ in cell.legend_bar.entries]
+        pens = dict(legend.entries)
+        assert pens['CH1'].style() == Qt.SolidLine
+        assert pens['CH2 · far'].style() == Qt.DashLine
+        assert pens['CH1'].color() != pens['CH2 · far'].color()
         assert legend.font() == cell.legend_bar.font()
         assert legend.height() == cell.legend_bar.height() == 24
         for name in ('left', 'bottom'):
@@ -160,6 +164,38 @@ def test_legend_deduplicates_channel_role_and_pen(qt_app):
     finally:
         content.dispose()
         close_widget(content)
+
+
+@pytest.mark.parametrize('order,styles', [
+    ((1,), [Qt.SolidLine]), ((1, 0), [Qt.DashLine, Qt.SolidLine]),
+])
+def test_curve_styles_follow_wav_channels_when_selection_changes(qt_app, order, styles):
+    mapped = result(roles=('curve',))
+    selected = replace(mapped, channels=tuple(mapped.channels[i] for i in order))
+    content = RecordAnalysisRenderer().render(selected, {})
+    try:
+        assert [curve.opts['pen'].style() for curve in content.curves] == styles
+        assert [pen.style() for _, pen in content.legends[0].entries] == styles
+    finally:
+        content.dispose()
+        close_widget(content)
+
+
+def test_four_channels_keep_distinct_colors_and_solo_pen(qt_app):
+    mapped = result(names=('CH1', 'CH2', 'CH3', 'CH4'), roles=('curve',))
+    parameters = {'display': {'main_curve_color': '#2563EB'}}
+    renderer = RecordAnalysisRenderer()
+    overlay = renderer.render(mapped, parameters)
+    solo = renderer.render(mapped, parameters, channel_index=2)
+    try:
+        pens = [pen for _, pen in overlay.legends[0].entries]
+        assert len({pen.color().name() for pen in pens}) == 4
+        assert pens[0].color().name() == '#2563eb'
+        assert solo.legends[0].entries == [('CH3', pens[2])]
+    finally:
+        for content in (overlay, solo):
+            content.dispose()
+            close_widget(content)
 
 
 def test_loud_panels_have_independent_legends_and_heatmap_only_colorbar(qt_app):

@@ -188,6 +188,8 @@ def render_evidence(output_dir, reference, items, result, worker_pid):
             for name in ('navigation', 'content_scroll', 'file_name', 'channel_selector',
                          'original_result', 'current_result'):
                 widget = getattr(dialog, name)
+                if widget.isHidden():
+                    continue
                 point = widget.mapTo(dialog, widget.rect().topLeft())
                 bounds[name] = [point.x(), point.y(), widget.width(), widget.height()]
             original, current = QTextDocument(), QTextDocument()
@@ -196,6 +198,7 @@ def render_evidence(output_dir, reference, items, result, worker_pid):
             evidence['screenshots'][filename] = dict(size=[dialog.width(), dialog.height()],
                 bounds=bounds, selected_key=presenter.selected_key,
                 original_result=original.toPlainText(), current_result=current.toPlainText(),
+                table_judgements={f'CH{ch}': cell.text() for ch, cell in dialog.content.judgement_cells.items()},
                 selected_channel=presenter.selected_channel, status=dialog.status.text(),
                 channels=data_ranges(displayed[key]),
                 band_bars=[dict(x=bar.opts['x'].tolist(), height=bar.opts['height'].tolist(),
