@@ -14,7 +14,9 @@ import os
 import numpy as np
 
 from base.loudness_analysis_adapter import calculate_loudness
-from base.sound_quality_analysis_adapter import calculate_roughness, calculate_sharpness
+from base.sound_quality_analysis_adapter import (
+    calculate_fluctuation, calculate_roughness, calculate_sharpness,
+)
 from base.analysis_curve_style import resolve_curve_colors
 from base.analysis_limit_evaluation import (
     compare_with_limits as _compare_with_limits,
@@ -467,6 +469,7 @@ _HANDLERS = {
     "LOUD": calculate_loudness,
     "SHRP": calculate_sharpness,
     "ROUGH": calculate_roughness,
+    "FLUC": calculate_fluctuation,
 }
 
 

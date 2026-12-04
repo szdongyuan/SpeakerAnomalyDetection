@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 from pyqtgraph import PlotWidget, ViewBox, mkPen
 
 from consts.running_consts import DEFAULT_DIR
-from consts.acoustic_analysis.common_consts import LIMIT_VALUE_SEMANTICS_BOUNDS
+from consts.acoustic_analysis.common_consts import LIMIT_VALUE_SEMANTICS_BOUNDS, SOUND_QUALITY_ANALYSES
 from consts.acoustic_analysis.curve_style_consts import (
     LOWER_LIMIT_COLOR,
     UPPER_LIMIT_COLOR,
@@ -127,8 +127,8 @@ def _configure_limit_graph_style(plot_widget: PlotWidget) -> None:
 
 def _set_graph_label_until(plot_widget: PlotWidget, model_type: str) -> None:
     model_type = model_type or ""
-    if model_type in {"SHRP", "ROUGH"}:
-        unit = "acum" if model_type == "SHRP" else "asper"
+    if model_type in SOUND_QUALITY_ANALYSES:
+        unit = SOUND_QUALITY_ANALYSES[model_type]["unit"]
         plot_widget.setLabel("left", f"{model_type} ({unit})")
         plot_widget.setLabel("bottom", "Time (s)")
     elif "LOUD" in model_type:

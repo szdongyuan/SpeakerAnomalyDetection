@@ -139,6 +139,9 @@ def sound_quality_summary_csv_row(kind, config, result):
             _csv_number(metrics.get("overall_lower_limit")),
             _csv_number(metrics.get("overall_upper_limit")),
             (result.get("judgement") or "判定失败") if enabled else "未启用"]
+    if kind == "FLUC":
+        header += ["声场", "算法方法", "实现版本"]
+        row += [metrics["field_type"], metrics["method"], metrics["implementation_revision"]]
     return header, row
 
 

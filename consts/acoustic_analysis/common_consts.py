@@ -16,9 +16,15 @@ LIMIT_VALUE_SEMANTICS_OFFSET = "offset"
 # Product SHRP contract; the general-purpose numerical cores retain both modes.
 SHARPNESS_METHOD = "time_varying_iso532_1"
 SHARPNESS_OUTPUT_TIME_RESOLUTION_MS = 2.0
+FLUCTUATION_METHOD = "ecma418_2_2025"
 
 # Presentation names shared by configuration, exports and result consumers.
 SOUND_QUALITY_ANALYSES = {
+    "FLUC": {
+        "label": "波动度", "unit": "vacil", "default_metric": "f90_vacil_hms",
+        "metrics": (("f90_vacil_hms", "波动度90百分位值"),
+                    ("f_mean_vacil_hms", "平均波动度"), ("f_max_vacil_hms", "最大波动度")),
+    },
     "SHRP": {
         "label": "尖锐度", "unit": "acum", "default_metric": "s_mean_acum",
         "metrics": (("s_max_acum", "最大尖锐度"), ("s_mean_acum", "平均尖锐度"),
@@ -29,3 +35,12 @@ SOUND_QUALITY_ANALYSES = {
         "metrics": (("r_mean_asper", "平均粗糙度"), ("r_max_asper", "最大粗糙度")),
     },
 }
+
+
+def fluctuation_display_metrics(config):
+    """Use the configured selection, including an explicitly empty selection."""
+    if "display_metrics" in config:
+        return config["display_metrics"]
+    spec = SOUND_QUALITY_ANALYSES["FLUC"]
+    metric = config.get("limit_metric")
+    return [metric if metric in dict(spec["metrics"]) else spec["default_metric"]]

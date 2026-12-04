@@ -1,4 +1,4 @@
-"""Configuration for sharpness and roughness using the existing semantic controls."""
+"""Sound-quality configuration using the existing semantic controls."""
 from copy import deepcopy
 
 from PyQt5.QtWidgets import QFormLayout, QVBoxLayout, QWidget
@@ -6,9 +6,10 @@ from PyQt5.QtWidgets import QFormLayout, QVBoxLayout, QWidget
 from base.analysis_config_validation import sharpness_execution_issue
 from consts.acoustic_analysis.common_consts import (
     SOUND_QUALITY_ANALYSES, SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS,
+    FLUCTUATION_METHOD, fluctuation_display_metrics,
 )
 from ui.custom_ui_widget.popuputils import PopupUtils
-from ui.custom_ui_widget.widgets import CheckBox, ComboBox, DoubleSpinBox, MessageBox
+from ui.custom_ui_widget.widgets import CheckBox, ComboBox, DoubleSpinBox, GroupBox, Label, MessageBox
 from ui.ui_analysis_config.common_widgets import (
     AnalysisTimeRangeWidget, ChannelSelectorWidget, MultiChannelSelectorWidget,
     SemanticAnalysisConfigDialogBase,
@@ -18,7 +19,7 @@ from ui.ui_analysis_config.threshold_config_widget import ThresholdConfigWidget
 
 
 class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
-    """One editor for the two algorithms; no dependency on their numerical modules."""
+    """Shared editor with no dependency on the numerical modules."""
 
     @staticmethod
     def merge_with_defaults(kind, config):
@@ -31,7 +32,15 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             "constant_lower_value": 0.0, "scalar_upper_enabled": True,
             "scalar_upper_value": 3.0, "scalar_lower_enabled": False, "scalar_lower_value": 0.0,
         }
+        if kind == "FLUC":
+            defaults.update(
+                method=FLUCTUATION_METHOD, field_type="free", limit_metric="f90_vacil_hms",
+                constant_upper_enabled=False, constant_upper_value=0.0,
+                scalar_upper_enabled=False, scalar_upper_value=0.0,
+            )
         defaults.update(deepcopy(config or {}))
+        if kind == "FLUC":
+            defaults["display_metrics"] = fluctuation_display_metrics(defaults)
         return defaults
 
     def __init__(self, config_manager, model_type, analysis_type, available_channels=None,
@@ -71,24 +80,48 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
         form.addRow(self.time_range)
         if self.analysis_type == "ROUGH":
             self.method_combo = ComboBox()
-            self.method_combo.addItem("Daniel–Weber", "daniel_weber")
-            if config["method"] != "daniel_weber":
+            method = "daniel_weber"
+            label = "Daniel–Weber"
+            self.method_combo.addItem(label, method)
+            if config["method"] != method:
                 self.method_combo.addItem("不支持的模式：" + str(config["method"]), config["method"])
                 self.method_combo.setCurrentIndex(1)
             form.addRow("计算模式", self.method_combo)
+        if self.analysis_type == "ROUGH":
             self.overlap_spin = self._spin(config.get("overlap", 0.5), 0.0, 0.9999)
             self.overlap_spin.setToolTip("步长 = 200 ms × 系数；0 使用不重叠的 200 ms 帧。0.5 对应 100 ms 步长。")
             form.addRow("帧步长系数", self.overlap_spin)
+        elif self.analysis_type == "FLUC":
+            advanced_settings = QWidget()
+            advanced_form = QFormLayout(advanced_settings)
+            self.field_combo = ComboBox()
+            self.field_combo.addItem("自由场", "free")
+            self.field_combo.addItem("扩散场", "diffuse")
+            field_type = config["field_type"]
+            if self.field_combo.findData(field_type) < 0:
+                self.field_combo.addItem("不支持的声场：" + str(field_type), field_type)
+            self.field_combo.setCurrentIndex(self.field_combo.findData(field_type))
+            self.field_combo.setToolTip("声场影响计算结果，切换后应复核产品阈值。")
+            advanced_form.addRow("声场：", self.field_combo)
+            compute.setToolTip("波动度区间至少需0.72秒；曲线与F90剔除起始0.72秒，短录音可能尚未达到稳态。")
         self.add_semantic_section("compute", title="算法参数", widget=compute)
+        if self.analysis_type == "FLUC":
+            self.add_semantic_section("advanced", title="高级设置", widget=advanced_settings)
+            self.set_semantic_section_collapsed("advanced", True)
         judgment = QWidget()
         layout = QVBoxLayout(judgment)
         self.limit_enabled = CheckBox("启用阈值判定")
         self.limit_enabled.setChecked(config["limit_checked"])
         layout.addWidget(self.limit_enabled)
+        if self.analysis_type == "FLUC":
+            layout.addWidget(Label("判定指标："))
         self.metric_combo = ComboBox()
-        self.metric_combo.addItem("时间曲线", "curve_y")
+        if self.analysis_type != "FLUC":
+            self.metric_combo.addItem("时间曲线", "curve_y")
         for key, label in self.spec["metrics"]:
             self.metric_combo.addItem(label, key)
+        if self.analysis_type == "FLUC":
+            self.metric_combo.addItem("波动度时间曲线", "curve_y")
         self.metric_combo.setCurrentIndex(max(0, self.metric_combo.findData(config["limit_metric"])))
         layout.addWidget(self.metric_combo)
         self.threshold_widget = ThresholdConfigWidget(
@@ -109,6 +142,25 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             scalar_layout.addRow(enabled, spin)
             self.scalar_controls[side] = enabled, spin
         layout.addWidget(self.scalar_widget)
+        if self.analysis_type == "FLUC":
+            statistics_container = QWidget()
+            container_layout = QVBoxLayout(statistics_container)
+            container_layout.setSpacing(12)
+            container_layout.setContentsMargins(12, 18, 12, 14)
+            statistics = GroupBox("指标")
+            statistics.setMinimumHeight(150)
+            statistics_layout = QVBoxLayout(statistics)
+            statistics_layout.setSpacing(10)
+            statistics_layout.setContentsMargins(12, 20, 12, 12)
+            self.display_metric_checks = {}
+            for key, label in self.spec["metrics"]:
+                checkbox = CheckBox(label)
+                checkbox.setChecked(key in config["display_metrics"])
+                checkbox.setToolTip("在单条录音的查看明细中显示此指标。")
+                statistics_layout.addWidget(checkbox)
+                self.display_metric_checks[key] = checkbox
+            container_layout.addWidget(statistics)
+            self.add_or_append_semantic_widget("display", statistics_container, title="显示设置")
         self.enable_curve_color_config(config, self.threshold_widget, per_channel=True)
         self.enable_plot_view_config(config, x_unit="s", y_unit=self.spec["unit"])
         self.add_semantic_section("judgment", title="判定阈值", widget=judgment)
@@ -118,6 +170,15 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def _update_limits(self, *_):
         curve = self.metric_combo.currentData() == "curve_y"
+        if self.analysis_type == "FLUC":
+            tooltips = {
+                "f90_vacil_hms": "将有效时间点的波动度从小到大排列，取第90百分位，"
+                                 "作为 ECMA-418-2:2025 规定的代表值（F90）。",
+                "f_mean_vacil_hms": "取有效时间曲线的算术平均值，作为辅助统计量。",
+                "f_max_vacil_hms": "取有效时间曲线的最大值，作为辅助统计量。",
+                "curve_y": "显示波动度随时间的变化，并按时间点比较上下限。",
+            }
+            self.metric_combo.setToolTip(tooltips[self.metric_combo.currentData()])
         enabled = self.limit_enabled.isChecked()
         self.metric_combo.setEnabled(enabled)
         self.threshold_widget.setVisible(curve)
@@ -130,8 +191,11 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
         config = deepcopy(self.load_config)
         config.update(self.threshold_widget.get_config())
         config.update(self.curve_color_widget.get_config())
-        config.update(limit_checked=self.limit_enabled.isChecked(), limit_metric=self.metric_combo.currentData(),
-                      method=SHARPNESS_METHOD if self.analysis_type == "SHRP" else self.method_combo.currentData())
+        config.update(limit_checked=self.limit_enabled.isChecked(), limit_metric=self.metric_combo.currentData())
+        if self.analysis_type == "SHRP":
+            config["method"] = SHARPNESS_METHOD
+        elif self.analysis_type == "ROUGH":
+            config["method"] = self.method_combo.currentData()
         advanced = config.setdefault("advanced", {})
         advanced.update(self.time_range.get_config())
         if self.analysis_type == "SHRP":
@@ -139,8 +203,13 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             for key in ("stationary_frame_duration_s", "stationary_hop_duration_s", "stationary_overlap_percent",
                         "frame_duration_s", "hop_duration_s"):
                 advanced.pop(key, None)
-        else:
+        elif self.analysis_type == "ROUGH":
             config["overlap"] = self.overlap_spin.value()
+        elif self.analysis_type == "FLUC":
+            config["field_type"] = self.field_combo.currentData()
+            config["display_metrics"] = [
+                key for key, checkbox in self.display_metric_checks.items() if checkbox.isChecked()
+            ]
         for side, (enabled, spin) in self.scalar_controls.items():
             config[f"scalar_{side}_enabled"] = enabled.isChecked()
             config[f"scalar_{side}_value"] = spin.value()
@@ -163,6 +232,16 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
         if self.analysis_type == "ROUGH" and config["method"] != "daniel_weber":
             MessageBox.warning(self, "设置警告", "请选择受支持的计算模式。")
             return False
+        if self.analysis_type == "FLUC":
+            if config["method"] != FLUCTUATION_METHOD or config["field_type"] not in {"free", "diffuse"}:
+                MessageBox.warning(self, "设置警告", "波动度配置中的算法方法或声场不受支持。")
+                return False
+            if advanced.get("background_noise_processing_enabled"):
+                MessageBox.warning(self, "设置警告", "波动度暂不支持背景参考降噪，请移除该配置。")
+                return False
+            if advanced["analysis_time_range_enabled"] and end and end - start < 0.72:
+                MessageBox.warning(self, "设置警告", "波动度分析区间至少需要0.72秒。")
+                return False
         if not config["limit_checked"]:
             return True
         if config["limit_metric"] == "curve_y":

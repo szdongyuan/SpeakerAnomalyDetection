@@ -17,7 +17,7 @@ from .contracts import (
 
 
 # These existing calculation paths are acoustic, not generic vibration analyzers.
-ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH"})
+ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
 
 
 def _fail(path, message, task_id=None, error_type="InvalidField"):
@@ -174,7 +174,7 @@ def configured_analysis_items(config, path, task_id, *, channel_count=None):
         analysis_type = _text(item.get("type"), f"{item_path}.type", task_id)
         selected = _selected_channels(item, channel_count, item_path, task_id)
         _validate_time_range(item, item_path, task_id)
-        if analysis_type in {"LOUD", "SHRP", "ROUGH"}:
+        if analysis_type in {"LOUD", "SHRP", "ROUGH", "FLUC"}:
             advanced_path = f"{item_path}.advanced"
             _validate_time_range(
                 _mapping(item.get("advanced", {}), advanced_path, task_id),

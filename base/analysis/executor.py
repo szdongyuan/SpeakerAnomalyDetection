@@ -21,7 +21,7 @@ from .wav_input import load_task_wav, resolve_calibration, sample_window
 
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH"})
+_SUPPORTED_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
 
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
@@ -136,7 +136,7 @@ def _execute_instance(task, instance, samples, sample_rate, metadata, compute_co
             )
             return result
         time_config = (instance.parameters.get("advanced", {})
-                       if instance.analysis_type in {"LOUD", "SHRP", "ROUGH"} else instance.parameters)
+                       if instance.analysis_type in {"LOUD", "SHRP", "ROUGH", "FLUC"} else instance.parameters)
         first, stop = sample_window(time_config, len(samples), sample_rate)
         # SPL weighting runs before cropping, so invalid earlier samples matter.
         used = (
@@ -185,7 +185,7 @@ def _judge(instance, calculation, result):
         return
     try:
         evaluation = evaluate_instance(instance, calculation)
-        if instance.analysis_type in {"LOUD", "SHRP", "ROUGH"}:
+        if instance.analysis_type in {"LOUD", "SHRP", "ROUGH", "FLUC"}:
             result["metrics"].update(
                 limit_metric=instance.parameters.get("limit_metric", "curve_y"),
                 limit_unit=evaluation["unit"],
