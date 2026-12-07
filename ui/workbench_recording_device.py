@@ -189,8 +189,11 @@ class WorkbenchRecordingDevice(QObject):
         if result.success:
             identity = result.device["name"], result.device["hostapi_name"]
             if request.name is None or identity == self._soundcard_identity:
+                device = result.device
+                if request.name is not None:
+                    device = FrozenConfig.snapshot({**device, "explicit_input_selection": True})
                 self._publish(WorkbenchRecordingDeviceSnapshot(
-                    result.probe_id, result.generation, result.device, result.channels, result.sample_rate), "")
+                    result.probe_id, result.generation, device, result.channels, result.sample_rate), "")
                 return
         self._logger.warning("Workbench soundcard preparation failed for %r: %s",
                              self._soundcard_identity, result.detail or "unexpected input identity")

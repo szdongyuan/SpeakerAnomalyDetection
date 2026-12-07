@@ -13,7 +13,7 @@ from base.play_and_record import resolve_startup_trim_samples
 from base.product_model_validation import validate_product_model
 from base.recording_calibration_snapshot import build_recording_wav_calibration_metadata
 from base.recording_process_protocol import RecordingRequest
-from base.recording_device_state import RecordingDeviceState
+from base.recording_device_state import RecordingDeviceState, legacy_soundcard_name
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
 from base.soundcard_calibration_manager import MicCalibrationError
 from base.workbench_recording_protocol import (
@@ -111,6 +111,11 @@ def _channel_mappings(stations, physical_to_column, device_state):
                       f"通道「{channel.channel_name}」({channel.channel_id}, 物理索引 {physical_index})")
             location = f"位置：{station.station_name} / {channel.channel_name}"
             if not device_state.matches(hardware.device_ref):
+                if device_state.device_name and legacy_soundcard_name(hardware.device_ref) == device_state.device_name:
+                    raise WorkbenchRecordingRequestError(
+                        f"{source} 的旧声卡绑定缺少接口名称：{hardware.device_ref!r}",
+                        user_message=f"{location}\n旧配置未记录声卡接口。请在「硬件」中选择并保存录音设备。",
+                    )
                 raise WorkbenchRecordingRequestError(
                     f"{source} 的设备 {hardware.device_ref!r} 与当前录制设备 {device_state.device_ref!r} 不匹配。",
                     user_message=(f"{location}\n原因：产品配置与当前录制设备不匹配。\n\n"

@@ -49,7 +49,7 @@ def test_recording_only_queue_is_selectable_and_shows_recording_summary(dialog):
 
 
 def test_legacy_binding_upgrades_only_on_explicit_channel_selection(dialog):
-    device = {"name": "USB Mic", "hostapi": 1, "hostapi_name": "WASAPI", "max_input_channels": 8}
+    device = {"name": "USB Mic", "hostapi": 1, "hostapi_name": "WASAPI", "max_input_channels": 8, "explicit_input_selection": True}
     dialog.manager.input_device_provider = lambda: device
     project = dialog.collect_project()
     legacy = "sounddevice:1:USB Mic"
@@ -65,7 +65,8 @@ def test_legacy_binding_upgrades_only_on_explicit_channel_selection(dialog):
     assert saved_refs() == [legacy] * 4
     combo = dialog.station_editor.table.cellWidget(0, 3).findChild(QComboBox)
     assert combo.currentText() == "USB Mic / 输入通道 1"
-    combo.activated[int].emit(combo.currentIndex())
+    combo.setCurrentIndex(1)
+    combo.activated[int].emit(1)
     assert dialog._save_project(close_dialog=False)
     assert saved_refs() == ["sounddevice-api:WASAPI:USB Mic", legacy, legacy, legacy]
 
@@ -73,7 +74,29 @@ def test_legacy_binding_upgrades_only_on_explicit_channel_selection(dialog):
     dialog.refresh_hardware_state()
     table = dialog.station_editor.table
     assert table.cellWidget(0, 3).findChild(QComboBox).currentText() == "USB Mic / 输入通道 1"
-    assert "未选用" in table.cellWidget(1, 3).findChild(QComboBox).currentText()
+    assert table.cellWidget(1, 3).findChild(QComboBox).currentText() == "USB Mic / 输入通道 2"
+
+
+def test_eight_old_mappings_open_without_reselection_or_rewrite(dialog, tmp_path):
+    project = make_project(tmp_path, station_count=4)
+    dialog.manager.input_device_provider = lambda: {
+        "name": "USB Mic", "hostapi": 5, "hostapi_name": "MME",
+        "explicit_input_selection": True, "max_input_channels": 2,
+    }
+    for station in project["stations"]:
+        for index, channel in enumerate(station["channels"]):
+            channel["hardware_channel"] = {"device_ref": "sounddevice:0:USB Mic", "physical_channel_index": index}
+    dialog._show_project(project, None)
+    editor = dialog.station_editor
+    for station_index in range(4):
+        editor.tabs.setCurrentIndex(station_index)
+        assert not editor.hardware_hint.isVisibleTo(editor)
+        for row in range(2):
+            combo = editor.table.cellWidget(row, 3).findChild(QComboBox)
+            assert combo.currentText() == f"USB Mic / 输入通道 {row + 1}"
+    assert dialog.collect_project() == project and not dialog._dirty
+    assert dialog._save_project(close_dialog=False)
+    assert dialog.manager.load_project(dialog.current_file)[1] == project
 
 
 def test_station_switch_does_not_change_shared_conditions(dialog):
@@ -207,7 +230,7 @@ def test_hardware_state_refresh_preserves_unsaved_edits_and_binding(dialog):
     for state, label, count in [
         (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "unavailable"), "设备不可用", 2),
         (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "preparing"), "正在准备", 2),
-        (RecordingDeviceState("sounddevice:0:B", "设备 B", "ready", (0, 1)), "未选用", 4),
+        (RecordingDeviceState("sounddevice-api:MME:B", "设备 B", "ready", (0, 1)), "未选用", 4),
         (RecordingDeviceState(), "未选择输入设备", 2),
         (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "ready", (0, 1)), "通道不存在", 4),
     ]:

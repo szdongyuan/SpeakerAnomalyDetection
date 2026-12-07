@@ -478,7 +478,7 @@ def recording_workbench(workbench, config, monkeypatch):
     monkeypatch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations",
                         lambda *args: {index: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}
                                        for index in range(8)})
-    channel = WorkbenchChannel("input", "声音", "sound_pressure", WorkbenchHardwareChannel("sounddevice:0:Test", 0))
+    channel = WorkbenchChannel("input", "声音", "sound_pressure", WorkbenchHardwareChannel("sounddevice-api:WASAPI:Test", 0))
     stations = tuple(replace(station, channels=(channel,)) for station in config.recording.context.stations)
     # Recording/submission fixtures must meet the real input adapter contract.
     queues = {name: AnalysisTestQueue("wav", {"display_sequence": ["SPL"],
@@ -489,7 +489,7 @@ def recording_workbench(workbench, config, monkeypatch):
     device = SimpleNamespace(
         login_ready=True, detail="准备中",
         snapshot=WorkbenchRecordingDeviceSnapshot("probe", 1, FrozenConfig.snapshot({
-            "backend": "sounddevice", "name": "Test", "index": 0, "hostapi": 0,
+            "backend": "sounddevice", "name": "Test", "index": 0, "hostapi": 0, "hostapi_name": "WASAPI",
             "max_input_channels": 2,
         }), (0, 1), 48000),
     )
@@ -909,7 +909,7 @@ def test_missing_hardware_input_preserves_readable_error_and_full_log(recording_
     assert w.states[-1][0::2] == (True, False)
 
 
-@pytest.mark.parametrize("device_changes", [{"name": "Other"}, {"hostapi": 1}])
+@pytest.mark.parametrize("device_changes", [{"name": "Other"}, {"hostapi_name": "MME"}])
 def test_different_device_with_same_channels_never_reaches_recording_bridge(recording_workbench, device_changes):
     w = recording_workbench
     original = w.device.snapshot

@@ -4,13 +4,10 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 
-def _numeric_soundcard_ref(device):
-    if not device or device.get("backend", "sounddevice") != "sounddevice":
-        return None
-    name, index = device.get("name"), device.get("hostapi")
-    if isinstance(name, str) and name.strip() and type(index) is int and index >= 0:
-        return f"sounddevice:{index}:{name}"
-    return None
+def legacy_soundcard_name(ref):
+    backend, _, tail = (ref or "").partition(":")
+    index, _, name = tail.partition(":")
+    return name if backend == "sounddevice" and index.isdecimal() and name else None
 
 
 def recording_device_ref(device):
@@ -24,7 +21,6 @@ def recording_device_ref(device):
         name, api = device.get("name"), device.get("hostapi_name")
         if isinstance(name, str) and name.strip() and isinstance(api, str) and api.strip():
             return f"sounddevice-api:{quote(api, safe='')}:{name}"
-        return _numeric_soundcard_ref(device)
     return None
 
 
@@ -58,29 +54,35 @@ class RecordingDeviceState:
     status: str = "unselected"
     channels: tuple[int, ...] = ()
     detail: str = ""
-    legacy_ref: str | None = None
+    legacy_input_name: str | None = None
 
     @classmethod
     def from_device(cls, device, *, channels=None):
         reference = recording_device_ref(device)
         if reference is None:
-            return cls()
+            name = recording_device_name(device)
+            return cls(device_name=name, status="unavailable") if name else cls()
         name = recording_device_name(device)
-        legacy = _numeric_soundcard_ref(device)
         if device.get("available") is False:
-            return cls(reference, name, "unavailable", detail="设备不可用，请检查连接。", legacy_ref=legacy)
+            return cls(reference, name, "unavailable", detail="设备不可用，请检查连接。")
         if channels is None:
             channels = device.get("physical_channels")
         if channels is None:
             channels = range(int(device.get("max_input_channels", 0)))
-        return cls(reference, name, "ready", tuple(channels), legacy_ref=legacy)
+        # A numeric product binding supplies the name and channel only. The verified
+        # selection in Hardware supplies the API; an OS default cannot supply it.
+        legacy_name = None
+        if reference.startswith("sounddevice-api:") and device.get("explicit_input_selection") is True:
+            legacy_name = name
+        return cls(reference, name, "ready", tuple(channels), legacy_input_name=legacy_name)
 
     def matches(self, ref):
-        return bool(ref) and ref in (self.device_ref, self.legacy_ref)
+        if ref and ref == self.device_ref:
+            return True
+        return bool(self.legacy_input_name) and legacy_soundcard_name(ref) == self.legacy_input_name
 
     def hardware_channels(self):
-        # Index-only snapshots can validate an old binding but cannot create a new one.
-        if self.status != "ready" or self.device_ref == self.legacy_ref:
+        if self.status != "ready" or self.device_ref is None:
             return []
         display_name = self.device_name or "设备名称未提供"
         return [{"device_ref": self.device_ref, "physical_channel_index": index,
@@ -96,7 +98,10 @@ class RecordingDeviceState:
         if self.device_ref is None:
             return "正在准备" if self.status == "preparing" else "设备不可用"
         if not self.matches(hardware["device_ref"]):
-            return "未选用"
+            if legacy_soundcard_name(hardware["device_ref"]) != self.device_name:
+                return "未选用"
+            if self.status == "ready":
+                return "请在硬件设置中选择声卡"
         if self.status != "ready":
             return {"preparing": "正在准备", "unavailable": "设备不可用", "closed": "应用正在退出"}[self.status]
         if hardware["physical_channel_index"] not in self.channels:

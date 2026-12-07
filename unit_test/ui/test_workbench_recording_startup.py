@@ -274,6 +274,7 @@ def test_soundcard_preparation_can_finish_inside_first_login(startup, launcher):
         bridge.change_worker(1)
         bridge.answer_probe()
         assert device.snapshot.channels == (0, 1, 2)
+        assert not device.configuration_state(window.mic).matches("sounddevice:0:Default")
         assert device.snapshot.sample_rate == 48000
         assert not device.login_ready
         return "Engineer", "test"
@@ -717,6 +718,9 @@ def test_startup_probe_uses_same_saved_identity_as_legacy_restore(startup, monke
     request, _ = startup.bridge.probes[0]
     assert window.mic == startup.mic and window.mic_channels == [2]
     assert (request.name, request.hostapi_name) == (window.mic["name"], window.mic["hostapi_name"])
+    startup.bridge.change_worker(1)
+    startup.bridge.answer_probe()
+    assert window.workbench_recording_device.configuration_state(window.mic).matches("sounddevice:5:Default")
 
 
 def test_injected_bridge_shuts_down_once_when_application_quits(startup, ui_qapp, monkeypatch):
