@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
-from base.ai_model_catalog import ModelCatalogError
+from base.ai.model_catalog import ModelCatalogError
 from ui.custom_ui_widget.widgets import ComboBox, Label
 from ui.ui_analysis_config.common_widgets import (
     ChannelSelectorWidget,

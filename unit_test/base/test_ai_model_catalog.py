@@ -1,8 +1,9 @@
+import json
 import sqlite3
 
 import pytest
 
-from base.ai_model_catalog import AiModelCatalog, ModelCatalogError
+from base.ai.model_catalog import AiModelCatalog, ModelCatalogError
 
 
 def test_missing_database_returns_empty_without_creating_it(tmp_path):
@@ -75,3 +76,27 @@ def test_missing_registry_table_is_an_error_not_empty_success(tmp_path):
         db.execute("CREATE TABLE unrelated (id INTEGER)")
     with pytest.raises(ModelCatalogError, match="模型目录读取失败"):
         AiModelCatalog(path, tmp_path).list_records()
+
+
+@pytest.mark.parametrize("rate,samples,unit,expected", [
+    (48000, 96000, "wav", "48000 Hz · 2 s · 单通道"),
+    (8000, 16, "Pa", "8000 Hz · 0.002 s · 单通道（Pa）"),
+    (0, 96000, "wav", ""),
+    (48000, -1, "wav", ""),
+    ("48000", 96000, "wav", ""),
+])
+def test_catalog_audio_summary_uses_duration_and_handles_invalid_metadata(
+    tmp_path, monkeypatch, rate, samples, unit, expected
+):
+    catalog = AiModelCatalog(tmp_path / "unused.db", tmp_path)
+    monkeypatch.setattr(catalog, "_read_rows", lambda query: [
+        ("id", "model", "model.onnx", "manifest.json", "[1, 96000]", 1, None, "2026-11-17", "")
+    ])
+    (tmp_path / "model.onnx").write_bytes(b"catalog-fixture")
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "version": "1", "audio": {"sample_rate": rate, "num_samples": samples, "unit": unit}
+    }), encoding="utf-8")
+    record, = catalog.list_records()
+    assert record.input_summary == expected
+    expected_status = "已导入，执行前校验" if expected else "配置缺失或待校验"
+    assert record.technical_status == expected_status
