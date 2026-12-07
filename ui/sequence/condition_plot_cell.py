@@ -387,6 +387,12 @@ class ConditionPlotCell(StationPlotCell):
 
     def dispose(self):
         self.close_detail()
+        view = self.plot_widget.getViewBox()
+        view.sigRangeChanged.disconnect(self._position_labels)
+        view.sigXRangeChanged.disconnect(self._schedule_sampling)
+        view.geometryChanged.disconnect(self._schedule_sampling)
+        view.geometryChanged.disconnect(self._position_labels)
+        view.geometryChanged.disconnect(self._resize_regions)
         self._resize_timer.stop()
         self._sampling_timer.stop()
         super().dispose()

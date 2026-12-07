@@ -1,4 +1,5 @@
 import json
+import sys
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -52,6 +53,21 @@ def show(grid, configuration, qt_app):
 
 def curve(channel=1, low=45, high=65, role='curve'):
     return {'wav_channel': channel, 'role': role, 'name': f'CH{channel}', 'x': [0, 1, 2], 'y': [low, high, low]}
+
+
+def test_removed_condition_plot_ignores_late_geometry_change(grid, configuration, qt_app, monkeypatch):
+    show(grid, configuration, qt_app)
+    cell = grid._cells[0, 0]
+    view = cell.plot_widget.getViewBox()
+    slot_error = Mock()
+    monkeypatch.setattr(sys, 'excepthook', slot_error)
+
+    grid.show_workbench_layout((), ())
+    view.geometryChanged.emit()
+
+    slot_error.assert_not_called()
+    assert not cell._sampling_timer.isActive()
+    assert not cell._resize_timer.isActive()
 
 
 def test_station_channel_menu_filters_both_conditions_and_remembers_selection(
