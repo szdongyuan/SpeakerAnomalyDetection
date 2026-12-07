@@ -100,7 +100,8 @@ def _channel_mappings(stations, physical_to_column, device_state):
         if not station.channels:
             raise WorkbenchRecordingRequestError(
                 f"工位「{station.station_name}」({station.station_id}) 没有录制通道。",
-                user_message=f"工位：{station.station_name}\n原因：尚未配置录制通道。\n\n请在产品配置中为该工位添加录制通道。",
+                user_message=("工位未配置录制通道。\n请在产品配置中添加通道并保存。"
+                              f"\n工位：{station.station_name}"),
             )
         physical_channels = set()
         mapping = []
@@ -114,24 +115,26 @@ def _channel_mappings(stations, physical_to_column, device_state):
                 if device_state.device_name and legacy_soundcard_name(hardware.device_ref) == device_state.device_name:
                     raise WorkbenchRecordingRequestError(
                         f"{source} 的旧声卡绑定缺少接口名称：{hardware.device_ref!r}",
-                        user_message=f"{location}\n旧配置未记录声卡接口。请在「硬件」中选择并保存录音设备。",
+                        user_message=("旧配置缺少声卡接口。\n请在「硬件选择」中重选设备并保存。"
+                                      f"\n{location}"),
                     )
                 raise WorkbenchRecordingRequestError(
                     f"{source} 的设备 {hardware.device_ref!r} 与当前录制设备 {device_state.device_ref!r} 不匹配。",
-                    user_message=(f"{location}\n原因：产品配置与当前录制设备不匹配。\n\n"
-                                  "请在「硬件」中选择原设备，或在产品配置中重新选择硬件通道后保存。"),
+                    user_message="产品测试配置中的通道映射与当前硬件选择不匹配。\n请重新选择通道并保存。",
                 )
             if physical_index not in physical_to_column:
                 raise WorkbenchRecordingRequestError(
                     f"{source} 不在当前录制设备的输入通道中。",
-                    user_message=(f"{location}\n原因：该通道映射的硬件输入不可用。\n\n"
-                                  "请检查当前录制设备，或在产品配置中重新选择该通道的硬件输入。"),
+                    user_message=(f"硬件输入不可用（输入通道 {physical_index + 1}）。\n"
+                                  "请检查连接，或在产品配置中重选通道并保存。"
+                                  f"\n{location}"),
                 )
             if physical_index in physical_channels:
                 raise WorkbenchRecordingRequestError(
                     f"{source} 在该工位内重复使用。",
-                    user_message=(f"{location}\n原因：同一硬件输入在该工位内重复使用。\n\n"
-                                  "请在产品配置中为各通道选择不同的硬件输入。"),
+                    user_message=(f"输入通道 {physical_index + 1} 在本工位重复使用。\n"
+                                  "请在产品配置中为各通道选择不同的输入并保存。"
+                                  f"\n{location}"),
                 )
             physical_channels.add(physical_index)
             mapping.append(StationWavChannel(
@@ -282,9 +285,9 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         )
     except (ValueError, OverflowError, OSError) as exc:
         reason = exc.user_message if isinstance(exc, WorkbenchRecordingRequestError) else (
-            f"原因：{exc}\n\n请检查当前产品的录制设置。"
+            f"{exc}\n请检查当前产品的录制设置后重试。"
         )
         raise WorkbenchRecordingRequestError(
             f"{label} 录制配置错误：{exc}",
-            user_message=f"产品：{project_name}\n工况：{condition.condition_name}\n{reason}",
+            user_message=reason,
         ) from exc

@@ -20,7 +20,7 @@ def dialog_app(ui_qapp):
 def test_config_error_only_shows_guidance_and_acknowledge_button(dialog_app):
     ui_qapp = dialog_app
     diagnostic = "产品 b10234c3-7035-4c4a-adbb-2e9eca90a877 录制配置错误：物理索引 2 不可用。"
-    message = "产品：电机测试\n工况：正转\n位置：工位2 / CH1\n原因：该通道映射的硬件输入不可用。\n\n请检查当前录制设备，或在产品配置中重新选择该通道的硬件输入。"
+    message = "硬件输入不可用（输入通道 3）。\n请检查连接，或在产品配置中重选通道并保存。\n位置：工位2 / CH1"
     error = WorkbenchRecordingRequestError(diagnostic, user_message=message)
     dialog = recording_error_dialog(None, error)
     dialog.show()
@@ -54,7 +54,7 @@ def test_plain_runtime_error_has_no_details_entry(ui_qapp, error):
 
 def test_long_names_wrap_inside_dialog(dialog_app):
     ui_qapp = dialog_app
-    message = "产品：" + "长产品名称" * 12 + "\n工况：正转\n位置：工位2 / CH1\n原因：硬件输入不可用。"
+    message = "硬件输入不可用（输入通道 3）。\n请检查连接，或在产品配置中重选通道并保存。\n位置：" + "长工位名称" * 12 + " / CH1"
     dialog = recording_error_dialog(None, WorkbenchRecordingRequestError("diagnostic", user_message=message))
     dialog.show()
     ui_qapp.processEvents()

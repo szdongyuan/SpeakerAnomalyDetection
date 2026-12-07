@@ -1174,9 +1174,8 @@ class MotorWorkbenchController:
     def _report_recording_error(self, attempt, detail):
         logging.getLogger("core").warning("Workbench recording %s: %s", attempt.request_id, detail)
         if not self._recording.is_closing():
-            if attempt.execution_token is not None:
-                message = detail.user_message if isinstance(detail, WorkbenchRecordingRequestError) else detail
-                self._recording.notify_cleanup_error(message)
+            if attempt.execution_token is not None and not isinstance(detail, WorkbenchRecordingRequestError):
+                self._recording.notify_cleanup_error(detail)
             else:
                 self._recording.notify_error(detail)
 
