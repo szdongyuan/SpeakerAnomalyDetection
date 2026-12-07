@@ -65,3 +65,20 @@ def test_workbench_probe_rejects_ambiguous_identity_even_for_default_input(selec
                SoundcardPrepareRequest("probe", selected["name"], selected["hostapi_name"]))
     with pytest.raises(ValueError, match="ambiguous"):
         _probe_soundcard(backend, request, 1)
+
+
+def test_probe_opens_selected_api_when_the_same_named_input_is_default(selected):
+    from base.recording_process_protocol import SoundcardPrepareRequest
+    from base.recording_worker import _probe_soundcard
+
+    mic = {**selected, "hostapi": 0, "default_samplerate": 48000}
+    other = {**mic, "hostapi": 1, "index": mic["index"] + 1}
+    backend = backend_for([mic, other])
+    backend.default = SimpleNamespace(_default_device=(other["index"], None))
+    saved = SoundcardPrepareRequest("saved", mic["name"], "Selected API")
+    probe = _probe_soundcard(backend, saved, 1)
+    assert probe.device["index"] == mic["index"]
+    fallback = _probe_soundcard(backend, SoundcardPrepareRequest("default"), 1)
+    assert fallback.device["index"] == other["index"]
+    with pytest.raises(ValueError, match="missing"):
+        _probe_soundcard(backend_for([other]), saved, 1)

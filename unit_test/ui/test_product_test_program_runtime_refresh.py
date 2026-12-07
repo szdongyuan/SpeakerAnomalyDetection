@@ -108,7 +108,7 @@ def test_editor_uses_live_preparation_and_recovery_without_losing_draft(current_
         editor = ProductTestProjectConfigDialog(current.manager, parent=parent)
         draft = editor.collect_project()
         for channel in draft['stations'][0]['channels']:
-            channel['hardware_channel'].update(device_ref='sounddevice:0:Default', device_name='Default')
+            channel['hardware_channel'].update(device_ref='sounddevice-api:WASAPI:Default', device_name='Default')
         editor._show_project(draft, editor.current_file)
 
         def execute():

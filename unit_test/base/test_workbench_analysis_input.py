@@ -57,7 +57,7 @@ def setup(tmp_path):
     return load
 
 
-def test_mixed_legacy_and_stable_bindings_use_one_captured_device(tmp_path):
+def test_legacy_channels_use_explicit_soundcard_selection_for_capture_and_analysis(tmp_path):
     from base.recording_device_state import recording_device_ref
     from base.workbench_recording_request import WorkbenchRecordingRequestError
 
@@ -78,7 +78,12 @@ def test_mixed_legacy_and_stable_bindings_use_one_captured_device(tmp_path):
         return build_recording_request(config.recording, 'c1', device, 'take', recorded_at=datetime(2026, 12, 4),
                                        product_model='motor', sample_number='1')
 
-    context = make_analysis_recording_context(config.analysis, 'v1', request(info))
+    for device in (info, {**info, 'hostapi': 2}, {**info, 'hostapi_name': 'MME'}):
+        with pytest.raises(WorkbenchRecordingRequestError, match='旧声卡绑定'):
+            request(device)
+
+    selected = {**info, 'hostapi': 2, 'explicit_input_selection': True}
+    context = make_analysis_recording_context(config.analysis, 'v1', request(selected))
     assert {c.device_ref for plan in context.station_plans for c in plan.channels} == {stable}
     completion = WorkbenchRecordingCompletion('take', context.project_id, 'c1', 48000, 120000, tuple(
         StationWav(plan.station_id, str(tmp_path / (plan.station_id + '.wav')), plan.channels)
@@ -86,16 +91,7 @@ def test_mixed_legacy_and_stable_bindings_use_one_captured_device(tmp_path):
     payload = build_analysis_payload([WorkbenchAnalysisInput(context, completion)])
     assert {station['device_ref'] for station in payload['stations']} == {stable}
     with pytest.raises(WorkbenchRecordingRequestError, match='不匹配'):
-        request({**info, 'hostapi': 2})  # Only the legacy channels need reselection.
-    with pytest.raises(WorkbenchRecordingRequestError, match='不匹配'):
-        request({**info, 'hostapi_name': 'MME'})
-
-    for station in product['stations']:
-        for channel in station['channels']:
-            channel['hardware_channel']['device_ref'] = stable
-    files['product'].write_text(json.dumps(product), encoding='utf-8')
-    config = load_workbench_configuration(files['programs'], files['queues'], files['layout'])
-    assert make_analysis_recording_context(config.analysis, 'v2', request({**info, 'hostapi': 2})).station_plans
+        request({**selected, 'hostapi_name': 'MME'})  # The already-stable channel requires WASAPI.
 
 
 @pytest.fixture

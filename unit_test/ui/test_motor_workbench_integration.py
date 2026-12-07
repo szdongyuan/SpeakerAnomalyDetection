@@ -1508,7 +1508,7 @@ def _recording_program(files, audio_root, monkeypatch, *, device_name="Default")
     second["channels"][0]["hardware_channel"] = {"device_ref": "device-a", "physical_channel_index": 0}
     for station in product["stations"]:
         for channel in station["channels"]:
-            channel["hardware_channel"]["device_ref"] = f"sounddevice:0:{device_name}"
+            channel["hardware_channel"]["device_ref"] = f"sounddevice-api:WASAPI:{device_name}"
     product["conditions"][0]["applicable_station_ids"].reverse()
     product["conditions"][1]["applicable_station_ids"] = ["s2"]
     write_json(files["product"], product)

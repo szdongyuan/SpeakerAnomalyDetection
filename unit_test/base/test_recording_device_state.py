@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from base.recording_device_state import RecordingDeviceState, recording_device_ref
@@ -5,8 +7,8 @@ from base.recording_device_state import RecordingDeviceState, recording_device_r
 
 @pytest.mark.parametrize("device,reference", [
     ({"backend": "vkinging", "machine_id": "A"}, "vkinging:A"),
-    ({"name": "Microphone", "hostapi": 0}, "sounddevice:0:Microphone"),
-    ({"backend": "sounddevice", "name": "Microphone", "hostapi": 1}, "sounddevice:1:Microphone"),
+    ({"name": "Microphone", "hostapi": 0}, None),
+    ({"name": "Microphone", "hostapi": 1, "hostapi_name": "MME"}, "sounddevice-api:MME:Microphone"),
     (None, None), ({"backend": "vkinging"}, None),
     ({"name": "Microphone"}, None), ({"name": "Microphone", "hostapi": True}, None),
     ({"backend": "unknown", "name": "Microphone", "hostapi": 0}, None),
@@ -36,8 +38,14 @@ def test_station_binding_survives_api_reordering_and_rejects_an_api_switch():
     assert reordered.binding_status(binding) == ""
     assert switched.binding_status(binding) == "未选用"
     legacy = {**binding, "device_ref": "sounddevice:1:USB Mic"}
-    assert RecordingDeviceState.from_device(device).binding_status(legacy) == ""
-    assert reordered.binding_status(legacy) == "未选用"
+    for state in (RecordingDeviceState.from_device(device), reordered, switched):
+        assert not state.matches(legacy["device_ref"])
+        assert state.binding_status(legacy) == "请在硬件设置中选择声卡"
+    explicit = RecordingDeviceState.from_device({**device, "hostapi": 2, "explicit_input_selection": True})
+    assert explicit.binding_status(legacy) == ""
+    assert not explicit.matches("sounddevice:1:Other Mic")
+    assert explicit.binding_status({**legacy, "physical_channel_index": 2}) == "通道不存在"
+    assert replace(reordered, status="preparing").binding_status(legacy) == "正在准备"
 
 
 def test_offline_device_never_exposes_cached_channels_as_available():
