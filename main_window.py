@@ -1117,10 +1117,31 @@ class MainWindow(QMainWindow):
 
 
     def on_ai_model_manager(self):
-        from base.ai_model_catalog import AiModelCatalog
+        from base.ai.model_catalog import AiModelCatalog, ModelCatalogError
+        from base.ai.ai_model_contract import AiModelError
+        from base.ai.model_service import AiModelService
+        from consts.running_consts import SEQUENCE_CONFIG_REGISTRY_PATH
         from ui.ai.model_manager_dialog import AiModelManagerDialog
+        from ui.ai import tr
 
-        dialog = AiModelManagerDialog(AiModelCatalog(DATABASE_PATH, DEFAULT_DIR), self)
+        service = AiModelService(DATABASE_PATH, DEFAULT_DIR, SEQUENCE_CONFIG_REGISTRY_PATH)
+        if service.database_path.exists():
+            try:
+                service.initialize_registry()
+            except (AiModelError, ModelCatalogError, OSError) as error:
+                QMessageBox.warning(self, "模型库初始化失败", str(error))
+                return
+
+        def deletion_guard():
+            # A modal model dialog cannot inspect another editor's unsaved draft.
+            from PyQt5.QtWidgets import QApplication, QDialog
+            if any(isinstance(widget, QDialog) and widget.isVisible() and widget is not dialog
+                   and not dialog.isAncestorOf(widget) for widget in QApplication.topLevelWidgets()):
+                return tr('请先保存并关闭其他编辑窗口，再删除模型，以免遗漏未保存的引用。')
+            return ""
+
+        dialog = AiModelManagerDialog(AiModelCatalog(DATABASE_PATH, DEFAULT_DIR), self,
+                                      service=service, deletion_guard=deletion_guard)
         dialog.exec()
         dialog.deleteLater()
 

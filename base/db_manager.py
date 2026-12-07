@@ -129,6 +129,7 @@ class DataSave(object):
                         """
             self.cursor.execute(create_insert_trigger_sql)
             self.cursor.execute(create_update_trigger_sql)
+            self._remove_model_hash_storage()
             self.connection.commit()
             self.logger.info("Table and trigger creation success.")
             return error_code.OK, "Table creation success."
@@ -136,6 +137,21 @@ class DataSave(object):
             err_msg = "Failed to create table. %s" % (str(e)[:40])
             self.logger.error(err_msg)
             return error_code.INVALID_CREATE_TABLE, err_msg
+
+    def _remove_model_hash_storage(self):
+        """Remove obsolete digest storage without changing model metadata."""
+        self.cursor.execute("SAVEPOINT model_hash_removal")
+        try:
+            columns = {row[1] for row in self.cursor.execute("PRAGMA table_info(training_model_table)")}
+            for column in ("model_package_hash", "package_digest"):
+                if column in columns:
+                    self.cursor.execute(f"ALTER TABLE training_model_table DROP COLUMN {column}")
+            self.cursor.execute("DROP TABLE IF EXISTS ai_model_integrity")
+        except sqlite3.Error:
+            self.cursor.execute("ROLLBACK TO model_hash_removal")
+            self.cursor.execute("RELEASE model_hash_removal")
+            raise
+        self.cursor.execute("RELEASE model_hash_removal")
 
     def _ensure_stimulus_voltage_columns(self):
         try:

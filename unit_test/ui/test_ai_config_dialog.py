@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 from PyQt5.QtWidgets import QDialog
 
-from base.ai_model_catalog import ModelChoice, ModelCatalogError
+from base.ai.model_catalog import ModelChoice, ModelCatalogError
 from ui.operation_sequence import OptionList
 from ui.ui_analysis_config.ai_config_dialog import AIConfigWindow
 from base.load_config import LoadUiConfig

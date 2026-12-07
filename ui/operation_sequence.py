@@ -22,7 +22,7 @@ from time import time
 
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.analysis_config_validation import validate_sequence_config
-from base.ai_model_catalog import AiModelCatalog
+from base.ai.model_catalog import AiModelCatalog
 from base.data_struct.sequence_data import SequenceData
 from base.product_test.queue_context import wav_positions, validate_queue_save
 from base.load_config import ConfigManager, LoadUiConfig

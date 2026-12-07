@@ -1,9 +1,7 @@
 """Shared project-themed widgets for model registry presentation only."""
 
-from pathlib import PureWindowsPath
-
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QFont, QFontMetrics
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -11,9 +9,6 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -21,31 +16,31 @@ from PyQt5.QtWidgets import (
 
 from consts import ui_style_const as theme
 
+MODEL_FONT_FAMILY = "Microsoft YaHei UI"
 
 MODEL_DIALOG_STYLE = f"""
-QDialog#aiModelDialog {{ background: {theme.COLOR_PAGE_BG}; }}
-QDialog#aiModelDialog QLabel, QDialog#aiModelDialog QPushButton,
-QDialog#aiModelDialog QTableWidget, QDialog#aiModelDialog QHeaderView {{
-    font-family: {theme.UI_FONT_FAMILY}; font-size: 16px;
+QDialog#aiModelDialog {{ background: #F5F7FA; }}
+QDialog#aiModelDialog QWidget {{
+    font-family: '{MODEL_FONT_FAMILY}'; font-size: 13px;
     color: {theme.COLOR_TEXT};
 }}
 QWidget#aiModelHeading {{
-    background: {theme.COLOR_TITLE_BAR_BG};
-    border-bottom: 1px solid {theme.COLOR_BORDER};
+    background: white;
+    border-bottom: 1px solid #DFE4EB;
 }}
 QDialog#aiModelDialog QLabel#aiModelEyebrow {{ font-size: 12px; color: {theme.COLOR_TEXT_MUTED}; }}
-QDialog#aiModelDialog QLabel#aiModelTitle {{ font-size: 23px; font-weight: 500; }}
-QDialog#aiModelDialog QLabel#aiModelMuted {{ color: {theme.COLOR_TEXT_MUTED}; font-size: 14px; }}
-QDialog#aiModelDialog QLabel#aiModelError {{ color: {theme.COLOR_NG}; font-size: 14px; }}
+QDialog#aiModelDialog QLabel#aiModelTitle {{ font-size: 21px; font-weight: 600; }}
+QDialog#aiModelDialog QLabel#aiModelMuted {{ color: {theme.COLOR_TEXT_MUTED}; font-size: 12px; }}
+QDialog#aiModelDialog QLabel#aiModelError {{ color: #B42318; font-size: 13px; padding: 8px; background: #FFF0ED; border-radius: 4px; }}
 QWidget#aiModelToolbar, QWidget#aiModelFooter {{
-    background: {theme.COLOR_TOOLBAR_BG};
+    background: white;
 }}
-QWidget#aiModelToolbar {{ border-bottom: 1px solid {theme.COLOR_BORDER}; }}
-QWidget#aiModelFooter {{ border-top: 1px solid {theme.COLOR_BORDER}; }}
+QWidget#aiModelToolbar {{ border-bottom: 1px solid #DFE4EB; }}
+QWidget#aiModelFooter {{ border-top: 1px solid #DFE4EB; }}
 QDialog#aiModelDialog QPushButton {{
-    min-height: 28px; padding: 4px 12px;
-    border: 1px solid {theme.COLOR_BORDER_STRONG}; border-radius: 4px;
-    background: {theme.COLOR_TOOLBAR_BUTTON_BG};
+    min-height: 24px; padding: 4px 12px;
+    border: 1px solid #CDD5DF; border-radius: 4px;
+    background: white;
 }}
 QDialog#aiModelDialog QPushButton:hover {{ background: {theme.COLOR_CONTROL_HOVER}; }}
 QDialog#aiModelDialog QPushButton:disabled {{
@@ -67,14 +62,29 @@ QDialog#aiModelDialog QPushButton#aiModelDetails {{
 QDialog#aiModelDialog QPushButton#aiModelDetails:hover {{
     background: {theme.COLOR_CONTROL_HOVER};
 }}
+QDialog#aiModelDialog QPushButton[modelRowAction="true"] {{
+    border: none; background: transparent; color: {theme.COLOR_PRIMARY}; padding: 2px 6px;
+}}
+QDialog#aiModelDialog QPushButton[modelRowAction="true"]:hover {{
+    background: {theme.COLOR_CONTROL_HOVER};
+}}
+QDialog#aiModelDialog QPushButton[modelRowAction="true"][destructive="true"] {{
+    color: #B42318;
+}}
+QDialog#aiModelDialog QPushButton[modelRowAction="true"][destructive="true"]:hover {{
+    background: #FFF0ED;
+}}
+QDialog#aiModelDialog QPushButton[modelRowAction="true"]:disabled {{
+    color: {theme.COLOR_DISABLED_TEXT}; background: transparent;
+}}
 QDialog#aiModelDialog QTableWidget#aiModelTable {{
-    background: {theme.COLOR_PANEL_BG}; border: 1px solid {theme.COLOR_BORDER};
-    border-radius: 4px; selection-background-color: {theme.COLOR_CONTROL_PRESSED};
+    background: white; border: 1px solid #DFE4EB;
+    border-radius: 0px; selection-background-color: #EDF3FC;
     selection-color: {theme.COLOR_TEXT};
 }}
-QDialog#aiModelDialog QTableWidget#aiModelTable::item {{ padding: 8px; border-bottom: 1px solid {theme.COLOR_BORDER}; }}
+QDialog#aiModelDialog QTableWidget#aiModelTable::item {{ padding: 6px 10px; border-bottom: 1px solid #EEF1F5; }}
 QDialog#aiModelDialog QTableWidget#aiModelTable::item:selected {{
-    background: {theme.COLOR_CONTROL_PRESSED}; color: {theme.COLOR_TEXT};
+    background: #EDF3FC; color: {theme.COLOR_TEXT};
 }}
 QDialog#aiModelDialog QTableWidget#aiModelTable QHeaderView::section {{
     background: {theme.COLOR_TOOLBAR_BG}; border: none;
@@ -85,56 +95,30 @@ QDialog#aiModelDialog QWidget#aiModelDetailsBody,
 QDialog#aiModelDialog QScrollArea#aiModelDetailsScroll {{
     background: {theme.COLOR_PANEL_BG}; border: none;
 }}
-QDialog#aiModelDialog QLabel#aiModelMetric {{ font-size: 25px; }}
+QDialog#aiModelDialog QLabel#aiModelMetric {{ font-size: 24px; font-weight: 600; }}
+QDialog#aiModelDialog QLabel#aiSectionTitle {{ font-size: 14px; font-weight: 600; }}
+QDialog#aiModelDialog QWidget#aiSummary {{ background: white; border: 1px solid #DFE4EB; border-radius: 4px; }}
+QDialog#aiModelDialog QLabel#aiStatus {{ padding: 3px 8px; border-radius: 3px; background: #EDF2F7; color: #526174; }}
+QDialog#aiModelDialog QLabel#aiStatus[state="ready"] {{ color: #157347; background: #EAF6EF; }}
+QDialog#aiModelDialog QLabel#aiStatus[state="warning"] {{ color: #9A5B00; background: #FFF4DF; }}
+QDialog#aiModelDialog QPushButton#aiDanger {{ color: #B42318; border-color: #E3AAA5; background: white; }}
+QDialog#aiModelDialog QPushButton#aiDanger:hover {{ background: #FFF0ED; }}
+QDialog#aiModelDialog QPushButton#aiDanger:disabled {{ color: {theme.COLOR_DISABLED_TEXT}; border-color: #DFE4EB; background: {theme.COLOR_DISABLED_BG}; }}
+QDialog#aiModelDialog QLineEdit, QDialog#aiModelDialog QComboBox {{ background: white; border: 1px solid #CDD5DF; border-radius: 4px; padding: 6px 10px; min-height: 20px; }}
+QDialog#aiModelDialog QLineEdit:focus {{ border-color: {theme.COLOR_PRIMARY}; }}
+QDialog#aiModelDialog QProgressBar {{ border: none; background: #E7EDF4; border-radius: 2px; min-height: 4px; max-height: 4px; }}
+QDialog#aiModelDialog QProgressBar::chunk {{ background: {theme.COLOR_PRIMARY}; border-radius: 2px; }}
+QDialog#aiModelDialog QSplitter::handle {{ background: #DFE4EB; }}
 """
 
 
 MODEL_HEADER_STYLE = f"""
 QHeaderView::section {{
-    font-family: {theme.UI_FONT_FAMILY}; font-size: 14px; font-weight: normal;
-    color: {theme.COLOR_TEXT_MUTED}; background: {theme.COLOR_TOOLBAR_BG};
-    border: none; border-bottom: 1px solid {theme.COLOR_BORDER}; padding: 11px 12px;
+    font-family: '{MODEL_FONT_FAMILY}'; font-size: 12px; font-weight: normal;
+    color: {theme.COLOR_TEXT_MUTED}; background: #F8FAFC;
+    border: none; border-bottom: 1px solid #DFE4EB; padding: 8px 10px;
 }}
 """
-
-
-class ModelNameDelegate(QStyledItemDelegate):
-    """Separate the model name and filename while retaining native selection."""
-
-    def paint(self, painter, option, index):
-        view_option = QStyleOptionViewItem(option)
-        self.initStyleOption(view_option, index)
-        view_option.text = ""
-        option.widget.style().drawControl(QStyle.CE_ItemViewItem, view_option, painter, option.widget)
-        rect = option.rect.adjusted(12, 0, -12, 0)
-        name_font = QFont(theme.UI_FONT_FAMILY_NAME)
-        name_font.setPixelSize(16)
-        file_font = QFont(name_font)
-        file_font.setPixelSize(13)
-        name_metrics = QFontMetrics(name_font)
-        file_metrics = QFontMetrics(file_font)
-        filename = index.data(Qt.UserRole)
-        show_filename = index.data() != PureWindowsPath(filename).stem
-        block_height = name_metrics.height()
-        if show_filename:
-            block_height += file_metrics.height() + 5
-        top = rect.top() + (rect.height() - block_height) // 2
-        painter.save()
-        painter.setClipRect(option.rect)
-        painter.setFont(name_font)
-        painter.setPen(QColor(theme.COLOR_TEXT))
-        painter.drawText(
-            rect.left(), top + name_metrics.ascent(),
-            name_metrics.elidedText(index.data(), Qt.ElideRight, rect.width()),
-        )
-        if show_filename:
-            painter.setFont(file_font)
-            painter.setPen(QColor(theme.COLOR_TEXT_MUTED))
-            painter.drawText(
-                rect.left(), top + name_metrics.height() + 5 + file_metrics.ascent(),
-                file_metrics.elidedText(filename, Qt.ElideMiddle, rect.width()),
-            )
-        painter.restore()
 
 
 def model_button(text, parent, *, primary=False):
@@ -174,7 +158,12 @@ class AiModelDialogBase(QDialog):
         self.setObjectName("aiModelDialog")
         self.setWindowTitle(title)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         # Reuse project tokens without inheriting configuration-form sizing.
+        font = QFont(MODEL_FONT_FAMILY)
+        font.setPixelSize(13)
+        self.setFont(font)
         self.setStyleSheet(MODEL_DIALOG_STYLE)
         self.root_layout = QVBoxLayout(self)
         self.root_layout.setContentsMargins(0, 0, 0, 0)
@@ -184,16 +173,16 @@ class AiModelDialogBase(QDialog):
         heading = QWidget(self)
         heading.setObjectName("aiModelHeading")
         layout = QHBoxLayout(heading)
-        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setContentsMargins(20, 14, 20, 14)
         titles = QVBoxLayout()
         titles.setSpacing(5)
+        label = QLabel(title, heading)
+        label.setObjectName("aiModelTitle")
+        titles.addWidget(label)
         if subtitle:
             eyebrow = QLabel(subtitle, heading)
             eyebrow.setObjectName("aiModelEyebrow")
             titles.addWidget(eyebrow)
-        label = QLabel(title, heading)
-        label.setObjectName("aiModelTitle")
-        titles.addWidget(label)
         layout.addLayout(titles)
         layout.addStretch()
         self.root_layout.addWidget(heading)
