@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from base.recording_process_protocol import RecordingCaptureTiming
+from base.recording_process_protocol import FrozenConfig, RecordingCaptureTiming
 from base.workbench_config_values import WorkbenchExecution
 from unit_test.ui.test_motor_workbench_controller import (
     config, workbench, recording_workbench, paired_recording_workbench, configuration_with,
@@ -57,6 +57,22 @@ def enable_cycle(w):
 
     w.captured = captured
     return w
+
+
+@pytest.mark.parametrize("mode", ["per_condition", "full_cycle"])
+def test_device_mismatch_shows_one_start_error(recording_workbench, mode):
+    w = enable_cycle(recording_workbench) if mode == "full_cycle" else recording_workbench
+    original = w.device.snapshot
+    w.device.snapshot = replace(original, device=FrozenConfig.snapshot({**original.device, "name": "Other"}))
+    w.controller.start_recording()
+    assert not w.requests and not w.cleanup_problems
+    assert len(w.problems) == 1
+    assert w.problems[0].user_message == (
+        "产品测试配置中的通道映射与当前硬件选择不匹配。\n请重新选择通道并保存。"
+    )
+    assert not w.controller.automatic_execution_busy
+    if mode == "full_cycle":
+        assert w.timer.callback is None
 
 
 def test_capture_end_drives_next_condition_before_save_and_archive(cycle):

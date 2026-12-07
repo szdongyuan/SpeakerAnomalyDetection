@@ -916,7 +916,7 @@ def test_different_device_with_same_channels_never_reaches_recording_bridge(reco
     w.device.snapshot = replace(original, device=FrozenConfig.snapshot({**original.device.to_dict(), **device_changes}))
     w.controller.start_recording()
     assert not w.requests
-    assert "设备不匹配" in w.problems[-1].user_message
+    assert "通道映射与当前硬件选择不匹配" in w.problems[-1].user_message
     w.device.snapshot = original
     w.controller.start_recording()
     assert len(w.requests) == 1
