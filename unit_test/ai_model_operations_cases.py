@@ -195,6 +195,28 @@ def test_delete_recovery_uses_registry_commit(service, source, committed):
     assert not list(service.managed_root.glob("*.operation.json"))
 
 
+def test_removed_wav_reports_path_and_continues_evaluation(service, source, tmp_path, monkeypatch):
+    model_id = service.import_package(source)["model_id"]
+    removed = tmp_path / "removed.wav"
+    available = tmp_path / "available.wav"
+    for path in (removed, available):
+        sf.write(path, np.ones(16), 8000)
+    original_info = sf.info
+
+    def remove_after_inspection(path):
+        info = original_info(path)
+        if path == removed:
+            removed.unlink()
+        return info
+
+    monkeypatch.setattr(sf, "info", remove_after_inspection)
+    rows = []
+    evaluate(service, model_id, [sample(removed), sample(available)], Event(), rows.append)
+    assert rows[0]["error"]["stage"] == "audio_read"
+    assert rows[0]["error"]["message"] == f"WAV 文件不存在\n{removed}"
+    assert rows[1]["prediction"]["label"] == "OK"
+
+
 def test_multichannel_evaluation_metrics_and_report(service, source, tmp_path):
     model_id = service.import_package(source)["model_id"]
     wav = tmp_path / "sample.wav"

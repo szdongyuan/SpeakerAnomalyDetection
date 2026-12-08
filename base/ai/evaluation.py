@@ -36,7 +36,8 @@ def read_sample(sample, audio_contract):
     if not mixdown and (type(channel) is not int or not 0 <= channel < info.channels):
         raise AiModelError("audio_read", "选定音频通道不存在")
     # Preserve the shared WAV/metadata reader and apply the model's channel policy.
-    signal, rate, metadata = load_task_wav(SimpleNamespace(wav_path=str(path), channels=range(info.channels)))
+    task = SimpleNamespace(wav_path=str(path), channels=range(info.channels), persist_artifacts=False)
+    signal, rate, metadata = load_task_wav(task)
     first, stop = sample_window({
         "analysis_time_range_enabled": True,
         "analysis_start_time_sec": sample["start"], "analysis_end_time_sec": sample["end"],
