@@ -21,8 +21,6 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         self.record = record
         self.service = service
         self.samples = []
-        self.report = None
-        self.results = []
         self._closing = False
         self.job = AiJobController(service, self) if service else None
         if self.job:
@@ -233,8 +231,8 @@ class AiModelEvaluationDialog(AiModelDialogBase):
             for row in rows:
                 candidate[row].update(changes)
             identities = [(s["path"], s["channel"], s["start"], s["end"]) for s in candidate]
-            if len(set(identities)) != len(identities) or any(s["end"] and s["end"] <= s["start"] for s in candidate):
-                QMessageBox.warning(self, tr('样本设置无效'), tr('存在重复样本或无效区间'))
+            if len(set(identities)) != len(identities):
+                QMessageBox.warning(self, tr('样本设置无效'), tr('修改后存在重复样本'))
                 return
             self.samples = candidate
             self._reset_results()
@@ -244,8 +242,6 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         self._reset_results()
 
     def _reset_results(self):
-        self.report = None
-        self.results = []
         for value in self.metric_labels.values():
             value.setText("—")
         self.result_table.setRowCount(len(self.samples))
@@ -254,13 +250,12 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         ng = sum(s["label"] == "NG" for s in self.samples)
         self.counts_label.setText(tr('正常 {value0} 条    异常 {value1} 条    未标注 {value2} 条').format(value0=ok, value1=ng, value2=len(self.samples) - ok - ng))
         for row, sample in enumerate(self.samples):
-            segment = (tr('历史区间 {value0:g}–{value1} s').format(value0=sample['start'], value1=sample['end'] or tr('结尾'))
-                       if sample["start"] or sample["end"] else tr('按模型配置'))
             channel = tr('混合全部通道') if self.record.channel_policy == "mixdown" else f"CH{sample['channel'] + 1}"
+            tooltip = f"{sample['path']}\n{channel}，{tr('按模型配置')}"
             values = [Path(sample['path']).name, sample["label"] or tr('未标注'), "—", "—", "—"]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
-                item.setToolTip(f"{sample['path']}\n{channel}，{segment}")
+                item.setToolTip(tooltip)
                 self.result_table.setItem(row, column, item)
                 if column:
                     item.setTextAlignment(Qt.AlignCenter)
@@ -301,7 +296,6 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         row = next((i for i, sample in enumerate(self.samples) if sample["sample_id"] == result["sample"]["sample_id"]), None)
         if row is None:
             return
-        self.results.append(result)
         prediction = result["prediction"]
         judgement = self.result_table.item(row, 2)
         judgement.setText(prediction["label"] if prediction else tr('执行失败'))
@@ -325,11 +319,11 @@ class AiModelEvaluationDialog(AiModelDialogBase):
             color_result(self.result_table.item(row, 4), 'NG')
             self.result_table.item(row, 4).setToolTip(result['error']['message'])
             judgement.setToolTip(result['error']['message'])
-        self.progress_bar.setValue(len(self.results))
-        self.status_label.setText(tr('已处理 {value0} / {value1}').format(value0=len(self.results), value1=len(self.samples)))
+        processed = self.progress_bar.value() + 1
+        self.progress_bar.setValue(processed)
+        self.status_label.setText(tr('已处理 {value0} / {value1}').format(value0=processed, value1=len(self.samples)))
 
     def _show_report(self, report):
-        self.report = report
         metrics = report["metrics"]
         for key, label in self.metric_labels.items():
             label.setText("—" if metrics[key] is None else f"{metrics[key]:.2%}")

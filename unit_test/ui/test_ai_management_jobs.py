@@ -87,9 +87,9 @@ def test_spawned_import_evaluation_and_delete(ui_qapp, tmp_path):
             evaluation.start_evaluation()
             assert not evaluation.select_audio_button.isEnabled()
             wait_finished(ui_qapp, evaluation.job)
-            assert evaluation.report is not None, evaluation.status_label.text()
             assert evaluation.metric_labels["accuracy"].text() == "100.00%"
-            assert evaluation.report["metrics"]["failed"] == 0
+            assert evaluation.status_label.text().splitlines()[0] == "评估完成 · 推理成功 2 条"
+            assert evaluation.progress_bar.value() == 2
             assert evaluation.result_table.item(1, 2).text() == "NG"
             assert not (service.model_root / "output").exists()
         finally:
@@ -98,7 +98,8 @@ def test_spawned_import_evaluation_and_delete(ui_qapp, tmp_path):
         reopened = AiModelEvaluationDialog(record, manager, service=service)
         try:
             assert reopened.result_table.rowCount() == 0
-            assert reopened.report is None
+            assert reopened.status_label.text() == "尚未开始评估"
+            assert all(label.text() == "—" for label in reopened.metric_labels.values())
         finally:
             reopened.close()
             reopened.job.shutdown()
