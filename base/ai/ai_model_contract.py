@@ -8,7 +8,6 @@ from pathlib import Path
 import yaml
 
 
-__version__ ="1.1.0"
 __all__ = [
     "AiCancelled", "AiModelError", "ModelPackage", "file_digest", "load_package",
     "package_files", "read_json", "read_model_config", "read_training_config",
