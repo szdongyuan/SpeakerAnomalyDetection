@@ -2289,15 +2289,20 @@ def test_prepared_workbench_request_cannot_dispatch_after_generation_dies(
 
 
 
-def test_pinned_ve_group_releases_different_retained_signature_on_same_worker(tmp_path, service_factory):
+@pytest.mark.parametrize("different", ["channels", "range"])
+def test_pinned_ve_group_releases_different_retained_signature_on_same_worker(tmp_path, service_factory, different):
     service = service_factory("persistent_ve_worker_dependencies")
     assert service.ensure_resident() == "accepted"
     eventually(lambda: service.worker_status.state == "ready")
     generation = service.worker_status.generation
     request = grouped_request(tmp_path, "ve")
-    prewarm = VePrewarmRequest.create(
-        "subset", request.device, request.channels[:1], request.sample_rate, attempt=1,
-    )
+    device = request.device.to_dict()
+    channels = request.channels
+    if different == "range":
+        device["input_config"].update(range_min=-.02, range_max=.02)
+    else:
+        channels = channels[:1]
+    prewarm = VePrewarmRequest.create("warmup", device, channels, request.sample_rate, attempt=1)
     prepared = []
     assert service.prewarm_ve(prewarm, prepared.append) == "accepted"
     eventually(lambda: bool(prepared))

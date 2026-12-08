@@ -10,6 +10,7 @@ from base.product_test.config_model import execution_settings
 from base.recording_device_state import compatible_station_refs
 
 from base.recording_preview_config import resolve_recording_preview_time_mode
+from base.vkinging_input import validate_range_index
 from base.workbench_analysis_config import AnalysisTestQueue, WorkbenchAnalysisConfig
 from base.workbench_config_values import (
     WorkbenchChannel, WorkbenchCondition, WorkbenchContext, WorkbenchHardwareChannel,
@@ -23,6 +24,7 @@ from consts.product_test_project_consts import (
     REGISTRY_FILE_KEY, RESULT_ROOT_DIRECTORY_KEY, TEST_QUEUE_KEY, TRIGGER_STATE_KEY,
 )
 from consts.recording_preview_consts import RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY
+from consts.vkinging_consts import VE_RANGE_INDEX_CONFIG_KEY
 
 
 class WorkbenchConfigurationError(ValueError):
@@ -279,6 +281,11 @@ def _load_queue(queue_registry, registry_path: Path, queue: str):
         _object(analysis.get(name), path, f"[0].seq1.analysis_list[{name!r}]")
     parameters = {key: detail[key] for key in ("total_time", "startup_trim_ms", "audio_validation")
                   if key in detail}
+    if VE_RANGE_INDEX_CONFIG_KEY in detail:
+        parameters[VE_RANGE_INDEX_CONFIG_KEY] = _config_value(
+            path, f"[0].seq1.acq.detail.{VE_RANGE_INDEX_CONFIG_KEY}",
+            validate_range_index, detail[VE_RANGE_INDEX_CONFIG_KEY],
+        )
     parameters = _config_value(
         path, "[0].seq1.acq.detail", _freeze_config, parameters, "recording parameters",
     )

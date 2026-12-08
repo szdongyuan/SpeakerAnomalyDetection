@@ -232,10 +232,12 @@ def test_audio_thresholds_are_preserved_without_request_validation(tmp_path):
     detail["startup_trim_ms"] = "invalid until recording starts"
     detail["audio_validation"] = {"min_rms_dbfs": "invalid until recording starts"}
     detail["sample_rate"] = "ignored"
+    detail["ve_range_index"] = 6
     write_json(files["测试队列A"], sequence)
     parameters = load(files).recording.parameters_for("c1")
     assert parameters["startup_trim_ms"] == detail["startup_trim_ms"]
     assert parameters["audio_validation"] == detail["audio_validation"]
+    assert parameters["ve_range_index"] == 6
 
 
 def test_no_conditions_does_not_need_queue_registry(tmp_path):
