@@ -66,22 +66,21 @@ def test_context_menu_preserves_batch_selection_and_resets_changed_results(ui_qa
         monkeypatch.setattr(AiSampleSettings, 'exec', change)
         monkeypatch.setattr(QMenu, 'exec', lambda menu, position: menu.actions()[0].trigger())
         assert not any(button.text() == '设置所选样本' for button in dialog.findChildren(QPushButton))
-        dialog.report = {'old': True}
+        dialog.metric_labels['accuracy'].setText('50.00%')
         position = dialog.result_table.visualRect(dialog.result_table.model().index(0, 0)).center()
         dialog._show_sample_menu(position)
         assert [sample['label'] for sample in dialog.samples] == ['OK', 'OK', 'NG']
-        assert dialog.report is None
         assert all(value.text() == '—' for value in dialog.metric_labels.values())
         # Right-clicking an unselected row targets that row; cancelling keeps results.
         def cancel(settings):
             assert settings.label.currentData() == 'NG'
             return settings.Rejected
         monkeypatch.setattr(AiSampleSettings, 'exec', cancel)
-        dialog.report = {'retained': True}
+        dialog.metric_labels['accuracy'].setText('50.00%')
         position = dialog.result_table.visualRect(dialog.result_table.model().index(2, 0)).center()
         dialog._show_sample_menu(position)
         assert {index.row() for index in dialog.result_table.selectedIndexes()} == {2}
-        assert dialog.report == {'retained': True}
+        assert dialog.metric_labels['accuracy'].text() == '50.00%'
         monkeypatch.setattr(dialog, "job", Mock(busy=True))
         edit = Mock()
         monkeypatch.setattr(AiSampleSettings, 'exec', edit)
@@ -249,14 +248,15 @@ def test_folder_scan_reports_unreadable_directory(tmp_path, monkeypatch):
         collect_labeled_folders([(tmp_path, 'OK')])
 
 
-def test_sample_conflict_is_atomic_and_duplicates_keep_reports(ui_qapp, tmp_path, monkeypatch):
+def test_sample_conflict_is_atomic_and_duplicates_keep_metrics(ui_qapp, tmp_path, monkeypatch):
     dialog = AiModelEvaluationDialog(record())
     sample = dict(path=str(tmp_path / 'a.wav'), channel=0, start=0, end=0,
                   label='OK', label_source='human_confirmed', source='labeled_folder')
     dialog._append_samples([sample])
-    dialog.report = {'saved': True}
+    dialog.metric_labels['accuracy'].setText('100.00%')
     dialog._append_samples([sample])
-    assert len(dialog.samples) == 1 and dialog.report == {'saved': True}
+    assert len(dialog.samples) == 1
+    assert dialog.metric_labels['accuracy'].text() == '100.00%'
     warning = Mock()
     monkeypatch.setattr(QMessageBox, 'warning', warning)
     dialog._append_samples([dict(sample, path=str(tmp_path / 'b.wav')), dict(sample, label='NG')])
@@ -279,9 +279,11 @@ def test_evaluation_colors_scores_errors_and_raw_precision(ui_qapp, tmp_path):
     assert table.item(0, 4).text() == '误判'
     assert table.item(0, 1).foreground().color() != table.item(0, 2).foreground().color()
     assert table.item(0, 0).text() == 'a.wav'
-    assert '混合全部通道' in table.item(0, 0).toolTip()
+    assert '混合全部通道，按模型配置' in table.item(0, 0).toolTip()
+    assert dialog.status_label.text() == '已处理 1 / 1'
     dialog._reset_results()
     dialog._progress(dict(sample=dialog.samples[0], prediction=None, error={'message': '文件无法读取'}))
+    assert dialog.status_label.text() == '已处理 1 / 1'
     assert table.item(0, 4).text() == '失败'
     assert table.item(0, 4).toolTip() == '文件无法读取'
     dialog.close()

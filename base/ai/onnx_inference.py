@@ -18,7 +18,6 @@ class OnnxInference:
             import onnxruntime as ort
         except ImportError as error:
             raise AiModelError("model_load", "ONNX 推理组件未安装或无法加载") from error
-        self.runtime_version = ort.__version__
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         options.inter_op_num_threads = 1
