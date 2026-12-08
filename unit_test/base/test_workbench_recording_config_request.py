@@ -78,6 +78,24 @@ def test_recording_key_compares_effective_options_and_source_identity(loaded):
     assert key != recording_config_key(original, source_identity="second-product.json")
     assert key != recording_config_key(with_parameters(original, total_time=9), source_identity="product.json")
     assert key != recording_config_key(with_parameters(original, startup_trim_ms=0), source_identity="product.json")
+    assert key != recording_config_key(with_parameters(original, ve_range_index=6), source_identity="product.json")
+
+
+def test_condition_range_reaches_device_and_all_station_wavs(loaded, device):
+    from base.workbench_recording_request import build_recording_request
+
+    recording = with_parameters(loaded.recording, ve_range_index=6)
+    for condition_id, expected in (("c1", .02), ("c2", 10.0)):
+        request = build_recording_request(
+            recording, condition_id, device, f"test-{condition_id}", recorded_at=None,
+            product_model="M", sample_number="1",
+            ve_calibration_store=ChangingCalibrationStore(),
+        )
+        config = request.device["input_config"]
+        assert (config["range_min"], config["range_max"]) == (-expected, expected)
+        for station in request.station_group.stations:
+            metadata = station.calibration_metadata["acquisition"]
+            assert (metadata["range_min"], metadata["range_max"]) == (-expected, expected)
 
 
 @pytest.mark.parametrize("field,value", [

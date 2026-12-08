@@ -16,9 +16,11 @@ from base.recording_process_protocol import RecordingRequest
 from base.recording_device_state import RecordingDeviceState, legacy_soundcard_name
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
 from base.soundcard_calibration_manager import MicCalibrationError
+from base.vkinging_input import voltage_limits_for_range
 from base.workbench_recording_protocol import (
     StationRecordingGroup, StationRecordingPlan, StationWavChannel, StationWavName, validate_station_wav_length,
 )
+from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
 
 
 class WorkbenchRecordingRequestError(ValueError):
@@ -80,7 +82,7 @@ def _recording_options_key(detail):
     except ValueError as exc:
         # The operator can still click to see which field needs correction.
         thresholds = str(exc)
-    return detail["total_time"], trim, thresholds
+    return detail["total_time"], trim, thresholds, detail.get(VE_RANGE_INDEX_CONFIG_KEY)
 
 
 def recording_config_key(recording, *, source_identity):
@@ -254,6 +256,9 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         ))
         thresholds = _workbench_validation_thresholds(detail)
         device = device_snapshot.device.to_dict()
+        if device.get("backend") == VE_BACKEND and VE_RANGE_INDEX_CONFIG_KEY in detail:
+            minimum, maximum = voltage_limits_for_range(detail[VE_RANGE_INDEX_CONFIG_KEY])
+            device["input_config"].update(range_min=minimum, range_max=maximum)
         mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column, RecordingDeviceState.from_device(device)))
         metadata = _calibration_snapshot(device, device_snapshot.channels, ve_calibration_store, label)
         by_physical = {} if metadata is None else {
