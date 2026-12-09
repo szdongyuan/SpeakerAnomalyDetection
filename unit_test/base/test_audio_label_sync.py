@@ -9,7 +9,6 @@ from time import monotonic
 import pytest
 
 from base import audio_label_sync as sync_module
-from base.audio_label_outbox import AudioLabelOutbox
 from base.audio_label_repository import AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate
 from base.audio_label_sync import AudioLabelJob, AudioLabelSubmissionError, AudioLabelSyncService
 
@@ -25,20 +24,6 @@ def test_job_is_frozen():
     job = AudioLabelJob("one", "/one.wav", "NG")
     with pytest.raises(FrozenInstanceError):
         job.label = "OK"
-
-
-def test_recovery_logs_and_skips_a_replaced_wav(tmp_path, caplog):
-    wav = tmp_path / "audio.wav"
-    wav.write_bytes(b"original recording")
-    outbox = AudioLabelOutbox(tmp_path / "audio.db")
-    outbox.save(AudioLabelJob("replaced", str(wav), "NG"))
-    wav.rename(tmp_path / "original.wav")
-    wav.write_bytes(b"new recording")
-    assert list(outbox.recover()) == []
-    assert any("replaced" in message and "录音身份" in message for message in caplog.messages)
-    wav.unlink()
-    (tmp_path / "original.wav").rename(wav)
-    assert [job.task_id for job in outbox.recover()] == ["replaced"]
 
 
 def test_lazy_single_non_daemon_worker_returns_immediately_and_drains_in_order():
@@ -150,15 +135,11 @@ def test_shutdown_drains_retry_before_next_label():
 
 
 @pytest.mark.parametrize("unlock_on_fifth", [False, True])
-def test_five_label_attempts_across_restart_then_next_job_runs(tmp_path, caplog, unlock_on_fifth):
+def test_five_label_attempts_during_shutdown_then_next_job_runs(tmp_path, caplog, unlock_on_fifth):
     directory = tmp_path / "audio" / "not_labeled"
     directory.mkdir(parents=True)
     jobs = []
     database = tmp_path / "audio.db"
-    outbox = AudioLabelOutbox(database)
-    # An existing installation has a pending table without an attempt counter.
-    with closing(sqlite3.connect(outbox.path)) as db:
-        db.execute("CREATE TABLE pending(task_id TEXT PRIMARY KEY, payload TEXT, wav_identity TEXT)")
     counts = {"NG": 0, "OK": 0}
     completed = []
     first_failure = Event()
@@ -183,57 +164,23 @@ def test_five_label_attempts_across_restart_then_next_job_runs(tmp_path, caplog,
                     first_failure.set()
                     raise
 
-        def start():
-            return AudioLabelSyncService(Repository(database), lambda *args: completed.append(args), outbox=outbox)
-
-        service = start()
+        service = AudioLabelSyncService(Repository(database), lambda *args: completed.append(args))
         try:
             service.submit(jobs[0])
             assert first_failure.wait(5)
-        finally:
-            service.begin_shutdown()
-            wait_until(lambda: service.closed)
-        assert counts["NG"] == 1
-        completed.clear()
-        service = start()
-        try:
             service.submit(jobs[1])
-            wait_until(lambda: len(completed) == 2)
         finally:
             service.begin_shutdown()
             wait_until(lambda: service.closed)
         assert counts == {"NG": 5, "OK": 1}
         assert [job for job, _, _ in completed] == jobs
         assert (completed[0][1] is not None) == unlock_on_fifth
-        assert completed[0][2] is None
+        assert (completed[0][2] is None) == unlock_on_fifth
         assert completed[1][1].label == "OK"
         assert lock.execute("SELECT labels FROM audio_data_table ORDER BY audio_data_id").fetchall() == [
             ("NG" if unlock_on_fifth else "not_labeled",), ("OK",),
         ]
-        assert list(outbox.recover()) == []
-        if not unlock_on_fifth:
-            assert (directory / "NG.wav").is_file()
-            assert any("5" in msg and "停止" in msg and jobs[0].wav_path in msg for msg in caplog.messages)
-
-
-def test_restart_after_fifth_attempt_was_reserved_does_not_write_again(tmp_path):
-    wav = tmp_path / "A.wav"
-    wav.write_bytes(b"audio")
-    job = AudioLabelJob("last", str(wav), "NG")
-    outbox = AudioLabelOutbox(tmp_path / "audio.db")
-    outbox.save(job)
-    for expected in range(1, 6):
-        assert outbox.reserve_attempt(job.task_id, 5) == expected
-    # Simulate shutdown between reserving the final attempt and receiving its result.
-    completed = []
-    service = AudioLabelSyncService(object(), lambda *args: completed.append(args), outbox=outbox)
-    try:
-        wait_until(lambda: bool(completed))
-    finally:
-        service.begin_shutdown()
-        wait_until(lambda: service.closed)
-    assert completed == [(job, None, None)]
-    assert list(outbox.recover()) == []
+        assert not database.with_suffix(".db.pending-labels.db").exists()
 
 
 def test_start_failure_is_diagnostic_accepts_no_job_and_can_retry(monkeypatch):

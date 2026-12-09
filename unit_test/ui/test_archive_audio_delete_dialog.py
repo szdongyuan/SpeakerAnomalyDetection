@@ -13,12 +13,13 @@ from PyQt5.QtWidgets import QApplication, QLabel, QMessageBox
 from base.audio_record_filter import parse_audio_filter_metadata
 from base.raw_audio_csv_tasks import CsvTaskLedger
 from base.recording_management import RecordingManager
-from base.workbench_recording_relocation import WorkbenchRecordingRelocation
+from base.workbench_recording_relocation import RelocationError, WorkbenchRecordingRelocation
 from consts import error_code
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
 from ui.archive_audio_delete_dialog import ArchiveAudioDeleteDialog
 from ui.archive_audio_filter_dialog import ArchiveAudioFilterDialog
 from unit_test.base.test_audio_record_package import make_recording
+from unit_test.base.test_workbench_recording_relocation import archive as relocation_archive
 from unit_test.ui.archive_audio_filter_fakes import use_legacy_filter_metadata
 
 
@@ -128,6 +129,57 @@ def test_cancel_changes_no_files_records_selection_or_playback(archive, monkeypa
     assert all(path.exists() for path in (*first.values(), *second.values()))
     database_delete.assert_not_called()
     stop.assert_not_called()
+
+
+def test_retry_database_only_delete_after_rollback(qapp, relocation_archive, monkeypatch):
+    use_legacy_filter_metadata(monkeypatch)
+    repo, job = relocation_archive
+    monkeypatch.setattr("base.workbench_recording_relocation._clear_journal", Mock())
+    monkeypatch.setattr(repo, "_commit", Mock(side_effect=sqlite3.IntegrityError("write refused")))
+    with pytest.raises(RelocationError):
+        repo.relocate(job)
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("INSERT INTO audio_data_table VALUES ('other', 'other.wav', 'OK')")
+        db.execute("CREATE TRIGGER block_delete BEFORE DELETE ON audio_data_table "
+                   "BEGIN SELECT RAISE(ABORT, 'delete refused'); END")
+    row = (job.record.audio_data_id, str(job.source), "M", 44100, "2026-12-01", "NG", None, None)
+    monkeypatch.setattr(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, [row]))
+    monkeypatch.setattr(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
+    notices = []
+    monkeypatch.setattr(QMessageBox, "exec_", lambda box: notices.append(box.text()))
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+    prompts = []
+    def confirm(dialog):
+        prompts.append(dialog.windowTitle())
+        return dialog.Rejected if len(prompts) == 2 else dialog.Accepted
+    monkeypatch.setattr(ArchiveAudioDeleteDialog, "exec", confirm)
+    window = ArchiveAudioDataDialog(Mock())
+    window.recording_manager.db_path = str(repo.database_path)
+    try:
+        window.all_selected_checkbox.click()
+        window.on_clicked_delete_btn()
+        assert not job.source.exists() and repo._row(job) is not None
+        with closing(sqlite3.connect(repo.database_path)) as db, db:
+            db.execute("DROP TRIGGER block_delete")
+        window.all_selected_checkbox.click()
+        # A surviving classified result must still block removing this row.
+        csv = job.source.parents[2] / "csv" / "NG" / job.source.stem / "fft.csv"
+        csv.parent.mkdir(parents=True)
+        csv.write_bytes(b"result")
+        window.on_clicked_delete_btn()
+        assert warning.called and csv.read_bytes() == b"result" and len(prompts) == 1
+        csv.unlink()
+        csv.parent.rmdir()
+        window.on_clicked_delete_btn()
+        assert prompts == ["确认删除录音", "从列表移除"] and repo._row(job) is not None
+        window.on_clicked_delete_btn()
+        assert repo._row(job) is None and window.model().rowCount() == 0
+        assert len(notices) == 1 and "录音文件已删除" in notices[0]
+        with closing(sqlite3.connect(repo.database_path)) as db:
+            assert db.execute("SELECT audio_data_id FROM audio_data_table").fetchall() == [("other",)]
+    finally:
+        window.close()
 
 
 def test_relocation_during_confirmation_requires_new_confirmation(qapp, tmp_path, monkeypatch):

@@ -17,13 +17,14 @@ from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox
 
+from base.audio_record_delete import delete_audio_recordings, plan_audio_record_deletion
 from base.audio_record_filter import parse_audio_filter_metadata
 from base.audio_record_package import PACKAGE_KINDS
 from base.db_manager import DataSave
 from base.file_ops import FileOps
 from base.recording_management import RecordingManager
 from base.workbench_recording_archive import WorkbenchRecordingArchive
-from base.workbench_recording_relocation import WorkbenchRecordingRelocation
+from base.workbench_recording_relocation import RelocationError, WorkbenchRecordingRelocation, relocation_journal
 from base.workbench_recording_protocol import StationWav, StationWavChannel, WorkbenchRecordingCompletion
 from consts import error_code, model_consts
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
@@ -303,7 +304,8 @@ def test_package_aborts_if_confirmed_csv_disappears(archive, tmp_path, monkeypat
     assert not output.exists() and window._package_thread is None and window.select_wave_data
 
 
-def test_package_during_interrupted_relocation_keeps_existing_zip(qapp, tmp_path, monkeypatch):
+@pytest.mark.parametrize("rolled_back", [False, True])
+def test_package_checks_relocation_state_after_save_dialog(qapp, tmp_path, monkeypatch, rolled_back):
     wav = tmp_path / "product/audio/not_labeled/2026-12-01_12-00-00-000_S1_C1_M_001.wav"
     wav.parent.mkdir(parents=True)
     wav.write_bytes(b"wav")
@@ -324,20 +326,43 @@ def test_package_during_interrupted_relocation_keeps_existing_zip(qapp, tmp_path
         zipped.writestr("previous", b"keep")
     def save(*args):
         with monkeypatch.context() as patch:
-            patch.setattr(repo, "_commit", Mock(side_effect=InterruptedError))
-            with pytest.raises(InterruptedError):
+            error = sqlite3.IntegrityError("write failed") if rolled_back else InterruptedError()
+            patch.setattr(repo, "_commit", Mock(side_effect=error))
+            if rolled_back:
+                journal = relocation_journal(wav.parents[1], "A")
+                unlink = Path.unlink
+
+                def keep_journal(path, *args, **kwargs):
+                    if path == journal:
+                        raise PermissionError("journal in use")
+                    return unlink(path, *args, **kwargs)
+
+                patch.setattr(Path, "unlink", keep_journal)
+            with pytest.raises(RelocationError if rolled_back else InterruptedError):
                 repo.relocate(job)
+            if rolled_back:
+                assert journal.exists()
         return str(output), ""
     monkeypatch.setattr(QFileDialog, "getSaveFileName", save)
     monkeypatch.setattr(ArchiveAudioPackageDialog, "exec", lambda dialog: dialog.Accepted)
     warning = Mock()
     monkeypatch.setattr(QMessageBox, "warning", warning)
     window = ArchiveAudioDataDialog(Mock())
+    window.recording_manager.db_path = str(db)
     try:
         window.all_selected_checkbox.click()
         window.on_clicked_package_btn()
+        if rolled_back:
+            wait_for_package(window)
+            warning.assert_not_called()
+            with ZipFile(output) as zipped:
+                assert any(zipped.read(name) == b"wav" for name in zipped.namelist() if name.endswith(".wav"))
+            plans = plan_audio_record_deletion([("A", str(wav))])
+            assert delete_audio_recordings(plans, window.recording_manager) == (["A"], [])
+            assert not wav.exists() and not csv.exists()
+            return
         assert job.target.is_file() and not wav.exists()
-        assert "正在归档" in warning.call_args.args[2]
+        assert "路径尚未同步" in warning.call_args.args[2]
         assert window._package_thread is None
         with ZipFile(output) as zipped:
             assert zipped.namelist() == ["previous"]

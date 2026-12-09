@@ -9,13 +9,12 @@ if __name__ == "__main__":
 
 from PyQt5.QtCore import Qt, QPoint, QUrl, QTimer, pyqtSignal
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QDesktopServices
-from PyQt5.QtWidgets import QAction, QApplication, QLabel, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
-from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox
+from PyQt5.QtWidgets import QAction, QApplication, QDialog, QDialogButtonBox, QLabel, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
+from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox, QPlainTextEdit
 
 from base.log_manager import LogManager
 from base.db_manager import DataSave, sqlite_is_busy
 from base.audio_label_repository import AudioLabelRepository, AudioRecordNotFound
-from base.audio_label_outbox import AudioLabelOutbox
 from base.hardware_selection import restore_or_default
 from base.motor_workbench_config import MotorWorkbenchConfigRepository
 from base.workbench_round_counter import WorkbenchRoundCounter
@@ -48,6 +47,40 @@ from ui.workbench_recording_archive_bridge import WorkbenchRecordingArchiveBridg
 from ui.workbench_recording_error_dialog import recording_error_dialog
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
 from base.workbench_recording_relocation import WorkbenchRecordingRelocation
+
+
+class RecordingExitDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("正在退出")
+        self.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        self.setWindowModality(Qt.ApplicationModal)
+        self.message = QLabel(self)
+        self.message.setTextFormat(Qt.PlainText)
+        self.message.setWordWrap(True)
+        self.message.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.message)
+        self.setMinimumWidth(380)
+
+    def reject(self):
+        # Esc must not dismiss the only status view while the main window drains.
+        pass
+
+
+class RecordingMoveNotice(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("录音归档提示")
+        self.details = QPlainTextEdit(self)
+        self.details.setReadOnly(True)
+        buttons = QDialogButtonBox(self)
+        buttons.addButton("OK", QDialogButtonBox.AcceptRole)
+        buttons.accepted.connect(self.accept)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.details)
+        layout.addWidget(buttons)
+        self.resize(550, 220)
 
 
 class MainWindow(QMainWindow):
@@ -202,7 +235,7 @@ class MainWindow(QMainWindow):
             return dialog, RecordAnalysisPresenter(dialog)
 
         self.audio_label_sync_bridge = AudioLabelSyncBridge(
-            AudioLabelRepository(DATABASE_PATH), self, outbox=AudioLabelOutbox(DATABASE_PATH))
+            AudioLabelRepository(DATABASE_PATH), self, archive=WorkbenchRecordingArchive(DATABASE_PATH, timeout=0))
         self.workbench_controller.bind_audio_label_sync(self.audio_label_sync_bridge.submit)
         self.audio_label_sync_bridge.failed.connect(self._on_audio_label_failed)
         self.audio_label_sync_bridge.closed.connect(self.close)
@@ -220,6 +253,7 @@ class MainWindow(QMainWindow):
         self.wav_relocation.moved.connect(self.workbench_controller.apply_wav_relocation)
         self.wav_relocation.moved.connect(record_analysis.apply_wav_relocation)
         self.wav_relocation.failed.connect(self._on_relocation_failed)
+        self.wav_relocation.progress_changed.connect(self._refresh_relocation_exit_progress)
         self.wav_relocation.idle.connect(self.close)
         self._analysis_events_drained = False
         self._analysis_timer = QTimer(self)
@@ -247,7 +281,29 @@ class MainWindow(QMainWindow):
 
     def _on_relocation_failed(self, reason):
         self.default_logger.warning("WAV 分类归档失败：%s", reason)
-        self.statusBar().showMessage(f"WAV 分类归档失败：{reason}")
+        notice = getattr(self, "_recording_move_notice", None)
+        if notice is None:
+            notice = self._recording_move_notice = RecordingMoveNotice(self)
+            notice.setAttribute(Qt.WA_DeleteOnClose)
+            notice.finished.connect(self._finish_recording_move_notice)
+        notice.details.appendPlainText(reason)
+        progress = getattr(self, "_recording_exit_dialog", None)
+        if progress is not None:
+            progress.hide()
+        notice.setEnabled(True)
+        notice.show()
+        notice.raise_()
+
+    def _finish_recording_move_notice(self):
+        self._recording_move_notice = None
+        if getattr(self, "_closing", False):
+            QTimer.singleShot(0, self.close)
+
+    def _disable_main_window_for_shutdown(self):
+        self.setEnabled(False)
+        notice = getattr(self, "_recording_move_notice", None)
+        if notice is not None:
+            notice.setEnabled(True)
 
     def _submit_recording_archive(self, completion, product, recorded_on, callback):
         def after_first_attempt(request_id, error):
@@ -269,13 +325,13 @@ class MainWindow(QMainWindow):
         if isinstance(job, RecordingRegistration):
             detail = f"录音已保存，未能加入音频管理：{'、'.join(job.wav_paths)}（{error}）"
             self.default_logger.error("%s", detail)
-            self.statusBar().showMessage(detail)
+            self._report_recording_write_error(detail)
             return
         self.default_logger.warning("Audio label task %s (%s): %s", job.task_id, job.wav_path, error)
         if isinstance(error, AudioRecordNotFound):
-            self.statusBar().showMessage(f"音频管理中没有这条录音，判定 {job.label} 未写入：{job.wav_path}")
+            self._report_recording_write_error(f"音频管理中没有这条录音，判定 {job.label} 未写入：{job.wav_path}")
         else:
-            self.statusBar().showMessage(f"音频标签保存失败：{error}")
+            self._report_recording_write_error(f"音频标签保存失败：{job.wav_path}（{error}）")
 
     def _activate_analysis_runtime(self):
         if self._analysis_timer.isActive() or getattr(self, "_closing", False):
@@ -397,9 +453,9 @@ class MainWindow(QMainWindow):
             set_button_state=sequence.set_workbench_recording_state,
             notify_error=lambda detail: recording_error_dialog(self, detail).exec_(),
             completed=self.workbench_recording_completed.emit,
-            notify_cleanup_error=lambda detail: self.statusBar().showMessage(detail),
+            notify_cleanup_error=self._report_recording_write_error,
             submit_archive=self._submit_recording_archive,
-            notify_archive_error=lambda detail: self.statusBar().showMessage(detail),
+            notify_archive_error=self._report_recording_write_error,
             is_closing=lambda: getattr(self, "_closing", False),
             ve_calibration_store=self.ve_calibration_store,
             read_station_sn_codes=lambda: sequence.toolsbar.tcp_dialog.active_station_sn_codes,
@@ -1334,6 +1390,37 @@ class MainWindow(QMainWindow):
                 # Best-effort: ignore any close errors
                 pass
 
+    def _report_recording_write_error(self, detail):
+        self.statusBar().showMessage(detail)
+        if getattr(self, "_closing", False):
+            self._recording_exit_errors.append(detail)
+
+    def _refresh_relocation_exit_progress(self):
+        if getattr(self, "_closing", False) and (
+            self.wav_relocation.pending or self.wav_relocation.retry_message
+            or getattr(self, "_recording_exit_dialog", None)
+        ):
+            self._show_recording_exit_progress()
+
+    def _show_recording_exit_progress(self):
+        if getattr(self, "_recording_move_notice", None) is not None:
+            return
+        relocation = getattr(self, "wav_relocation", None)
+        dialog = getattr(self, "_recording_exit_dialog", None)
+        if dialog is None:
+            dialog = self._recording_exit_dialog = RecordingExitDialog(self)
+        count = relocation.pending if relocation else 0
+        retry_message = relocation.retry_message if relocation else ""
+        lines = [retry_message] if retry_message else []
+        if count:
+            lines.append(f"待完成归档的录音：{count} 条。")
+        elif not lines:
+            lines.append("正在完成录音保存和退出准备。")
+        lines.append("处理完成后将自动退出。")
+        dialog.message.setText("\n".join(lines))
+        dialog.setEnabled(True)
+        dialog.show()
+
     def closeEvent(self, event):
         if getattr(self, "_workbench_snapshot_save_state", None) == "saving":
             event.ignore()
@@ -1342,13 +1429,27 @@ class MainWindow(QMainWindow):
             event.accept()
             return
         sequence = getattr(self, "sequence_window", None)
+        relocation = getattr(self, "wav_relocation", None)
+        labels = getattr(self, "audio_label_sync_bridge", None)
+        archive = getattr(self, "_workbench_archive_bridge", None)
+        controller = getattr(self, "workbench_controller", None)
         if not getattr(self, "_closing", False):
+            self._recording_exit_errors = []
             self._closing = True
-            relocation = getattr(self, "wav_relocation", None)
-            if relocation is not None:
-                relocation.shutdown()
-            if getattr(self, "workbench_controller", None) is not None:
-                self.workbench_controller.stop_automatic_execution()
+            if controller is not None:
+                controller.stop_automatic_execution(finish_recording=True)
+        if controller is not None and controller.recording_busy:
+            self._show_recording_exit_progress()
+            event.ignore()
+            if not getattr(self, "_recording_exit_poll", False):
+                self._recording_exit_poll = True
+                QTimer.singleShot(100, self._poll_recording_exit)
+            return
+        if ((archive and archive.pending) or (labels and labels.pending)
+                or (relocation and (relocation.pending or relocation.retry_message))):
+            self._show_recording_exit_progress()
+        if not getattr(self, "_shutdown_started", False):
+            self._shutdown_started = True
             if getattr(self, "_analysis_timer", None) is not None:
                 self._begin_analysis_shutdown()
             workbench_device = getattr(self, "workbench_recording_device", None)
@@ -1361,7 +1462,9 @@ class MainWindow(QMainWindow):
                 self._raw_audio_csv_close_subscription = csv_bridge.subscribe(
                     self._on_raw_audio_csv_close_event, owner=self)
                 csv_bridge.closed.connect(self.close)
-                csv_bridge.begin_shutdown()
+                self.raw_audio_csv_service.stop_accepting()
+                if self.raw_audio_csv_service.snapshot().outstanding:
+                    self._show_raw_audio_csv_close_status()
         if hasattr(self, "ve_discovery"):
             self._close_ve_discovery()
         video = getattr(self, "video_controller", None)
@@ -1369,7 +1472,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             if not getattr(self, "_video_close_requested", False):
                 self._video_close_requested = True
-                self.setEnabled(False)
+                self._disable_main_window_for_shutdown()
                 video.closed.connect(self.close)
                 video.shutdown()
             return
@@ -1379,11 +1482,10 @@ class MainWindow(QMainWindow):
             event.ignore()
             if not getattr(self, "_recording_close_requested", False):
                 self._recording_close_requested = True
-                self.setEnabled(False)
+                self._disable_main_window_for_shutdown()
                 bridge.shutdown(self._finish_recording_shutdown)
             return
 
-        archive = getattr(self, "_workbench_archive_bridge", None)
         if archive is not None:
             if self._workbench_archive_close_state == "new":
                 # Published recording completions can still be queued for GUI delivery.
@@ -1393,21 +1495,17 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
 
-        csv_bridge = getattr(self, "raw_audio_csv_bridge", None)
-        if csv_bridge is not None and not csv_bridge.service_closed:
-            self._show_raw_audio_csv_close_status()
-            event.ignore()
-            return
-
         analysis = getattr(self, "analysis_service", None)
         if (analysis is not None and self._analysis_timer is not None
                 and (not self._analysis_events_drained or self._analysis_poll_in_progress)):
-            self.statusBar().showMessage(
-                f"正在关闭分析进程（剩余任务 {analysis.pending_task_count} 个），等待资源释放后退出…")
+            if self.raw_audio_csv_service.snapshot().outstanding:
+                self._show_raw_audio_csv_close_status()
+            else:
+                self.statusBar().showMessage(
+                    f"正在关闭分析进程（剩余任务 {analysis.pending_task_count} 个），等待资源释放后退出…")
             event.ignore()
             return
 
-        labels = getattr(self, "audio_label_sync_bridge", None)
         if labels is not None:
             labels.begin_shutdown()
             if not labels.is_closed:
@@ -1416,9 +1514,29 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
 
-        relocation = getattr(self, "wav_relocation", None)
         if relocation is not None and not relocation.shutdown():
             event.ignore()
+            return
+
+        csv_bridge = getattr(self, "raw_audio_csv_bridge", None)
+        if csv_bridge is not None and not csv_bridge.service_closed:
+            csv_bridge.begin_shutdown()
+            self._show_raw_audio_csv_close_status()
+            event.ignore()
+            return
+
+        if getattr(self, "_recording_move_notice", None) is not None:
+            self._recording_move_notice.setEnabled(True)
+            event.ignore()
+            return
+        if getattr(self, "_recording_exit_warning", None) is not None:
+            event.ignore()
+            return
+        if getattr(self, "_recording_exit_errors", None):
+            event.ignore()
+            if getattr(self, "_recording_exit_dialog", None):
+                self._recording_exit_dialog.hide()
+            self._show_recording_exit_warning()
             return
 
         summary_store = getattr(self, "_workbench_summary_store", None)
@@ -1434,10 +1552,40 @@ class MainWindow(QMainWindow):
         if sequence is not None:
             sequence.close_workbench_input()
             sequence.close()
+        if getattr(self, "_recording_exit_dialog", None) is not None:
+            self._recording_exit_dialog.accept()
         self._close_all_subwindows()
 
         self._exit_cleanup_complete = True
         event.accept()
+
+    def _show_recording_exit_warning(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("部分录音处理失败")
+        dialog.setWindowModality(Qt.ApplicationModal)
+        layout = QVBoxLayout(dialog)
+        detail = QLabel(dialog)
+        detail.setTextFormat(Qt.PlainText)
+        detail.setText("请核对以下录音，必要时重新测试。\n\n" + "\n".join(self._recording_exit_errors))
+        detail.setWordWrap(True)
+        layout.addWidget(detail)
+        buttons = QDialogButtonBox(dialog)
+        buttons.addButton("确认并退出", QDialogButtonBox.AcceptRole)
+        buttons.accepted.connect(dialog.accept)
+        layout.addWidget(buttons)
+        self._recording_exit_errors.clear()
+        self._recording_exit_warning = dialog
+        dialog.finished.connect(self._finish_recording_exit_warning)
+        dialog.setEnabled(True)
+        dialog.show()
+
+    def _finish_recording_exit_warning(self):
+        self._recording_exit_warning = None
+        QTimer.singleShot(0, self.close)
+
+    def _poll_recording_exit(self):
+        self._recording_exit_poll = False
+        self.close()
 
     def _save_workbench_snapshots(self, summary_store, details_store):
         day = datetime.now().date()
@@ -1490,7 +1638,7 @@ class MainWindow(QMainWindow):
                 "\n".join(self.recording_bridge.service.diagnostics))
             QMessageBox.warning(self, "录音资源清理未完成",
                 "录音进程已停止，部分文件资源尚未释放。退出后请检查这些文件；本次不再移动或删除它们。")
-        self.close()
+        QTimer.singleShot(0, self.close)
 
     def mousepressevent(self, event):
         # If the mouse is pressed, recoed mouse move data, start the window resizing

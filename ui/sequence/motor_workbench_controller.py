@@ -222,7 +222,7 @@ class MotorWorkbenchController:
         self._cancel_execution_timer = cancel
         self._execution_clock = clock
 
-    def stop_automatic_execution(self, detail=""):
+    def stop_automatic_execution(self, detail="", *, finish_recording=False):
         run = self._full_cycle
         if run is None:
             return
@@ -230,7 +230,8 @@ class MotorWorkbenchController:
         self._cancel_execution_timer()
         self._condition_index = 0
         attempt = self._in_flight
-        if attempt is not None and attempt.execution_token == run.token and not attempt.archiving:
+        if (not finish_recording and attempt is not None
+                and attempt.execution_token == run.token and not attempt.archiving):
             self._recording.bridge.service.cancel(attempt.request_id)
         if run.round_context is not None:
             self._cancel_rejected_round(run.round_context)
@@ -1173,11 +1174,13 @@ class MotorWorkbenchController:
 
     def _report_recording_error(self, attempt, detail):
         logging.getLogger("core").warning("Workbench recording %s: %s", attempt.request_id, detail)
-        if not self._recording.is_closing():
-            if attempt.execution_token is not None and not isinstance(detail, WorkbenchRecordingRequestError):
-                self._recording.notify_cleanup_error(detail)
-            else:
-                self._recording.notify_error(detail)
+        if self._recording.is_closing() or (
+            attempt.execution_token is not None and not isinstance(detail, WorkbenchRecordingRequestError)
+        ):
+            message = detail.user_message if isinstance(detail, WorkbenchRecordingRequestError) else detail
+            self._recording.notify_cleanup_error(message)
+        else:
+            self._recording.notify_error(detail)
 
     def _matching_recording_terminal(self, session, result):
         attempt = self._recording_requests.get(session.request.request_id)
@@ -1275,13 +1278,12 @@ class MotorWorkbenchController:
                 "Workbench archive %s failed for %s: %s", request_id,
                 [station.path for station in result.stations], error,
             )
-            if not self._recording.is_closing():
-                reason = " ".join(str(error).split())[:160] or type(error).__name__
-                self._recording.notify_archive_error(
-                    f"工况「{attempt.condition_name}」音频已保存，入库失败：{reason}"
-                )
+            reason = " ".join(str(error).split())[:160] or type(error).__name__
+            self._recording.notify_archive_error(
+                f"工况「{attempt.condition_name}」音频已保存，入库失败：{reason}"
+            )
         item = WorkbenchAnalysisInput(attempt.analysis_context, result)
-        if self._analysis_service is not None and not self._recording.is_closing():
+        if self._analysis_service is not None and not self._analysis_closing:
             # Submit before outward completion callbacks can start another round.
             self._submit_saved_recording(item, attempt.round_context)
         run = self._full_cycle

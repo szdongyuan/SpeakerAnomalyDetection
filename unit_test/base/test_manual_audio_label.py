@@ -90,3 +90,9 @@ def test_recovers_interrupted_label_change(tmp_path, stage):
     assert ((new_csv if stage == "committed" else old_csv) / "data.csv").read_bytes() == b"csv"
     with closing(sqlite3.connect(db_path)) as db:
         assert db.execute("SELECT count(*) FROM manual_label_pending").fetchone() == (0,)
+
+
+def test_recover_before_first_recording(tmp_path):
+    database = tmp_path / "database" / "audio.db"
+    recover_manual_audio_labels(database, application_root=tmp_path)
+    assert not database.exists()

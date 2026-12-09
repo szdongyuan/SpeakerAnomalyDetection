@@ -18,6 +18,7 @@ import pytest
 import soundfile as sf
 from PyQt5.QtCore import QCoreApplication, QEvent, QObject, QThread, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPixmap
+from PyQt5.QtNetwork import QHostAddress, QTcpSocket
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QLabel, QMainWindow, QMenuBar, QMessageBox, QWidget
 
@@ -1488,6 +1489,11 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     assert button.isEnabled()
     QTest.mouseClick(button, Qt.LeftButton)
     assert submissions[2][0].request.station_group.condition_id == "c2"
+    last_session, last_callbacks = submissions[2]
+    last_request = last_session.request
+    last_callbacks.cancelled(last_session, RecordingCancelled(last_request.request_id, last_request.path, 0, 0))
+    last_callbacks.released(last_session)
+    qt_app.processEvents()
 
 
 def test_workbench_completion_signal_rejects_untyped_payload(workbench):
@@ -1727,10 +1733,6 @@ def test_main_window_paired_results_update_station_and_daily_summary(
 
     window = startup.launch(login)
     controller = window.workbench_controller
-    controller.bind_recording(replace(
-        controller._recording,
-        submit_archive=lambda completion, _product, _day, callback: callback(completion.request_id, None),
-    ))
     controller.activate_analysis()
     sequence = _set_recording_identity(window)
     events = []
@@ -1742,6 +1744,9 @@ def test_main_window_paired_results_update_station_and_daily_summary(
         controller.start_recording()
         request, callbacks = submissions[-1]
         group = request.station_group
+        Path(group.final_path).mkdir(parents=True, exist_ok=True)
+        for station in group.stations:
+            sf.write(Path(group.final_path) / station.filename, np.zeros(12), request.sample_rate)
         saved_names.extend(s.filename for s in group.stations)
         callbacks.workbench_completed(SimpleNamespace(request=request), WorkbenchRecordingCompletion(
             request.request_id, group.project_id, group.condition_id, request.sample_rate,
@@ -1749,6 +1754,7 @@ def test_main_window_paired_results_update_station_and_daily_summary(
             tuple(StationWav(s.station_id, str(Path(group.final_path) / s.filename), s.channels)
                   for s in group.stations),
         ))
+        _wait_for_qt(lambda: len(startup.analysis_service.submissions) == len(submissions))
         assert sorted(row.file_name for row in summary._daily_wav_records.records) == sorted(saved_names)
         assert summary.total_label.text() == "0"
     first, second = [batch["tasks"][0] for batch in startup.analysis_service.submissions]
@@ -2145,8 +2151,9 @@ def test_close_drains_workbench_archive(startup, config_files, tmp_path, monkeyp
             _wait_for_qt(archive_entered.is_set)
             assert not bridge.service.closed.is_set()
         assert not window.close()
-        _wait_for_qt(lambda: archive_entered.is_set() and window._workbench_archive_close_state == "drained")
-        assert bridge.service.closed.is_set()
+        _wait_for_qt(archive_entered.is_set)
+        assert window._recording_exit_dialog.isVisible()
+        assert not getattr(window, "_exit_cleanup_complete", False)
         assert window.isVisible()
         assert _archive_row_count(startup.database_path) == 0
         assert completions == analysis_inputs == []
@@ -2154,6 +2161,15 @@ def test_close_drains_workbench_archive(startup, config_files, tmp_path, monkeyp
     finally:
         release_archive.set()
         _wait_for_qt(lambda: archive_entered.is_set() and not window._workbench_archive_bridge.pending)
+
+    if delivery == "writing-fails":
+        _wait_for_qt(lambda: getattr(window, "_recording_exit_warning", None) is not None)
+        warning = window._recording_exit_warning
+        assert warning.isVisible()
+        assert "shutdown archive test failure" in warning.findChild(QLabel).text()
+        confirm, = warning.findChildren(main_module.QPushButton)
+        assert confirm.text() == "确认并退出" and confirm.isEnabled()
+        QTest.mouseClick(confirm, Qt.LeftButton)
 
     _wait_for_qt(lambda: window.analysis_service.closed and getattr(window, "_exit_cleanup_complete", False))
     assert not window.isVisible()
@@ -2165,7 +2181,7 @@ def test_close_drains_workbench_archive(startup, config_files, tmp_path, monkeyp
         request_id, paths, _ = failure.args
         assert request_id == request.request_id
         assert paths == [station.path for station in stations]
-        assert "入库失败" not in window.statusBar().currentMessage()
+        assert all(Path(station.path).is_file() for station in stations)
     else:
         assert _archive_row_count(startup.database_path) == len(stations)
 
@@ -2431,9 +2447,13 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         button = window.sequence_window.player_btn
         _wait_for_qt(button.isEnabled)
         assert button.isEnabled() and _icon_color(button) == play_color
-        QTest.mouseClick(button, Qt.LeftButton)
-        assert not button.isEnabled() and _icon_color(button, QIcon.Disabled) == pause_color
-
+        server = sequence.toolsbar.tcp_dialog.server
+        assert server.listen(QHostAddress.LocalHost, 0)
+        client = QTcpSocket()
+        client.connectToHost(QHostAddress.LocalHost, server.serverPort())
+        assert client.waitForConnected(2000), client.errorString()
+        client.write(b'{"type":"station_sn_codes","sn_codes":["111","222","",""]}\ntrue\n')
+        client.flush()
         _wait_for_qt(finalizer_is_waiting)
         assert not button.isEnabled() and _icon_color(button, QIcon.Disabled) == pause_color
         assert not completions and _archive_row_count(startup.database_path) == 0
@@ -2459,10 +2479,11 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
 
         _wait_for_qt(archive_entered.is_set)
         old_dir = old_root / "电机" / "audio" / "not_labeled"
-        old_paths = {
-            old_dir / f"2026-11-09_23-59-59-000_{station}_工况1_M-02_1_SN-SN-OLD.wav"
-            for station in ("工位1", "工位2")
+        barcodes = {
+            old_dir / f"2026-11-09_23-59-59-000_{station}_工况1_M-02_1_SN-{sn}.wav": sn
+            for station, sn in (("工位1", "111"), ("工位2", "222"))
         }
+        old_paths = set(barcodes)
         assert set(old_dir.iterdir()) == old_paths
         assert not button.isEnabled() and _icon_color(button, QIcon.Disabled) == pause_color
         assert not completions and _archive_row_count(startup.database_path) == 0
@@ -2473,8 +2494,8 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         first = completions[0]
         assert (first.project_id, first.condition_id) == ("motor", "c1")
         assert {Path(station.path) for station in first.stations} == old_paths
-        expected_rows = {path.as_posix(): ("电机", sf.info(path).samplerate, "2026-11-09", "not_labeled", None, None)
-                         for path in old_paths}
+        expected_rows = {path.as_posix(): ("电机", sf.info(path).samplerate, "2026-11-09", "not_labeled", sn, None)
+                         for path, sn in barcodes.items()}
         assert _archive_rows(startup.database_path) == expected_rows
 
         QTest.mouseClick(button, Qt.LeftButton)

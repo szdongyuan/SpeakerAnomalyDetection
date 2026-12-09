@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from base.workbench_audio_paths import UNLABELED, classified_audio_root
-from base.workbench_recording_relocation import relocation_journal
+from base.workbench_recording_relocation import checked_recording_path, relocation_journal
 
 from PyQt5.QtCore import QEvent, QItemSelectionModel, Qt, QTimer
 from PyQt5.QtGui import QStandardItem
@@ -341,7 +341,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if self._current_playing_file and Path(os.path.abspath(self._current_playing_file)) == source:
             QMessageBox.information(self, "提示", "请先停止播放，再修改标签。")
             return
-        if (self._has_pending_relocation(record[0], source)
+        if ((self._is_relocating and self._is_relocating(record[0]))
+                or self._archive_path_problem(record[0], source)
                 or self._is_saving is not None and self._is_saving(source)):
             QMessageBox.information(self, "提示", "录音正在保存或归档，请稍后修改标签。")
             return
@@ -366,18 +367,32 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             if permit is not None:
                 ownership.release_mutation(permit)
 
-    def _has_pending_relocation(self, record_id, wav):
-        if self._is_relocating is not None and self._is_relocating(record_id):
-            return True
+    @staticmethod
+    def _has_relocation_journal(record_id, wav):
         audio = classified_audio_root(wav)
         return (audio is not None and wav.parent.name == UNLABELED
                 and relocation_journal(audio, record_id).exists())
 
     def _warn_if_wav_moved_during_archive(self, record_id, wav):
-        if not wav.is_file() and self._has_pending_relocation(record_id, wav):
-            QMessageBox.information(self, "提示", "这条录音的文件位置尚未更新，请稍后重试。")
+        if not wav.is_file() and ((self._is_relocating and self._is_relocating(record_id))
+                                  or self._has_relocation_journal(record_id, wav)):
+            problem = "这条录音的文件位置尚未更新，请稍后重试。"
+        else:
+            problem = self._archive_path_problem(record_id, wav)
+        if problem:
+            QMessageBox.information(self, "提示", problem)
             return True
         return False
+
+    def _archive_path_problem(self, record_id, wav):
+        if self._has_relocation_journal(record_id, wav):
+            try:
+                current = checked_recording_path(record_id, wav, self.recording_manager.db_path)
+            except (OSError, ValueError) as error:
+                return f"{wav.name}：{error}"
+            if Path(DEFAULT_DIR) / current != wav:
+                return f"{wav.name} 的路径已更新，请刷新列表。"
+        return ""
 
     def _show_saved_analysis(self, index):
         if self._package_thread is not None:
@@ -840,8 +855,12 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
     def _check_package_relocations(self, selected):
         for record_id, path in selected.items():
             wav = Path(DEFAULT_DIR) / path
-            if self._has_pending_relocation(record_id, wav):
+            if self._is_relocating is not None and self._is_relocating(record_id):
                 QMessageBox.warning(self, "暂不能打包", f"录音 {wav.name} 正在归档，本次未打包。请稍后重试。")
+                return False
+            problem = self._archive_path_problem(record_id, wav)
+            if problem:
+                QMessageBox.warning(self, "暂不能打包", problem)
                 return False
         return True
 
@@ -1091,10 +1110,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             message = QMessageBox(self)
             message.setWindowTitle("部分录音未删除完成")
             message.setIcon(QMessageBox.Warning)
-            message.setText(
-                f"已完整删除 {len(deleted_ids)} 条录音，{len(errors)} 条未完成。\n"
-                "未完成的记录已保留，部分文件可能已删除，可排除问题后重试。"
-            )
+            summary = f"已完整删除 {len(deleted_ids)} 条录音，{len(errors)} 条未完成。"
+            message.setText(f"{summary}\n{errors[0]}")
             message.setDetailedText("\n".join(errors))
             message.exec_()
 

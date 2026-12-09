@@ -23,22 +23,14 @@ class AudioRecordNotFound(AudioLabelPersistenceError):
 
 
 class AudioLabelRepository:
-    def __init__(self, database_path, *, timeout=5.0):
+    def __init__(self, database_path, *, timeout=0):
         self._database_path = database_path
         self._timeout = timeout
 
-    def update(self, wav_path, label, *, outbox_entry=None) -> AudioLabelUpdate:
+    def update(self, wav_path, label) -> AudioLabelUpdate:
         file_path = RecordingManager.normalize_audio_path_for_db(wav_path)
         try:
-            # With a staged job, never wait on the archive while holding the outbox writer lock.
-            timeout = 0 if outbox_entry else self._timeout
-            with closing(sqlite3.connect(self._database_path, timeout=timeout)) as database, database:
-                if outbox_entry is not None:
-                    outbox_path, task_id = outbox_entry
-                    database.execute("ATTACH DATABASE ? AS label_outbox", (str(outbox_path),))
-                    removed = database.execute("DELETE FROM label_outbox.pending WHERE task_id=?", (task_id,))
-                    if removed.rowcount != 1:
-                        raise AudioLabelPersistenceError(f"Label job no longer pending: {task_id}")
+            with closing(sqlite3.connect(self._database_path, timeout=self._timeout)) as database, database:
                 updated = database.execute(
                     "UPDATE audio_data_table SET labels = ? WHERE file_path = ?",
                     (label, file_path),
