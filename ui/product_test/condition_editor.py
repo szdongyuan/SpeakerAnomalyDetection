@@ -5,7 +5,6 @@ from PyQt5.QtWidgets import (
     QTableWidget, QTableWidgetItem, QHeaderView, QMenu, QLabel, QCheckBox, QWidgetAction,
 )
 from base.product_test.config_model import new_condition, execution_settings
-from ui.output_load_config_dialog import OutputLoadConfigDialog
 from ui.queue_display import queue_display_name, queue_display_options
 from ui.product_test.style import CONTROL_STYLE, SELECTOR_STYLE, STATION_MENU_STYLE, TABLE_STYLE
 
@@ -87,15 +86,15 @@ class ConditionEditor(QWidget):
         for button in (self.add_button, self.remove_button):
             button.setFixedHeight(30)
         layout.addWidget(header)
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 7)
         self.table.setObjectName("productProgramTable")
         self.table.setStyleSheet(TABLE_STYLE)
         self.table.setAlternatingRowColors(True)
-        self.table.setHorizontalHeaderLabels(["选择", "工况名称", "适用工位", "状态码", "测试队列配置", "时长/秒", "判定与分析", "分段分析"])
+        self.table.setHorizontalHeaderLabels(["选择", "工况名称", "适用工位", "状态码", "测试队列配置", "时长/秒", "判定与分析"])
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.horizontalHeader().setMinimumHeight(38)
-        for column, width in enumerate([48, 120, 180, 110, 240, 75, 150, 170]):
+        for column, width in enumerate([48, 120, 180, 110, 240, 75, 150]):
             self.table.setColumnWidth(column, width)
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         table_layout = QHBoxLayout()
@@ -150,20 +149,6 @@ class ConditionEditor(QWidget):
             bar.addWidget(queue, 1)
             bar.addWidget(button)
             self.table.setCellWidget(row, 4, cell)
-            segment_cell = QWidget()
-            segment_layout = QHBoxLayout(segment_cell)
-            segment_layout.setContentsMargins(4, 2, 4, 2)
-            segment_layout.setSpacing(6)
-            segment_cell.status_label = QLabel()
-            segment_cell.status_label.setStyleSheet(CONTROL_STYLE)
-            segments = QPushButton("设置")
-            segments.setStyleSheet(CONTROL_STYLE)
-            segments.setFixedSize(64, 30)
-            segments.setAutoDefault(False)
-            segments.clicked.connect(lambda _, c=condition, r=row: self._segments(c, r))
-            segment_layout.addWidget(segment_cell.status_label, 1)
-            segment_layout.addWidget(segments)
-            self.table.setCellWidget(row, 7, segment_cell)
             self._summary(condition, row)
 
     def refresh_execution_summary(self):
@@ -201,18 +186,6 @@ class ConditionEditor(QWidget):
             item = QTableWidgetItem(text)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
             self.table.setItem(row, col, item)
-        mode = condition["segmented_analysis"]["mode"]
-        self.table.cellWidget(row, 7).status_label.setText(
-            {"none": "未启用", "time": "按时间"}[mode])
-
-    def _segments(self, condition, row):
-        dialog = OutputLoadConfigDialog(condition["condition_name"], condition["segmented_analysis"],
-                                        self.catalog.get(condition["test_queue"], {}).get("duration"), self)
-        if dialog.exec_() == dialog.Accepted:
-            condition["segmented_analysis"] = dialog.settings()
-            self._summary(condition, row)
-            self.changed.emit()
-        dialog.deleteLater()
 
     def _add(self):
         self.project["conditions"].append(new_condition(len(self.project["conditions"]) + 1))
