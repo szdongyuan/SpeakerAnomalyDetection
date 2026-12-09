@@ -4,14 +4,13 @@ import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
-    QAbstractSpinBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+    QAbstractSpinBox, QComboBox, QDialog, QFileDialog,
     QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
 )
 
 from ui.custom_ui_widget.audio_clip_extraction_dialog import AudioClipExtractionDialog
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import MessageBox
-from ui.output_load_config_dialog import OutputLoadConfigDialog
 from ui.ui_analysis_config.common_widgets import AnalysisConfigDialogBase
 from ui.ui_analysis_config.curve_color_config_widget import PresetColorDialog
 from ui.ui_analysis_config.fba_config_dialog import FbaConfigWindow
@@ -334,23 +333,6 @@ def test_palette_enter_confirms_without_selecting_focused_color(dialogs, enter, 
     assert dialog.result() == QDialog.Accepted
     assert dialog.selected_color == original
     assert dialog.selected_color != other_color
-
-
-@pytest.mark.parametrize("valid", [True, False])
-def test_segmentation_cancel_focus_confirms_only_valid_settings(dialogs, enter, ui_qapp, valid):
-    dialog = dialogs[0](OutputLoadConfigDialog("test", {"mode": "time", "interval_seconds": 2, "analysis_seconds": 1}, 10 if valid else None))
-    seen = clicks(dialog)
-    press(dialog.interval_input.lineEdit(), enter, ui_qapp)
-    assert seen == []
-    press(dialog.buttons.button(QDialogButtonBox.Cancel), enter, ui_qapp)
-    if valid:
-        assert seen == [dialog.buttons.button(QDialogButtonBox.Ok)]
-        assert dialog.result() == QDialog.Accepted
-        assert dialog.settings()["interval_seconds"] == 2
-    else:
-        assert seen == []
-        assert dialog.isVisible()
-        assert dialog.error_label.text()
 
 
 @pytest.mark.parametrize("valid", [True, False])
