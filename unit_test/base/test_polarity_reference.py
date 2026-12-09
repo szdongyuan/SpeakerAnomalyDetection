@@ -2,13 +2,15 @@
 
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 import soundfile as sf
 from scipy.signal import chirp
 
-from base.polarity_reference import create_reference_metadata, load_reference, validate_polarity_setup
+from base import polarity_reference
+from base.polarity_reference import PolaritySetupCache, create_reference_metadata, load_reference, validate_polarity_setup
 
 
 @pytest.fixture
@@ -72,6 +74,44 @@ def test_pol_only_sequence_admission(reference):
 
 def test_non_pol_configuration_needs_no_reference():
     validate_polarity_setup(None, {"display_sequence": ["FR1"], "FR1": {"type": "FR"}}, "RECORD_ONLY", ".")
+
+
+def test_prepared_setup_reuses_quality_checks_and_revalidates_changes(reference, monkeypatch):
+    path, stimulus, sr, payload = reference
+    data = SimpleNamespace(stimulus_data=stimulus, sample_rate=sr, stimulus_info={"stimulus_method": "chirp"})
+    config = {
+        "display_sequence": ["POL1", "POL2"],
+        "POL1": {"type": "POL"},
+        "POL2": {"type": "POL", "correlation_threshold": "0.8"},
+        "golden_sample_result_path": str(path),
+    }
+    cache = PolaritySetupCache()
+    compare = Mock(wraps=polarity_reference.compare_polarity)
+    monkeypatch.setattr(polarity_reference, "compare_polarity", compare)
+
+    def check():
+        validate_polarity_setup(data, config, "PLAY_AND_RECORD", path.parent, 2, cache=cache)
+
+    check()
+    check()
+    assert compare.call_count == 1
+
+    config["POL1"]["correlation_threshold"] = 0.9
+    check()
+    assert compare.call_count == 3
+
+    silent = np.zeros_like(stimulus)
+    sf.write(path.with_suffix(".wav"), silent, sr, subtype="FLOAT")
+    with pytest.raises(ValueError, match="reference_changed"):
+        check()
+    assert compare.call_count == 3
+
+    payload["polarity_reference"]["waveform_sha256"] = polarity_reference.waveform_digest(silent)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    for _ in range(2):
+        with pytest.raises(ValueError, match="low_level"):
+            check()
+    assert compare.call_count == 4
 
 
 def test_silent_reference_cannot_be_created(tmp_path):

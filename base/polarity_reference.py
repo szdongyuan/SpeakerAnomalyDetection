@@ -74,7 +74,38 @@ def load_reference(json_path, stimulus, sample_rate, channel=0):
     return audio[:, 0], metadata
 
 
-def validate_polarity_setup(data_struct, analysis_config, mode, reference_root, input_channel=0):
+class PolaritySetupCache:
+    """Remember the reference quality check for the most recent setup."""
+
+    def __init__(self):
+        self._last_check = None
+
+    def check(self, reference_key, golden, sample_rate, items):
+        unique_configs = {}
+        for item in items:
+            config = validate_config(item)
+            unique_configs[tuple(config.items())] = config
+
+        key = (reference_key, tuple(unique_configs))
+        last_check = self._last_check
+        if last_check is None or last_check[0] != key:
+            failure_reason = None
+            for config in unique_configs.values():
+                result = compare_polarity(golden, golden, sample_rate, config)
+                if not result["passed"]:
+                    failure_reason = result["reason"]
+                    break
+            last_check = (key, failure_reason)
+            self._last_check = last_check
+
+        _, failure_reason = last_check
+        if failure_reason is not None:
+            raise ValueError(failure_reason)
+
+
+def validate_polarity_setup(
+    data_struct, analysis_config, mode, reference_root, input_channel=0, *, cache=None
+):
     """Validate configured POL items before acquiring a new production sample."""
     items = [analysis_config.get(key, {}) for key in analysis_config.get("display_sequence", [])]
     items = [item for item in items if isinstance(item, dict) and item.get("type") == "POL"]
@@ -91,9 +122,10 @@ def validate_polarity_setup(data_struct, analysis_config, mode, reference_root, 
     path = Path(reference)
     if not path.is_absolute():
         path = Path(reference_root) / path
-    golden, _ = load_reference(path, data_struct.stimulus_data, data_struct.sample_rate, input_channel)
-    for item in items:
-        validate_config(item)
-        result = compare_polarity(golden, golden, data_struct.sample_rate, item)
-        if not result["passed"]:
-            raise ValueError(result["reason"])
+    sample_rate = data_struct.sample_rate
+    # Verify the current files before reusing any earlier reference quality result.
+    golden, metadata = load_reference(path, data_struct.stimulus_data, sample_rate, input_channel)
+    reference_key = (path, sample_rate, input_channel, metadata["stimulus_sha256"], metadata["waveform_sha256"])
+    if cache is None:
+        cache = PolaritySetupCache()
+    cache.check(reference_key, golden, sample_rate, items)

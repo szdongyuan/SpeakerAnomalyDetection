@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -15,9 +16,10 @@ from openpyxl import load_workbook
 from PyQt5.QtWidgets import QApplication
 from scipy.signal import chirp
 
+from base import polarity_reference
 from base.excel_export_selection import available_excel_outputs
 from base.excel_result_exporter import export_analysis_to_excel
-from base.polarity_reference import create_reference_metadata
+from base.polarity_reference import PolaritySetupCache, create_reference_metadata
 from ui.polarity_analysis_window import PolarityAnalysisWindow
 from ui.ui_analysis_config.polarity_config_dialog import PolarityConfigWindow
 
@@ -29,8 +31,8 @@ def app():
 
 
 @pytest.fixture
-def setup(tmp_path):
-    sr = 24000
+def setup(tmp_path, request):
+    sr = getattr(request, "param", 24000)
     t = np.arange(sr // 2) / sr
     waveform = (0.2 * chirp(t, 100, .5, 9000) * np.hanning(len(t))).astype(np.float32)
     wav = tmp_path / "reference.wav"
@@ -56,6 +58,45 @@ def _production_summary(data):
     harness.data_struct = data
     harness.analysis_config = {"display_sequence": ["POL1"], "POL1": {"type": "POL"}}
     return harness
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("setup", [48000], indirect=True)
+def test_confirming_config_prepares_polarity_before_recording(app, setup, monkeypatch, streaming):
+    from ui.sequence import sequence_widget
+
+    data, path = setup
+    analysis_config = {
+        "display_sequence": ["POL1"], "POL1": {"type": "POL"},
+        "golden_sample_result_path": str(path),
+    }
+    window = Mock(
+        data_struct=data, analysis_config={}, using_config_path="sequence.json",
+        sequence_config=[{"seq1": {"acq": {"mode": "PLAY_AND_RECORD", "detail": {}}}}],
+        mic={"samplerate": data.sample_rate}, speaker={"samplerate": data.sample_rate}, mic_channels=[0],
+        count_board=None, player_status_flag=False, _record_workflow_busy=False, tcp_flag=False,
+        analysis_window=[], _analysis_result_summary_window=None,
+        _polarity_setup_cache=PolaritySetupCache(),
+    )
+    window.get_sequence_config_from_json.side_effect = lambda: setattr(window, "analysis_config", analysis_config)
+    window.init_data_struct_stimulus_config.side_effect = (
+        lambda: sequence_widget.SequenceWindow.init_data_struct_stimulus_config(window)
+    )
+    window.checked_work_status_message.return_value = False
+    window.reset_work_pram.return_value = ({"data": data.stimulus_data}, {"input_channels": [0]}, data.sample_rate)
+    window._should_use_streaming_recording.return_value = streaming
+    monkeypatch.setattr(
+        sequence_widget.AnalysisModelSelect, "set_data_struct_stimulus_signal", lambda *args, **kwargs: False
+    )
+    compare = Mock(wraps=polarity_reference.compare_polarity)
+    monkeypatch.setattr(polarity_reference, "compare_polarity", compare)
+
+    sequence_widget.SequenceWindow.on_sequence_config_updated(window)
+    assert compare.call_count == 1
+    sequence_widget.SequenceWindow.judge_play_and_record(window)
+    assert compare.call_count == 1
+    start = window._start_streaming_recording if streaming else window._start_blocking_recording
+    start.assert_called_once_with(*window.reset_work_pram.return_value)
 
 
 @pytest.mark.parametrize("kind, expected", [("same", "OK"), ("inverted", "NG"), ("silent", "NG"),
