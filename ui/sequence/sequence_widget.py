@@ -84,7 +84,7 @@ from ui.sequence.sequence_tools_bar import SequenceToolsBar
 from ui.sequence.sn_regex_manage_dialog import SnRegexManageDialog
 from ui.signal_analysis_window import AnalysisResultSummaryWindow, get_class_mapping
 from base.polarity_messages import reason_text
-from base.polarity_reference import validate_polarity_setup
+from base.polarity_reference import PolaritySetupCache, validate_polarity_setup
 from ui.sequence.sequencement_count_board import SequenceCountBoard
 from ui.tcp_config_dialog import TcpConfigDialog
 from ui.ui_src import ui_resources
@@ -188,6 +188,7 @@ class SequenceWindow(QWidget):
         super().__init__()
         self._output_calibration_cache = OutputCalibrationCache()
         self._output_calibration_config_revision = 0
+        self._polarity_setup_cache = PolaritySetupCache()
         self.data_struct = DataDealStruct()
         self.recorded_path = None
         self.count_board = None
@@ -863,6 +864,16 @@ class SequenceWindow(QWidget):
                     LogManager.set_log_handler("core").warning(
                         f"Failed to write back regenerated stimulus path to config: {self.using_config_path}. {e}"
                     )
+            polarity_config = getattr(self, "analysis_config", {}) or {}
+            if polarity_config.get("display_sequence"):
+                input_channels = getattr(self, "mic_channels", None) or [0]
+                try:
+                    validate_polarity_setup(
+                        self.data_struct, polarity_config, acq_config["mode"], DEFAULT_DIR,
+                        int(input_channels[0]), cache=self._polarity_setup_cache,
+                    )
+                except (ValueError, OSError, KeyError, RuntimeError, TypeError) as error:
+                    LogManager.set_log_handler("core").warning(f"Polarity setup preparation failed: {error}")
         else:
             result = _resolve_runtime_sample_rate_for_mode(self, acq_config["mode"], acq_config["detail"])
             if result is not None:
@@ -2614,9 +2625,11 @@ class SequenceWindow(QWidget):
             ):
                 input_channels = recorded_dict.get("input_channels") or [0]
                 try:
-                    validate_polarity_setup(self.data_struct, polarity_config,
+                    validate_polarity_setup(
+                        self.data_struct, polarity_config,
                         self.sequence_config[0]["seq1"]["acq"]["mode"], DEFAULT_DIR,
-                        int(input_channels[0]))
+                        int(input_channels[0]), cache=self._polarity_setup_cache,
+                    )
                 except (ValueError, OSError, KeyError, RuntimeError) as error:
                     raise ValueError("极性检测" + ": " + reason_text(error)) from error
         except Exception as e:
