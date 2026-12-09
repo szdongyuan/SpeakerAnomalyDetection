@@ -20,6 +20,7 @@ class PolarityAnalysisWindow(QWidget):
         self.title_name = title_name
         self.data_struct = DataDealStruct()
         self.analysis_config = {}
+        self.polarity_setup_cache = None
         self.result = None
         self.setWindowTitle(title_name)
         layout = QVBoxLayout(self)
@@ -43,7 +44,15 @@ class PolarityAnalysisWindow(QWidget):
             golden, metadata = load_reference(reference_path, self.data_struct.stimulus_data,
                                               self.data_struct.sample_rate, channel)
             measured = np.asarray(self.data_struct.store_wave_data).reshape(-1)
-            self.result = compare_polarity(golden, measured, self.data_struct.sample_rate, self.analysis_config)
+            prepared = None
+            if self.polarity_setup_cache is not None:
+                prepared = self.polarity_setup_cache.get_prepared(
+                    reference_path, metadata, self.data_struct.sample_rate, channel, self.analysis_config
+                )
+            if prepared is None:
+                self.result = compare_polarity(golden, measured, self.data_struct.sample_rate, self.analysis_config)
+            else:
+                self.result = prepared.compare(measured)
             self.result["reference_sha256"] = metadata["waveform_sha256"]
             # Downsample only the preview; preserve both signs and original levels.
             step = max(1, len(golden) // 5000)

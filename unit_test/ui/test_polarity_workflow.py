@@ -99,6 +99,34 @@ def test_confirming_config_prepares_polarity_before_recording(app, setup, monkey
     start.assert_called_once_with(*window.reset_work_pram.return_value)
 
 
+def test_polarity_window_reuses_only_the_verified_preparation(app, setup, monkeypatch):
+    data, path = setup
+    item = {"type": "POL"}
+    config = {"display_sequence": ["POL1"], "POL1": item, "golden_sample_result_path": str(path)}
+    cache = PolaritySetupCache()
+    polarity_reference.validate_polarity_setup(data, config, "PLAY_AND_RECORD", path.parent, cache=cache)
+    _, metadata = polarity_reference.load_reference(path, data.stimulus_data, data.sample_rate)
+    prepared = cache.get_prepared(path, metadata, data.sample_rate, 0, item)
+    assert prepared is not None
+    assert cache.get_prepared(path, metadata, data.sample_rate, 0, dict(item, max_delay_ms=3)) is None
+    assert cache.get_prepared(path, dict(metadata, waveform_sha256="changed"), data.sample_rate, 0, item) is None
+    compare = Mock(wraps=prepared.compare)
+    monkeypatch.setattr(prepared, "compare", compare)
+
+    window = PolarityAnalysisWindow("POL1")
+    window.data_struct = data
+    window.analysis_config = dict(item, golden_sample_result_path=str(path))
+    window.polarity_setup_cache = cache
+    assert window.calculate_polarity()["status"] == "same"
+    compare.assert_called_once()
+
+    # A replaced WAV must still pass the file integrity check before cache lookup.
+    sf.write(path.with_suffix(".wav"), -data.stimulus_data, data.sample_rate, subtype="FLOAT")
+    assert window.calculate_polarity()["reason"] == "reference_changed"
+    compare.assert_called_once()
+    window.close()
+
+
 @pytest.mark.parametrize("kind, expected", [("same", "OK"), ("inverted", "NG"), ("silent", "NG"),
     ("malformed", "NG"), ("huge_window", "NG")])
 def test_pol_only_widget_summary_and_tcp(app, setup, kind, expected):
