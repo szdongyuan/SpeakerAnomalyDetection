@@ -16,7 +16,7 @@ from base.recording_process_protocol import RecordingRequest
 from base.recording_device_state import RecordingDeviceState, legacy_soundcard_name
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
 from base.soundcard_calibration_manager import MicCalibrationError
-from base.vkinging_input import voltage_limits_for_range
+from base.vkinging_input import validate_sample_rate, voltage_limits_for_range
 from base.workbench_recording_protocol import (
     StationRecordingGroup, StationRecordingPlan, StationWavChannel, StationWavName, validate_station_wav_length,
 )
@@ -82,7 +82,7 @@ def _recording_options_key(detail):
     except ValueError as exc:
         # The operator can still click to see which field needs correction.
         thresholds = str(exc)
-    return detail["total_time"], trim, thresholds, detail.get(VE_RANGE_INDEX_CONFIG_KEY)
+    return detail["total_time"], detail.get("sample_rate"), trim, thresholds, detail.get(VE_RANGE_INDEX_CONFIG_KEY)
 
 
 def recording_config_key(recording, *, source_identity):
@@ -239,10 +239,15 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         applicable = _applicable_stations(condition, stations)
         if not applicable:
             raise ValueError("没有关联录制工位，请检查产品测试配置。")
-        sample_rate = device_snapshot.sample_rate
+        device = device_snapshot.device.to_dict()
+        sample_rate = detail.get("sample_rate", device_snapshot.sample_rate)
+        if type(sample_rate) is not int or sample_rate <= 0:
+            raise ValueError("录制音频的采样率必须为正整数。")
+        if device.get("backend") == VE_BACKEND:
+            device["input_config"]["sample_rate"] = validate_sample_rate(sample_rate)
         kept_frames = int(detail["total_time"] * sample_rate)
         if kept_frames < 1:
-            raise ValueError(f"录制时长在设备采样率 {sample_rate} Hz 下不足一帧。")
+            raise ValueError(f"录制时长在录制采样率 {sample_rate} Hz 下不足一帧。")
         trim_samples = resolve_startup_trim_samples(detail, sample_rate)
         wav_directory = os.path.join(
             _recording_root(result_root_directory),
@@ -255,7 +260,6 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
             sample_number=sample_number, serial_number=serial_number, station_barcodes=station_barcodes,
         ))
         thresholds = _workbench_validation_thresholds(detail)
-        device = device_snapshot.device.to_dict()
         if device.get("backend") == VE_BACKEND and VE_RANGE_INDEX_CONFIG_KEY in detail:
             minimum, maximum = voltage_limits_for_range(detail[VE_RANGE_INDEX_CONFIG_KEY])
             device["input_config"].update(range_min=minimum, range_max=maximum)

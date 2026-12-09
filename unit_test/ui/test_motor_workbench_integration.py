@@ -810,12 +810,9 @@ def test_each_snapshot_change_resets_all_results_and_invalid_refresh_preserves_t
         target[key] = value
         write_json(files[file], document)
         window.on_workbench_configuration_committed()
-        assert_results("OK", 1) if key == "sample_rate" else assert_results("--", 0)
+        assert_results("--", 0)
         if target is detail:
-            if key == "sample_rate":
-                assert key not in controller.get_recording_config().parameters_for("c1")
-            else:
-                assert controller.get_recording_config().parameters_for("c1")[key] == value
+            assert controller.get_recording_config().parameters_for("c1")[key] == value
         elif target is analysis:
             assert controller.get_analysis_config().describe()["test_queues"][controller.get_condition_config("c1").test_queue]["analysis_config"]["声压级"][key] == value
 
@@ -1415,8 +1412,8 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     session, callbacks = submissions[0]
     request = session.request
     assert request.channels == (7, 1)
-    assert request.sample_rate == 51200
-    assert request.target_samples == 128000
+    assert request.sample_rate == request.device["input_config"]["sample_rate"] == 44100
+    assert request.target_samples == 110250
     assert not button.isEnabled()
     assert _icon_color(button, QIcon.Disabled) == pause_color
     group = request.station_group
@@ -1529,7 +1526,7 @@ def _recording_program(startup, files, audio_root, monkeypatch, *, device_name="
         acq.update(name="录制音频", mode="RECORD_ONLY")
         acq["detail"].update(
             recording_root=str(audio_root.parent / "queue-output"), startup_trim_ms=0.05,
-            total_time=frames / 48000, audio_validation={"enabled": False},
+            sample_rate=48000, total_time=frames / 48000, audio_validation={"enabled": False},
         )
         write_json(files[key], queue)
     repository = MotorWorkbenchConfigRepository(
@@ -2222,6 +2219,50 @@ def test_real_toolbar_reports_uncreatable_product_root_without_fallback(startup,
     finally:
         bridge.shutdown()
         assert service.closed.wait(10)
+
+
+def test_ve_queue_rate_and_selected_inputs_are_archived_before_exit(startup, config_files, tmp_path, monkeypatch):
+    product = _recording_program(startup, config_files, tmp_path / "output", monkeypatch)
+    device = device_info(physical_channels=list(range(16)), max_input_channels=16)
+    selected = [0, 2, 6, 11]
+    for station, physical in zip(product["stations"], ((11, 2), (6,)), strict=True):
+        for channel, index in zip(station["channels"], physical, strict=True):
+            channel["hardware_channel"].update(device_ref=f"vkinging:{device['machine_id']}", physical_channel_index=index)
+    write_json(config_files["product"], product)
+    write_json(startup.path, {"input_selection": {"schema_version": 1, "backend": "vkinging",
+               "machine_id": device["machine_id"], "physical_channels": selected}})
+    service = RecordingService(
+        backend_factory="unit_test.base.recording_process_fakes:persistent_ve_worker_dependencies",
+        backend_options={"trace_dir": str(tmp_path), "input_count": 16},
+    )
+    bridge = RecordingServiceBridge(service)
+    def login(window):
+        window.ve_discovery.service.answer(device)
+        _wait_for_qt(lambda: window.workbench_recording_device.snapshot is not None)
+        snapshot = window.workbench_recording_device.snapshot
+        assert snapshot.sample_rate == 51200 and snapshot.channels == tuple(selected)
+        return "Engineer", "test"
+
+    window = startup.launch(login, recording_bridge=bridge,
+                            ve_profile_store=SimpleNamespace(load=lambda *_: device["input_config"]))
+    _set_recording_identity(window)
+    button = window.sequence_window.player_btn
+    _wait_for_qt(button.isEnabled)
+    completed = []
+    window.workbench_recording_completed.connect(completed.append)
+    QTest.mouseClick(button, Qt.LeftButton)
+    assert not window.close()
+    _wait_for_qt(lambda: getattr(window, "_exit_cleanup_complete", False))
+    result, = completed
+    assert result.sample_rate == 48000 and result.final_frames == 8
+    rows = _archive_rows(startup.database_path)
+    assert len(rows) == 2
+    for station, physical in zip(result.stations, ((11, 2), (6,)), strict=True):
+        path = Path(station.path)
+        assert rows[path.as_posix()][1] == 48000
+        assert (sf.info(path).samplerate, sf.info(path).channels) == (48000, len(physical))
+        metadata = read_wav_calibration_metadata(path)
+        assert tuple(ch["physical_input_channel"] for ch in metadata["recorded_channels"]) == physical
 
 
 def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(

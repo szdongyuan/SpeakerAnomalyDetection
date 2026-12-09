@@ -32,21 +32,21 @@ def device():
     return WorkbenchRecordingDeviceSnapshot("probe", 3, FrozenConfig.snapshot(info), channels, 48000)
 
 
-def test_device_rate_and_fixed_streaming_from_loaded_recording(loaded, device):
+def test_queue_rate_and_fixed_streaming_from_loaded_recording(loaded, device):
     from base.workbench_recording_request import build_recording_request
 
     recording = loaded.recording
     detail = recording.parameters_for("c1")
-    assert "sample_rate" not in detail and "use_streaming_recording" not in detail
+    assert detail["sample_rate"] == 44100 and "use_streaming_recording" not in detail
     assert not hasattr(recording, "sample_rate") and not hasattr(recording, "use_streaming_recording")
     request = build_recording_request(
         recording, "c1", device, "take-1", recorded_at=datetime(2026, 11, 9, 13, 14, 15, 123999),
         product_model="M-02", sample_number="007",
         ve_calibration_store=ChangingCalibrationStore(),
     )
-    assert request.sample_rate == 48000
+    assert request.sample_rate == 44100
     assert request.streaming is True
-    assert request.target_samples == 120000
+    assert request.target_samples == 110250
     assert request.trim_samples == 0
     assert [station.station_id for station in request.station_group.stations] == ["s1", "s2"]
 
@@ -77,6 +77,7 @@ def test_recording_key_compares_effective_options_and_source_identity(loaded):
     assert key == recording_config_key(equivalent, source_identity="product.json")
     assert key != recording_config_key(original, source_identity="second-product.json")
     assert key != recording_config_key(with_parameters(original, total_time=9), source_identity="product.json")
+    assert key != recording_config_key(with_parameters(original, sample_rate=48000), source_identity="product.json")
     assert key != recording_config_key(with_parameters(original, startup_trim_ms=0), source_identity="product.json")
     assert key != recording_config_key(with_parameters(original, ve_range_index=6), source_identity="product.json")
 
@@ -180,12 +181,12 @@ def test_readable_paths_collision_allocation_and_one_calibration_snapshot(loaded
     assert [[(c.physical_channel_index, c.wav_channel_index) for c in station.channels]
             for station in group.stations] == [[(3, 0), (2, 1)], [(7, 0), (6, 1)]]
     metadata = group.stations[1].calibration_metadata.to_dict()
-    assert metadata["acquisition"]["sample_rate"] == 48000
+    assert metadata["acquisition"]["sample_rate"] == 44100
     assert metadata["recorded_channels"][0]["v2pa_factor"] == 10
     assert second.station_group.stations[1].calibration_metadata["recorded_channels"][0]["v2pa_factor"] == 20
 
 
-@pytest.mark.parametrize("trim, expected", [(0, 0), (12.5, 600), (None, 4800)])
+@pytest.mark.parametrize("trim, expected", [(0, 0), (12.5, 551), (None, 4410)])
 def test_trim_and_disabled_quality_keep_existing_resolver_semantics(loaded, device, trim, expected):
     from base.workbench_recording_request import build_recording_request, recording_config_key
 
@@ -195,7 +196,7 @@ def test_trim_and_disabled_quality_keep_existing_resolver_semantics(loaded, devi
                                       product_model="M-02", sample_number="007",
                                       ve_calibration_store=ChangingCalibrationStore())
     assert request.trim_samples == expected
-    assert request.target_samples == 120000 + expected
+    assert request.target_samples == 110250 + expected
     assert request.validation_thresholds.to_dict() == {"enabled": False}
     equivalent = with_parameters(recording, audio_validation={"enabled": False, "min_peak": 0.9})
     assert recording_config_key(recording, source_identity="same") == recording_config_key(equivalent, source_identity="same")

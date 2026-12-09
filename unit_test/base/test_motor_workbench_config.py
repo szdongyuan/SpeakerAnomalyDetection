@@ -279,7 +279,7 @@ def test_load_active_preserves_layout_and_exports_independent_process_configs(re
     assert first.test_queue == second.test_queue
     assert config.recording.context is config.analysis.context
     assert config.recording.parameters_for(first.condition_id) is config.recording.parameters_for(second.condition_id)
-    assert "sample_rate" not in config.recording.parameters_for(first.condition_id)
+    assert config.recording.parameters_for(first.condition_id)["sample_rate"] == 44100
     assert config.analysis.test_queues[first.test_queue].analysis_config["B"]["analysis_channels"] == (2, 0)
     assert config.recording.context.get_condition("c2") is first
     assert config.recording.context.get_station("s3").channels is config.recording.context.stations[0].channels
@@ -606,7 +606,7 @@ def test_station_count_must_fit_layout(repository, config_files):
 
 
 @pytest.mark.parametrize("sample_rate", [None, 96000, -1, True, "legacy"])
-def test_saved_sample_rate_is_excluded_without_capture_validation(repository, config_files, sample_rate):
+def test_saved_sample_rate_is_preserved_for_capture_validation(repository, config_files, sample_rate):
     path = config_files["shared"]
     queue = json.loads(path.read_text(encoding="utf-8"))
     detail = queue[0]["seq1"]["acq"]["detail"]
@@ -618,7 +618,7 @@ def test_saved_sample_rate_is_excluded_without_capture_validation(repository, co
 
     config = repository.load_active()
     parameters = config.recording.parameters_for("c2")
-    assert dict(parameters) == {key: value for key, value in detail.items() if key in {"total_time", "startup_trim_ms", "audio_validation"}}
+    assert dict(parameters) == {key: value for key, value in detail.items() if key in {"total_time", "sample_rate", "startup_trim_ms", "audio_validation"}}
 
 
 def test_source_identity_changes_only_after_successful_load(repository, config_files):

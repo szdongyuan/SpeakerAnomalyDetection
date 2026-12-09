@@ -183,18 +183,20 @@ def test_flat_wav_name_checks_length_after_numbering_duplicate_station(recording
     assert calibration.reads == 0
 
 
-def test_uses_device_rate_and_one_full_calibration_snapshot(recording_config, tmp_path, monkeypatch):
+def test_uses_queue_rate_and_one_full_calibration_snapshot(recording_config, tmp_path, monkeypatch):
     recording, stations, device = recording_config
     monkeypatch.chdir(tmp_path)
-    recording = with_detail(recording, total_time=0.75, sample_rate="legacy", startup_trim_ms=12.5,
+    recording = with_detail(recording, total_time=0.75, sample_rate=48000, startup_trim_ms=12.5,
                             recording_root="nested/../configured",
                             audio_validation=MappingProxyType({"enabled": True, "min_peak": 0.7}))
     calibration = ChangingCalibrationStore()
     request = request_for(recording, stations, device, "take-1", ve_calibration_store=calibration,
                                                 project_name="产品甲", recorded_at=datetime(2026, 11, 9, 13, 14, 15, 123999))
 
-    assert (request.channels, request.sample_rate) == ((7, 1), 51200)
-    assert (request.target_samples, request.trim_samples) == (38400 + 640, 640)
+    assert device.device["input_config"]["sample_rate"] == device.sample_rate == 51200
+    assert request.device["input_config"]["sample_rate"] == 48000
+    assert (request.channels, request.sample_rate) == ((7, 1), 48000)
+    assert (request.target_samples, request.trim_samples) == (36000 + 600, 600)
     assert request.streaming and not request.effective_streaming
     assert request.validation_thresholds["enabled"] is True
     assert request.validation_thresholds["min_peak"] == 0.7
@@ -217,7 +219,7 @@ def test_uses_device_rate_and_one_full_calibration_snapshot(recording_config, tm
     assert first_meta["backend"] == second_meta["backend"] == "vkinging"
     assert first_meta["schema_version"] == second_meta["schema_version"]
     assert first_meta["acquisition"] == second_meta["acquisition"]
-    assert first_meta["acquisition"]["sample_rate"] == 51200
+    assert first_meta["acquisition"]["sample_rate"] == 48000
     assert first_meta["recorded_channels"][0]["physical_input_channel"] == 1
     assert first_meta["recorded_channels"][1] == {
         **second_meta["recorded_channels"][0], "wav_channel_index": 1,
@@ -278,6 +280,7 @@ def test_windows_safe_names_and_case_insensitive_suffix_clashes(recording_config
     ("unavailable", "99"),
     ("mixed", "other-device"),
     ("short", "帧"),
+    ("invalid-rate", "采样率"),
     ("unsafe-id", "录制 ID"),
 ])
 def test_request_errors_identify_condition_before_calibration(recording_config, invalid, diagnostic):
@@ -301,6 +304,8 @@ def test_request_errors_identify_condition_before_calibration(recording_config, 
         second = replace(second, channels=(channel,))
     elif invalid == "short":
         recording = with_detail(recording, total_time=0.0000001)
+    elif invalid == "invalid-rate":
+        recording = with_detail(recording, total_time=1, sample_rate="invalid")
     else:
         request_id = "../outside"
 

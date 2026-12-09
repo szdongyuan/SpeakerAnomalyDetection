@@ -72,6 +72,7 @@ def test_one_read_assembles_shared_context_and_independent_complete_test_queues(
         }
         assert dict(config.recording.parameters_by_queue[name]) == {
             "total_time": seq1["acq"]["detail"]["total_time"],
+            "sample_rate": seq1["acq"]["detail"]["sample_rate"],
             "startup_trim_ms": 0,
             "audio_validation": seq1["acq"]["detail"]["audio_validation"],
         }
@@ -231,11 +232,12 @@ def test_audio_thresholds_are_preserved_without_request_validation(tmp_path):
     detail = sequence[0]["seq1"]["acq"]["detail"]
     detail["startup_trim_ms"] = "invalid until recording starts"
     detail["audio_validation"] = {"min_rms_dbfs": "invalid until recording starts"}
-    detail["sample_rate"] = "ignored"
+    detail["sample_rate"] = 51200
     detail["ve_range_index"] = 6
     write_json(files["测试队列A"], sequence)
     parameters = load(files).recording.parameters_for("c1")
     assert parameters["startup_trim_ms"] == detail["startup_trim_ms"]
+    assert parameters["sample_rate"] == 51200
     assert parameters["audio_validation"] == detail["audio_validation"]
     assert parameters["ve_range_index"] == 6
 
