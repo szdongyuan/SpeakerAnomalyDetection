@@ -245,15 +245,6 @@ class RecordingRequest:
             validate_workbench_request_fields(self.request_id, self.sample_rate)
             if self.calibration_metadata is not None:
                 raise ValueError("station_group requires per-station calibration metadata")
-            if is_ve:
-                full_channel_order = channels == self.device["physical_channels"]
-            else:
-                full_channel_order = (
-                    len(channels) == self.device["max_input_channels"]
-                    and all(channel == index for index, channel in enumerate(channels))
-                )
-            if not full_channel_order:
-                raise ValueError("station_group requires all input channels in device order")
             self.station_group.validate_request(self.path, channels)
         if is_ve:
             _ve_request(self)

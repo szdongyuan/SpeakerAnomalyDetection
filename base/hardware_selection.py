@@ -268,7 +268,7 @@ def resolve_ve_input(device, channels, discovered_devices, *, profile_store,
 
 
 def restore_or_default(*, path=None, soundcard_only=False, apply_defaults=True,
-                       on_soundcard_identity=None) -> Tuple[
+                       on_soundcard_identity=None, on_soundcard_selection=None) -> Tuple[
     Optional[Dict[str, Any]],
     Optional[Dict[str, Any]],
     List[int],
@@ -281,6 +281,7 @@ def restore_or_default(*, path=None, soundcard_only=False, apply_defaults=True,
     apply_defaults=False resolves a draft without changing audio defaults.
     on_soundcard_identity receives the saved (name, HostAPI) or None from the
     same read, even if the legacy input falls back to a different device.
+    on_soundcard_selection also provides that input's saved channel list when present.
     """
     try:
         SoundDeviceManager.refresh_available_device()
@@ -292,11 +293,15 @@ def restore_or_default(*, path=None, soundcard_only=False, apply_defaults=True,
             and isinstance(saved.get("soundcard_selection"), dict)):
         saved = saved["soundcard_selection"]
     explicit_ve = not soundcard_only and isinstance(saved, dict) and "input_selection" in saved
-    if on_soundcard_identity is not None:
+    if on_soundcard_identity is not None or on_soundcard_selection is not None:
         identity = None
         if not explicit_ve and isinstance(saved, dict) and "mic_name" in saved:
             identity = saved.get("mic_name"), saved.get("api_name")
-        on_soundcard_identity(identity)
+        if on_soundcard_identity is not None:
+            on_soundcard_identity(identity)
+        if identity is not None and on_soundcard_selection is not None:
+            channels = saved.get("mic_channels", [0])
+            on_soundcard_selection((identity, tuple(channels) if isinstance(channels, list) else ()))
     devices_by_api = _enumerate_devices()
     api_name = _resolve_api_name(saved, devices_by_api)
 

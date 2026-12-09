@@ -29,7 +29,7 @@ def request(tmp_path, backend="soundcard", *, filenames=("A.wav", "B.wav"), thre
     is_ve = backend == "ve"
     sample_rate = 51200 if is_ve else 100
     channels = (7, 1, 4) if is_ve else (0, 1, 2)
-    device = (ve_device_info(physical_channels=channels, input_config=input_config(sample_rate))
+    device = (ve_device_info(physical_channels=tuple(range(16)), max_input_channels=16, input_config=input_config(sample_rate))
               if is_ve else device_info())
     stations = []
     for station_id, filename, physical in zip(
@@ -78,7 +78,7 @@ def running_capture(req, **options):
 
 
 @pytest.mark.parametrize("backend_name", ["soundcard", "ve"])
-def test_group_captures_all_channels_and_writes_trimmed_pcm24_in_station_order(tmp_path, backend_name):
+def test_group_writes_selected_physical_channels_to_pcm24_in_station_order(tmp_path, backend_name):
     req = request(tmp_path, backend_name)
     calls = []
 

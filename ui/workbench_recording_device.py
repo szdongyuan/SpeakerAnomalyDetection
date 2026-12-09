@@ -40,6 +40,7 @@ class WorkbenchRecordingDevice(QObject):
         self._snapshot = None
         self._status = "preparing"
         self._soundcard_identity = None
+        self._soundcard_channels = ()
         self._soundcard_pending = None
         self._soundcard_needs_probe = False
         self._ve_selected = False
@@ -96,6 +97,7 @@ class WorkbenchRecordingDevice(QObject):
 
     def _clear_selection(self):
         self._soundcard_identity = None
+        self._soundcard_channels = ()
         self._soundcard_pending = None
         self._soundcard_needs_probe = False
         self._ve_selected = False
@@ -107,7 +109,7 @@ class WorkbenchRecordingDevice(QObject):
             self._clear_selection()
             self._publish(None, "正在准备录制设备…")
 
-    def select_soundcard(self, identity):
+    def select_soundcard(self, identity, channels):
         if self._closed:
             return
         self._clear_selection()
@@ -115,6 +117,7 @@ class WorkbenchRecordingDevice(QObject):
             self._publish(None, "已保存的声卡身份不完整，请在硬件设置中重新选择输入设备。", status="unavailable")
             return
         self._soundcard_identity = identity if identity is not None else (None, None)
+        self._soundcard_channels = tuple(channels)
         self._soundcard_needs_probe = True
         self._publish(None, "正在准备声卡输入…")
         self.refresh()
@@ -125,7 +128,7 @@ class WorkbenchRecordingDevice(QObject):
             self._ve_selected = True
             self._publish(None, "正在检查 VE 输入设备…")
 
-    def prepare_ve(self, device, source):
+    def prepare_ve(self, device, channels, source):
         if self._closed or not self._ve_selected or self._ve_needs_discovery:
             return "invalid"
         self._ve_request = None
@@ -135,7 +138,7 @@ class WorkbenchRecordingDevice(QObject):
         try:
             config = self._load_ve_profile(device)
             self._ve_request = VePrewarmRequest.create(
-                uuid4().hex, {**device, "input_config": config}, device["physical_channels"],
+                uuid4().hex, {**device, "input_config": config}, channels,
                 config["sample_rate"], attempt=1)
         except (KeyError, TypeError, ValueError, OSError) as exc:
             self._logger.warning("Workbench VE configuration failed for %s: %s", device.get("machine_id"), exc)
@@ -189,11 +192,16 @@ class WorkbenchRecordingDevice(QObject):
         if result.success:
             identity = result.device["name"], result.device["hostapi_name"]
             if request.name is None or identity == self._soundcard_identity:
+                channels = self._soundcard_channels
+                if not channels or any(type(channel) is not int or channel not in result.channels
+                                       for channel in channels) or len(channels) != len(set(channels)):
+                    self._publish(None, "已选声卡输入通道不可用，请在硬件选择中重新勾选。", status="unavailable")
+                    return
                 device = result.device
                 if request.name is not None:
                     device = FrozenConfig.snapshot({**device, "explicit_input_selection": True})
                 self._publish(WorkbenchRecordingDeviceSnapshot(
-                    result.probe_id, result.generation, device, result.channels, result.sample_rate), "")
+                    result.probe_id, result.generation, device, channels, result.sample_rate), "")
                 return
         self._logger.warning("Workbench soundcard preparation failed for %r: %s",
                              self._soundcard_identity, result.detail or "unexpected input identity")

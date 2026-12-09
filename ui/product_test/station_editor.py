@@ -33,7 +33,7 @@ class StationEditor(QWidget):
         self.current_device_label = QLabel()
         self.current_device_label.setWordWrap(True)
         self.hardware_hint = QLabel(
-            "部分已配置通道在当前录制设备中不可用。请在「硬件」中选择原设备，或在下方重新选择硬件通道。"
+            "部分已配置通道在当前录制设备中不可用。请在「硬件选择」中选择原设备并勾选对应输入，或在下方重新映射通道。"
         )
         self.hardware_hint.setWordWrap(True)
         self.hardware_hint.setStyleSheet("color: #9A6700;")
@@ -206,6 +206,7 @@ class StationEditor(QWidget):
                 label = f"{name} / 输入通道 {hw['physical_channel_index'] + 1}"
                 combo.addItem(f"{label}（{status}）" if status else label, hw.copy())
                 selected = combo.count() - 1
+                combo.model().item(selected).setEnabled(False)
                 combo.setItemData(selected, self.hardware_hint.text() if status else label, Qt.ToolTipRole)
             combo.setCurrentIndex(selected)
             combo.setToolTip(combo.currentData(Qt.ToolTipRole) or "")

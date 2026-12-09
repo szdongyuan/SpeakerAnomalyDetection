@@ -273,7 +273,7 @@ def test_soundcard_preparation_can_finish_inside_first_login(startup, launcher):
         assert not device.login_ready
         bridge.change_worker(1)
         bridge.answer_probe()
-        assert device.snapshot.channels == (0, 1, 2)
+        assert device.snapshot.channels == (0,)
         assert not device.configuration_state(window.mic).matches("sounddevice:0:Default")
         assert device.snapshot.sample_rate == 48000
         assert not device.login_ready
@@ -659,7 +659,7 @@ def test_saved_missing_soundcard_never_uses_legacy_fallback_and_can_be_reselecte
     bridge.answer_probe(0, name="Missing")
     assert device.snapshot is None
     bridge.answer_probe()
-    assert device.snapshot.channels == (0, 1, 2)
+    assert device.snapshot.channels == (1,)
     assert window.mic_channels == [1]
 
     refresh = window.workbench_recording_device.invalidate_selection
@@ -672,7 +672,7 @@ def test_saved_missing_soundcard_never_uses_legacy_fallback_and_can_be_reselecte
     window.on_hardware_window_init()
     assert len(bridge.probes) == 3
     bridge.answer_probe()
-    assert device.snapshot.channels == (0, 1, 2)
+    assert device.snapshot.channels == (1,)
 
 
 def test_duplicate_inputs_explain_why_workbench_cannot_record(startup):
@@ -688,7 +688,7 @@ def test_duplicate_inputs_explain_why_workbench_cannot_record(startup):
 def test_configuration_reports_incomplete_saved_identity_as_unavailable(startup):
     window = startup.launch(lambda _: ("Engineer", "test"))
     device = window.workbench_recording_device
-    device.select_soundcard(("Microphone", ""))
+    device.select_soundcard(("Microphone", ""), [0])
     state = device.configuration_state(None)
     assert state.status == "unavailable"
     assert state.detail == device.detail
@@ -698,7 +698,7 @@ def test_configuration_reports_incomplete_saved_identity_as_unavailable(startup)
 def test_pending_soundcard_does_not_reuse_same_name_from_another_host_api(startup):
     window = startup.launch(lambda _: ("Engineer", "test"))
     device = window.workbench_recording_device
-    device.select_soundcard(("Microphone", "WASAPI"))
+    device.select_soundcard(("Microphone", "WASAPI"), [0])
     state = device.configuration_state({"name": "Microphone", "hostapi": 0, "hostapi_name": "MME"})
     assert state.status == "preparing"
     assert state.device_ref is None
@@ -720,7 +720,8 @@ def test_startup_probe_uses_same_saved_identity_as_legacy_restore(startup, monke
     assert (request.name, request.hostapi_name) == (window.mic["name"], window.mic["hostapi_name"])
     startup.bridge.change_worker(1)
     startup.bridge.answer_probe()
-    assert window.workbench_recording_device.configuration_state(window.mic).matches("sounddevice:5:Default")
+    state = window.workbench_recording_device.configuration_state(window.mic)
+    assert state.matches("sounddevice:5:Default") and state.channels == (2,)
 
 
 def test_injected_bridge_shuts_down_once_when_application_quits(startup, ui_qapp, monkeypatch):
@@ -785,11 +786,11 @@ def test_retired_worker_and_shutdown_reject_late_soundcard_results(startup, ui_q
     assert device.snapshot is None and not device.login_ready
 
 
-def test_ve_prewarms_discovered_full_inventory_at_profile_rate_before_login(startup, ui_qapp):
+def test_ve_restores_only_checked_channels_of_sixteen_before_login(startup, ui_qapp):
     bridge = startup.bridge
     startup.path.write_text(json.dumps({"input_selection": {"schema_version": 1, "backend": "vkinging",
-        "machine_id": "test-machine-1", "physical_channels": [1]}}))
-    inventory = device_info(physical_channels=[7, 1, 4])
+        "machine_id": "test-machine-1", "physical_channels": [0, 2, 6, 11]}}))
+    inventory = device_info(physical_channels=list(range(16)), max_input_channels=16)
     profile = input_config(44100, range_min=-0.5, range_max=0.5)
     profiles = SimpleNamespace(load=lambda _device, _calibrations: profile)
 
@@ -802,7 +803,7 @@ def test_ve_prewarms_discovered_full_inventory_at_profile_rate_before_login(star
         window.ve_discovery.service.answer(inventory)
         ui_qapp.processEvents()
         request, _ = bridge.prewarms[0]
-        assert request.channels == (7, 1, 4)
+        assert request.channels == (0, 2, 6, 11)
         assert request.sample_rate == 44100
         assert request.signature[-2:] == (-0.5, 0.5)
         assert device.snapshot is None
@@ -810,30 +811,29 @@ def test_ve_prewarms_discovered_full_inventory_at_profile_rate_before_login(star
         assert preparing.status == "preparing" and not preparing.hardware_channels()
         bridge.finish_prewarm()
         assert device.snapshot.ve_signature == request.signature
-        assert device.snapshot.physical_to_column == {7: 0, 1: 1, 4: 2}
+        assert device.snapshot.physical_to_column == {0: 0, 2: 1, 6: 2, 11: 3}
         state = device.configuration_state(window.mic)
         assert state.status == "ready" and state.device_ref == "vkinging:test-machine-1"
-        assert state.channels == (7, 1, 4)
+        assert [entry["label"].split()[-1] for entry in state.hardware_channels()] == ["1", "3", "7", "12"]
         assert not device.login_ready
         return "Engineer", "test"
 
     window = startup.launch(login, ve_profile_store=profiles)
     device = window.workbench_recording_device
     prepared = device.snapshot
-    assert device.login_ready and window.mic_channels == [1]
-    assert window._ve_signature(window.mic, window.mic_channels)[2:4] == ((1,), 96000)
+    assert device.login_ready and window.mic_channels == [0, 2, 6, 11]
+    assert window._ve_signature(window.mic, window.mic_channels)[2:4] == ((0, 2, 6, 11), 96000)
 
-    # Legacy calibration can leave a subset in the worker. The capability
-    # snapshot still supplies the full signature to recording admission.
+    # The recording profile can differ from the calibration sample rate.
     bridge.retained_ve_signature = window._ve_signature(window.mic, window.mic_channels)
     assert device.snapshot is prepared and bridge.retained_ve_signature != prepared.ve_signature
     bridge.retained_ve_signature = prepared.ve_signature
     assert device.snapshot is prepared
 
-    device.prepare_ve({**inventory, "available": False}, "test-offline")
+    device.prepare_ve({**inventory, "available": False}, window.mic_channels, "test-offline")
     assert device.configuration_state(window.mic).status == "unavailable"
     assert device.configuration_state(window.mic).hardware_channels() == []
-    device.prepare_ve(inventory, "test-reconnected")
+    device.prepare_ve(inventory, window.mic_channels, "test-reconnected")
     assert device.configuration_state(window.mic).status == "ready"
 
     bridge.change_worker(1, "unavailable")
@@ -888,12 +888,15 @@ def test_cancel_hardware_settings_resumes_only_pending_ve_discovery(startup, ui_
     assert len(bridge.prewarms) == 1
 
 
-def test_accepting_new_ve_selection_ignores_scan_started_inside_hardware_dialog(startup, ui_qapp, monkeypatch):
+@pytest.mark.parametrize("replacement_id", ["test-machine-1", "new-machine"])
+def test_accepting_new_ve_selection_ignores_scan_started_inside_hardware_dialog(
+    startup, ui_qapp, monkeypatch, replacement_id,
+):
     bridge = startup.bridge
     startup.path.write_text(json.dumps({"input_selection": {"schema_version": 1, "backend": "vkinging",
         "machine_id": "test-machine-1", "physical_channels": [1]}}))
-    inventory = device_info()
-    replacement = device_info(machine_id="new-machine", physical_channels=[6, 2])
+    inventory = device_info(physical_channels=[1, 2, 6])
+    replacement = device_info(machine_id=replacement_id, physical_channels=[1, 2, 6])
     profiles = SimpleNamespace(load=lambda device, _calibrations: device["input_config"])
     window = startup.launch(lambda _: ("Engineer", "test"), ve_profile_store=profiles)
     discovery = window.ve_discovery.service
@@ -915,7 +918,8 @@ def test_accepting_new_ve_selection_ignores_scan_started_inside_hardware_dialog(
     monkeypatch.setattr(main_window, "open_hardware_selection_window", save_replacement)
     window.on_hardware_window_init()
     prepared = device.snapshot
-    assert prepared.generation == 2 and prepared.channels == (6, 2)
+    assert prepared.generation == 2 and prepared.channels == (2,)
+    assert device.configuration_state(window.mic).channels == (2,)
     assert prepared.device["machine_id"] == replacement["machine_id"]
 
     ui_qapp.processEvents()

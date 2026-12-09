@@ -131,8 +131,8 @@ class MainWindow(QMainWindow):
             _,
             self.mic_channels,
             _,
-        ) = restore_or_default(path=self.hardware_selection_path, on_soundcard_identity=restored_soundcard.append)
-        self._restored_soundcard_identity = restored_soundcard[0] if restored_soundcard else None
+        ) = restore_or_default(path=self.hardware_selection_path, on_soundcard_selection=restored_soundcard.append)
+        self._restored_soundcard = restored_soundcard[0] if restored_soundcard else (None, self.mic_channels or (0,))
 
         # set mouse drog date
         self.resize_direction = None
@@ -362,7 +362,7 @@ class MainWindow(QMainWindow):
             if is_ve:
                 self.workbench_recording_device.select_ve()
             else:
-                self.workbench_recording_device.select_soundcard(self._restored_soundcard_identity)
+                self.workbench_recording_device.select_soundcard(*self._restored_soundcard)
         if is_ve:
             self.ve_discovery.start()
 
@@ -702,7 +702,7 @@ class MainWindow(QMainWindow):
         if workbench_device is None:
             self._try_start_ve_prewarm(self.mic, self.mic_channels, "startup discovery")
         else:
-            workbench_device.prepare_ve(self.mic, "startup discovery")
+            workbench_device.prepare_ve(self.mic, self.mic_channels, "startup discovery")
 
     def _close_ve_discovery(self):
         if self.ve_discovery is not None:
@@ -1257,7 +1257,7 @@ class MainWindow(QMainWindow):
             if workbench_device is None:
                 prewarm_status = self._try_start_ve_prewarm(self.mic, self.mic_channels, "hardware confirmation")
             else:
-                prewarm_status = workbench_device.prepare_ve(self.mic, "hardware confirmation")
+                prewarm_status = workbench_device.prepare_ve(self.mic, self.mic_channels, "hardware confirmation")
             prewarm_owns_transition = prewarm_status in (
                 "accepted", "skipped_busy", "closing")
         new_ve_signature = (workbench_device.ve_signature if workbench_device is not None and is_ve
@@ -1274,7 +1274,8 @@ class MainWindow(QMainWindow):
                     status, diagnostics, machine_id=old_ve_machine_id))
         if workbench_device is not None and not is_ve:
             accepted_mic = mic or {}
-            workbench_device.select_soundcard((accepted_mic.get("name"), accepted_mic.get("hostapi_name")))
+            workbench_device.select_soundcard(
+                (accepted_mic.get("name"), accepted_mic.get("hostapi_name")), self.mic_channels)
 
     def on_calibration_window_init(self):
         if not self._calibration_admission_available():

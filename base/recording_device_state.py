@@ -105,5 +105,5 @@ class RecordingDeviceState:
         if self.status != "ready":
             return {"preparing": "正在准备", "unavailable": "设备不可用", "closed": "应用正在退出"}[self.status]
         if hardware["physical_channel_index"] not in self.channels:
-            return "通道不存在"
+            return "通道未勾选或不可用"
         return ""

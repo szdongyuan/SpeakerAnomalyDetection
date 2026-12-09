@@ -232,11 +232,12 @@ def test_hardware_state_refresh_preserves_unsaved_edits_and_binding(dialog):
         (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "preparing"), "正在准备", 2),
         (RecordingDeviceState("sounddevice-api:MME:B", "设备 B", "ready", (0, 1)), "未选用", 4),
         (RecordingDeviceState(), "未选择输入设备", 2),
-        (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "ready", (0, 1)), "通道不存在", 4),
+        (RecordingDeviceState("vkinging:TEST", "生产线设备 A", "ready", (0, 1)), "通道未勾选或不可用", 4),
     ]:
         current[0] = state
         dialog.refresh_hardware_state()
         assert f"（{label}）" in combo.currentText()
+        assert not combo.model().item(combo.currentIndex()).isEnabled()
         assert combo.count() == count
         assert dialog.collect_project() == original
         assert editor.tabs.currentIndex() == 1
