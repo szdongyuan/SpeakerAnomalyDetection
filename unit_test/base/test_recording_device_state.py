@@ -22,7 +22,7 @@ def test_identity_uses_backend_and_exact_device_reference(device, reference):
     (RecordingDeviceState("vkinging:B", "Same name", "ready", (0,)), "未选用"),
     (RecordingDeviceState("vkinging:A", "Device A", "preparing"), "正在准备"),
     (RecordingDeviceState("vkinging:A", "Device A", "unavailable"), "设备不可用"),
-    (RecordingDeviceState("vkinging:A", "Device A", "ready", (1,)), "通道不存在"),
+    (RecordingDeviceState("vkinging:A", "Device A", "ready", (1,)), "通道未勾选或不可用"),
     (RecordingDeviceState("vkinging:A", "Renamed A", "ready", (0,)), ""),
 ])
 def test_binding_status_distinguishes_selection_readiness_and_channel(state, expected):
@@ -44,7 +44,7 @@ def test_station_binding_survives_api_reordering_and_rejects_an_api_switch():
     explicit = RecordingDeviceState.from_device({**device, "hostapi": 2, "explicit_input_selection": True})
     assert explicit.binding_status(legacy) == ""
     assert not explicit.matches("sounddevice:1:Other Mic")
-    assert explicit.binding_status({**legacy, "physical_channel_index": 2}) == "通道不存在"
+    assert explicit.binding_status({**legacy, "physical_channel_index": 2}) == "通道未勾选或不可用"
     assert replace(reordered, status="preparing").binding_status(legacy) == "正在准备"
 
 

@@ -328,6 +328,7 @@ def test_missing_input_keeps_ids_in_diagnostics_only(recording_config):
     from base.workbench_recording_request import WorkbenchRecordingRequestError
 
     recording, stations, device = recording_config
+    device = replace(device, device=FrozenConfig.snapshot(device_info(physical_channels=[7, 1, 2])))
     station = replace(stations[0], station_id="663123ee-808f-42ac-a5c7-b077da404f9a", station_name="工位2")
     channel = replace(station.channels[0], channel_name="CH1",
                       channel_id="6210f14a-4d28-4bd5-96b9-bf2b40814719")
@@ -339,7 +340,7 @@ def test_missing_input_keeps_ids_in_diagnostics_only(recording_config):
     error = caught.value
     assert error.user_message.splitlines() == [
         "硬件输入不可用（输入通道 3）。",
-        "请检查连接，或在产品配置中重选通道并保存。",
+        "请在硬件选择中勾选该输入，或在产品配置中重选通道并保存。",
         "位置：工位2 / CH1",
     ]
     for identifier in (station.station_id, channel.channel_id):

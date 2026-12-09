@@ -567,7 +567,7 @@ def test_group_rejects_windows_roots(grouped_request, root):
 
 @pytest.mark.parametrize("backend", ["sounddevice", "vkinging"])
 @pytest.mark.parametrize("selection", ["partial", "reordered"])
-def test_group_requires_every_device_channel_in_physical_order(grouped_request, backend, selection):
+def test_group_accepts_selected_channels_in_capture_order(grouped_request, backend, selection):
     request = grouped_request
     if backend == "vkinging":
         group = request.station_group
@@ -585,8 +585,9 @@ def test_group_requires_every_device_channel_in_physical_order(grouped_request, 
         assert request.channels == expected
 
     channels = (2, 0) if selection == "partial" else request.channels[::-1]
-    with pytest.raises(ValueError, match="all input channels in device order"):
-        replace(request, channels=channels)
+    assert replace(request, channels=channels).channels == channels
+    with pytest.raises(ValueError, match="uses unavailable physical channels"):
+        replace(request, channels=(0,))
 
 
 

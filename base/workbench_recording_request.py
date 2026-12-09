@@ -128,7 +128,7 @@ def _channel_mappings(stations, physical_to_column, device_state):
                 raise WorkbenchRecordingRequestError(
                     f"{source} 不在当前录制设备的输入通道中。",
                     user_message=(f"硬件输入不可用（输入通道 {physical_index + 1}）。\n"
-                                  "请检查连接，或在产品配置中重选通道并保存。"
+                                  "请在硬件选择中勾选该输入，或在产品配置中重选通道并保存。"
                                   f"\n{location}"),
                 )
             if physical_index in physical_channels:
