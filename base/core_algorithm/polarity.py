@@ -52,6 +52,30 @@ def _mono(data):
     return array
 
 
+def _aligned_segment(spectrum, rotation, offset, length, peak, count):
+    shifted = np.fft.irfft(spectrum * np.exp(rotation * offset), n=length)
+    segment = shifted[peak:peak + count]
+    return segment - segment.mean()
+
+
+def _refine_lag(spectrum, rotation, length, peak, template, lower, upper):
+    scores = {}
+
+    def objective(offset):
+        if offset not in scores:
+            segment = _aligned_segment(spectrum, rotation, offset, length, peak, len(template))
+            energy = np.sqrt(np.dot(segment, segment) * np.dot(template, template))
+            score = float(np.dot(segment, template) / energy) if energy > 0 else 0.0
+            scores[offset] = score, np.sqrt(np.mean(segment * segment))
+        return -abs(scores[offset][0])
+
+    optimum = minimize_scalar(objective, bounds=(lower, upper), method="bounded", options={"xatol": 0.001})
+    # Reuse the signed score and level from the chosen evaluation.
+    objective(optimum.x)
+    score, level = scores[optimum.x]
+    return float(optimum.x), score, level
+
+
 def compare_polarity(reference, measured, sample_rate, config=None):
     """Return a fail-closed result; never modify either input waveform.
 
@@ -110,7 +134,7 @@ def compare_polarity(reference, measured, sample_rate, config=None):
     denom = np.sqrt(np.maximum(energies, 0) * np.dot(template, template))
     correlations = np.divide(raw, denom, out=np.zeros_like(raw), where=denom > np.finfo(float).tiny)
     spectrum = np.fft.rfft(y)
-    frequencies = np.fft.rfftfreq(len(y))
+    rotation = 2j * np.pi * np.fft.rfftfreq(len(y))
     # Search between samples before selecting the two signed candidates. A
     # stepped waveform's true sub-sample peak can be weaker on the integer
     # grid than a distant half-cycle alias, even when it is an exact match.
@@ -129,29 +153,23 @@ def compare_polarity(reference, measured, sample_rate, config=None):
         peak = int(round(location))
         rho = float(np.clip(correlations[peak], -1, 1))
         fractional = 0.0
+        aligned_level = None
         lower = max(-peak, location - peak - 1 / oversampling)
         upper = min(2 * margin - peak, location - peak + 1 / oversampling)
         if upper > lower:
-            def fractional_correlation(offset):
-                shifted = np.fft.irfft(spectrum * np.exp(2j * np.pi * frequencies * offset), n=len(y))
-                segment = shifted[peak:peak + count]
-                segment = segment - segment.mean()
-                energy = np.sqrt(np.dot(segment, segment) * np.dot(template, template))
-                return float(np.dot(segment, template) / energy) if energy > 0 else 0.0
-
-            optimum = minimize_scalar(lambda offset: -abs(fractional_correlation(offset)),
-                                      bounds=(lower, upper), method="bounded", options={"xatol": 0.001})
-            refined = fractional_correlation(optimum.x)
+            offset, refined, level = _refine_lag(spectrum, rotation, len(y), peak, template, lower, upper)
             if abs(refined) > abs(rho):
-                fractional, rho = float(optimum.x), float(np.clip(refined, -1, 1))
-        candidates.append((abs(rho), peak, fractional, rho))
-    _, peak, fractional, rho = max(candidates)
+                fractional, rho = offset, float(np.clip(refined, -1, 1))
+                aligned_level = level
+        candidates.append((abs(rho), peak, fractional, rho, aligned_level))
+    _, peak, fractional, rho, aligned_level = max(candidates, key=lambda candidate: candidate[:4])
     result = indeterminate("low_correlation")
     result.update(correlation=rho, delay_ms=(peak + fractional - margin) * 1000 / sr, valid_samples=count)
     # A transient in discarded margins must not qualify a silent matched signal.
-    aligned = np.fft.irfft(spectrum * np.exp(2j * np.pi * frequencies * fractional), n=len(y))[peak:peak + count]
-    aligned = aligned - aligned.mean()
-    if any(np.sqrt(np.mean(a * a)) < minimum for a in (template, aligned)):
+    if aligned_level is None:
+        aligned = _aligned_segment(spectrum, rotation, fractional, len(y), peak, count)
+        aligned_level = np.sqrt(np.mean(aligned * aligned))
+    if np.sqrt(np.mean(template * template)) < minimum or aligned_level < minimum:
         result["reason"] = "low_level"
         return result
     if abs(rho) + CORRELATION_TOLERANCE < config["correlation_threshold"]:

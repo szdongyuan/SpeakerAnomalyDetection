@@ -3407,6 +3407,7 @@ class SequenceWindow(QWidget):
                     params = dict(params)
                     channels = getattr(self, "_active_input_channels", None) or [0]
                     params["polarity_input_channel"] = int(channels[0])
+                    class_instance.polarity_setup_cache = self._polarity_setup_cache
                 # Bind analysis key for geometry restore/persist
                 setattr(class_instance, "_sequence_analysis_key", key)
                 raw_channel = 0

@@ -4,6 +4,7 @@ import numpy as np
 from scipy.signal import correlate
 
 from base.log_manager import LogManager
+from base.pre_processing.alignment_processing import AlignmentProcessing
 from base.save_data import save_audio_simple, save_audio_with_calibration_metadata
 from base.sound_device_manager import sd
 from base.wav_calibration_metadata import normalize_wav_calibration_metadata
@@ -361,24 +362,7 @@ class SoundcardAudioProcessor(object):
 
     @staticmethod
     def gcc_phat(stimulus_signal, recorded_signal):
-        """计算GCC-PHAT互相关函数并返回延迟。"""
-        n = len(recorded_signal) + len(stimulus_signal)
-        n_11 = len(stimulus_signal) // 11
-        SIG = np.fft.rfft(recorded_signal, n=n)
-        REF = np.fft.rfft(stimulus_signal, n=n)
-        R = SIG * np.conj(REF)
-        max_shift = n // 2
-        corr_func_r = np.fft.irfft(R)
-        corr_func_shifted_r = np.fft.fftshift(corr_func_r)
-        new_delay_samples_r = 0
-        tmp_max = 0
-        for i in range(n // 3, n - len(stimulus_signal) // 12, len(stimulus_signal) // 12):
-            max_min_diff = max(corr_func_shifted_r[i : i + n_11]) - min(corr_func_shifted_r[i : i + n_11])
-            if max_min_diff >= tmp_max:
-                tmp_max = max_min_diff
-                new_delay_samples_r = i + np.argmax(np.abs(corr_func_shifted_r[i : i + n_11]))
-        new_delay_samples_r -= max_shift
-        return new_delay_samples_r, corr_func_shifted_r, max_shift
+        return AlignmentProcessing.gcc_phat(stimulus_signal, recorded_signal)
 
     @staticmethod
     def calculate_alignment(stimulus_signal, recorded_signal):
@@ -396,5 +380,4 @@ class SoundcardAudioProcessor(object):
         if len(stimulus_signal) < 12:
             corr_func = correlate(recorded_signal, stimulus_signal, mode="full")
             return int(np.argmax(corr_func) - len(stimulus_signal) + 1)
-        align_frames, corr_func, max_shift = SoundcardAudioProcessor.gcc_phat(stimulus_signal, recorded_signal)
-        return align_frames
+        return AlignmentProcessing.estimate_delay(stimulus_signal, recorded_signal)

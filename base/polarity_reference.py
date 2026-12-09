@@ -9,6 +9,7 @@ import numpy as np
 import soundfile as sf
 
 from base.core_algorithm.polarity import compare_polarity, validate_config
+from base.core_algorithm.polarity_prepared import prepare_polarity_reference
 from base.stimulus_signal.methods import normalize_stimulus_method
 from consts.frequency_stepped_consts import FREQUENCY_STEPPED_METHOD
 
@@ -74,8 +75,12 @@ def load_reference(json_path, stimulus, sample_rate, channel=0):
     return audio[:, 0], metadata
 
 
+def _reference_cache_key(path, metadata, sample_rate, input_channel):
+    return (path, sample_rate, input_channel, metadata["stimulus_sha256"], metadata["waveform_sha256"])
+
+
 class PolaritySetupCache:
-    """Remember the reference quality check for the most recent setup."""
+    """Remember quality checks and prepared data for the active golden reference."""
 
     def __init__(self):
         self._last_check = None
@@ -95,12 +100,28 @@ class PolaritySetupCache:
                 if not result["passed"]:
                     failure_reason = result["reason"]
                     break
-            last_check = (key, failure_reason)
+            prepared = {}
+            if failure_reason is None and unique_configs:
+                # Keep one preparation per active reference to bound array storage.
+                # Identical POL items share it even when their names differ.
+                config_key, config = next(iter(unique_configs.items()))
+                try:
+                    prepared[config_key] = prepare_polarity_reference(golden, sample_rate, config)
+                except (MemoryError, FloatingPointError):
+                    # A failed optimization must leave the normal comparison available.
+                    pass
+            last_check = (key, failure_reason, prepared)
             self._last_check = last_check
 
-        _, failure_reason = last_check
+        _, failure_reason, _ = last_check
         if failure_reason is not None:
             raise ValueError(failure_reason)
+
+    def get_prepared(self, path, metadata, sample_rate, input_channel, item):
+        last_check = self._last_check
+        if last_check is None or last_check[0][0] != _reference_cache_key(path, metadata, sample_rate, input_channel):
+            return None
+        return last_check[2].get(tuple(validate_config(item).items()))
 
 
 def validate_polarity_setup(
@@ -125,7 +146,7 @@ def validate_polarity_setup(
     sample_rate = data_struct.sample_rate
     # Verify the current files before reusing any earlier reference quality result.
     golden, metadata = load_reference(path, data_struct.stimulus_data, sample_rate, input_channel)
-    reference_key = (path, sample_rate, input_channel, metadata["stimulus_sha256"], metadata["waveform_sha256"])
+    reference_key = _reference_cache_key(path, metadata, sample_rate, input_channel)
     if cache is None:
         cache = PolaritySetupCache()
     cache.check(reference_key, golden, sample_rate, items)
