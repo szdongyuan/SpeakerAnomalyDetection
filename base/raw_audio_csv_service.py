@@ -115,8 +115,11 @@ class RawAudioCsvService:
     def snapshot(self):
         return self._ledger.snapshot()
 
-    def begin_shutdown(self):
+    def stop_accepting(self):
         self._ledger.begin_shutdown()
+
+    def begin_shutdown(self):
+        self.stop_accepting()
         self._shutdown_requested.set()
         self._wake.set()
 

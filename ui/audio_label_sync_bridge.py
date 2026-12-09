@@ -12,13 +12,13 @@ class AudioLabelSyncBridge(QObject):
     closed = pyqtSignal()
     _finished = pyqtSignal(object, object, object)
 
-    def __init__(self, repository, parent=None, *, outbox=None):
+    def __init__(self, repository, parent=None, *, archive=None):
         super().__init__(parent)
         self._pending = set()
         self._closing = False
         self._is_closed = False
         self._finished.connect(self._deliver, Qt.QueuedConnection)
-        self._service = AudioLabelSyncService(repository, self._finished.emit, outbox=outbox)
+        self._service = AudioLabelSyncService(repository, self._finished.emit, archive=archive)
         self._shutdown_timer = QTimer(self)
         self._shutdown_timer.setInterval(10)
         self._shutdown_timer.timeout.connect(self._check_closed)
@@ -52,7 +52,6 @@ class AudioLabelSyncBridge(QObject):
 
     @pyqtSlot(object, object, object)
     def _deliver(self, job, update, error):
-        # Recovered jobs originated in an earlier process.
         self._pending.discard(job.task_id)
         if update is not None:
             self.changed.emit(update)

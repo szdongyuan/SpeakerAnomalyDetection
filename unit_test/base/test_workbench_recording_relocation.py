@@ -1,11 +1,12 @@
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from base.audio_label_repository import AudioLabelUpdate
 from base.audio_analysis_result_source import discover_recording_results
-from base.audio_record_delete import delete_audio_recordings, plan_audio_record_deletion
+from base.audio_record_delete import delete_audio_recordings, deletion_wav_path, plan_audio_record_deletion
 from base.audio_record_package import collect_audio_package_files
 from base.recording_management import RecordingManager
 from base.workbench_recording_relocation import RelocationError, WavRelocation, WorkbenchRecordingRelocation
@@ -39,6 +40,23 @@ def test_move_keeps_csv_and_identity_and_can_be_replayed(archive):
     assert not pending and restored == [job]
     files = collect_audio_package_files([str(job.target)])
     assert [entry.source for entry in files["analysis_csv"]] == [str(csv)]
+
+
+def test_journal_cleanup_failure_reports_success(archive, monkeypatch, caplog):
+    repo, job = archive
+    unlink = Path.unlink
+
+    def unlink_except_journal(path, *args, **kwargs):
+        if path.match(".relocate-*.json"):
+            raise PermissionError("journal is locked")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink_except_journal)
+    assert repo.relocate(job) == job
+    assert job.target.read_bytes() == b"test recording" and not job.source.exists()
+    assert repo._row(job) == (job.new_db_path, "NG")
+    assert repo.discover()[0] == []
+    assert "journal is locked" in caplog.text
 
 
 def test_relative_database_paths_are_resolved_from_application_root(archive, monkeypatch, tmp_path):
@@ -154,7 +172,7 @@ def test_database_failure_compensates_then_retries(archive, monkeypatch):
         raise sqlite3.OperationalError("locked")
     with monkeypatch.context() as patch:
         patch.setattr(repo, "_commit", fail)
-        with pytest.raises(sqlite3.OperationalError):
+        with pytest.raises(RelocationError, match="录音已保留在原路径"):
             repo.relocate(job)
     assert job.source.is_file() and not job.target.exists()
     assert repo._row(job) == (job.record.file_path, "NG")
@@ -167,18 +185,67 @@ def test_database_failure_compensates_then_retries(archive, monkeypatch):
 def test_interruption_before_rename_is_recovered(archive, monkeypatch):
     repo, job = archive
 
+    class SimulatedProcessExit(BaseException):
+        pass
+
     def interrupt(*_):
-        raise InterruptedError("simulated process death")
+        raise SimulatedProcessExit()
 
     with monkeypatch.context() as patch:
         patch.setattr("base.workbench_recording_relocation._move", interrupt)
-        with pytest.raises(InterruptedError):
+        with pytest.raises(SimulatedProcessExit):
             repo.relocate(job)
     assert job.source.exists() and not job.target.exists()
     [pending], _ = repo.discover()
     repo.relocate(pending)
     assert repo._row(job) == (job.new_db_path, "NG")
     assert not list(job.source.parents[1].glob(".relocate-*.json"))
+
+
+@pytest.mark.parametrize("conflict", ["wav", "csv"])
+def test_failed_rollback_identifies_wav_and_protects_partial_files(archive, monkeypatch, conflict):
+    repo, job = archive
+    csv = job.source.parents[2] / "csv" / "not_labeled" / "A"
+    csv.mkdir(parents=True)
+    (csv / "fft.csv").write_bytes(b"original")
+
+    def reject_commit(_job):
+        if conflict == "wav":
+            job.source.write_bytes(b"other recording")
+        else:
+            csv.mkdir()
+            (csv / "fft.csv").write_bytes(b"other data")
+        raise sqlite3.IntegrityError("write failed")
+
+    monkeypatch.setattr(repo, "_commit", reject_commit)
+    with pytest.raises(RelocationError, match="录音路径尚未同步") as caught:
+        repo.relocate(job)
+    actual = job.target if conflict == "wav" else job.source
+    assert f"WAV 当前位置：{actual}" in str(caught.value)
+    assert actual.read_bytes() == b"test recording"
+    if conflict == "wav":
+        assert job.source.read_bytes() == b"other recording"
+        assert not csv.exists()
+        assert (csv.parents[1] / "NG" / "A" / "fft.csv").read_bytes() == b"original"
+    else:
+        assert (csv / "fft.csv").read_bytes() == b"other data"
+        assert (csv.parents[1] / "NG" / "A" / "fft.csv").read_bytes() == b"original"
+    with pytest.raises(ValueError, match="路径尚未同步"):
+        deletion_wav_path(job.record.audio_data_id, job.record.file_path, repo.database_path)
+
+
+def test_commit_error_after_database_updated_keeps_archived_recording(archive, monkeypatch):
+    repo, job = archive
+    commit = repo._commit
+
+    def commit_then_report_error(job):
+        commit(job)
+        raise sqlite3.OperationalError("commit acknowledgement failed")
+
+    monkeypatch.setattr(repo, "_commit", commit_then_report_error)
+    assert repo.relocate(job) == job
+    assert not job.source.exists() and job.target.read_bytes() == b"test recording"
+    assert repo._row(job) == (job.new_db_path, "NG")
 
 
 def test_crash_after_rename_is_recovered_without_second_row(archive, monkeypatch):

@@ -11,7 +11,6 @@ from uuid import UUID
 import pytest
 
 from base.db_manager import DataSave
-from base.audio_label_outbox import AudioLabelOutbox
 from base.audio_label_repository import AudioLabelRepository
 from base.audio_label_sync import AudioLabelJob, AudioLabelSyncService
 from base.recording_management import RecordingManager
@@ -78,15 +77,13 @@ def test_archive_writes_each_station_with_existing_schema(database_path, recordi
 
 
 @pytest.mark.parametrize("unlock_on_fifth", [True, False])
-def test_busy_registration_uses_remaining_attempts_after_restart(database_path, recording, unlock_on_fifth, monkeypatch):
-    completion, product, recorded_on = recording
-    recording = (replace(completion, station_barcodes=(("station-a", "0001"), ("station-b", "B-2"))),
-                 product, recorded_on)
+def test_busy_registration_uses_remaining_attempts_during_shutdown(database_path, recording, unlock_on_fifth, monkeypatch):
+    completion, product, day = recording
+    recording = (replace(completion, station_barcodes=(("station-a", "0001"), ("station-b", "B-2"))), product, day)
     register = RecordingRegistration.from_completion(*recording)
     for path in map(Path, register.wav_paths):
         path.parent.mkdir(parents=True)
         path.write_bytes(b"wav")
-    outbox = AudioLabelOutbox(database_path)
     repo = AudioLabelRepository(database_path)
     labels = AudioLabelJob("verdict", register.wav_paths[0], "NG")
     finished, attempted = Event(), Event()
@@ -122,21 +119,12 @@ def test_busy_registration_uses_remaining_attempts_after_restart(database_path, 
                 attempted.set()
 
         monkeypatch.setattr(WorkbenchRecordingArchive, "register", observe)
-        service = AudioLabelSyncService(repo, receive, outbox=outbox)
+        service = AudioLabelSyncService(repo, receive, archive=archive)
         try:
             service.submit(register)
             assert attempted.wait(5)
             if unlock_on_fifth:
                 service.submit(labels)
-        finally:
-            stop(service)
-        assert attempts == [1, 2]
-        assert list(outbox.recover()) == ([register, labels] if unlock_on_fifth else [register])
-        finished.clear()
-        completions.clear()
-        service = AudioLabelSyncService(repo, receive, outbox=outbox)
-        try:
-            assert finished.wait(8)
         finally:
             stop(service)
         assert len(attempts) == 5
@@ -150,7 +138,7 @@ def test_busy_registration_uses_remaining_attempts_after_restart(database_path, 
         else:
             assert isinstance(completions[0][2], WorkbenchRecordingArchiveError)
             assert "5 次" in str(completions[0][2]) and not _read_rows(database_path)
-        assert not list(outbox.recover())
+        assert not Path(str(database_path) + ".pending-labels.db").exists()
 
 
 def test_repeat_and_concurrent_archive_preserve_existing_id_and_label(database_path, recording, tmp_path):

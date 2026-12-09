@@ -53,6 +53,10 @@ def _restore_file(source, target, identity, *, directory=False):
 
 
 def recover_manual_audio_labels(database_path, *, application_root):
+    try:
+        Path(database_path).stat()
+    except FileNotFoundError:
+        return
     with closing(sqlite3.connect(database_path, timeout=0)) as db:
         _schema(db)
         db.commit()

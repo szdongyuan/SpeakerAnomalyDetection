@@ -44,17 +44,11 @@ class WorkbenchRecordingArchive:
     ) -> None:
         self.register(RecordingRegistration.from_completion(completion, product_name, recorded_on))
 
-    def register(self, job, *, outbox_entry=None):
+    def register(self, job):
         metadata = (job.product_name, job.sample_rate, job.record_date)
         try:
             with closing(sqlite3.connect(self._database_path, timeout=self._timeout)) as database, database:
                 database.execute("PRAGMA foreign_keys = ON")
-                if outbox_entry is not None:
-                    outbox_path, task_id = outbox_entry
-                    database.execute("ATTACH DATABASE ? AS registration_outbox", (str(outbox_path),))
-                    removed = database.execute("DELETE FROM registration_outbox.pending WHERE task_id=?", (task_id,))
-                    if not removed.rowcount:
-                        raise WorkbenchRecordingArchiveError(f"入库待办已处理：{task_id}")
                 for path in job.wav_paths:
                     file_path = RecordingManager.normalize_audio_path_for_db(path)
                     insert = database.execute(

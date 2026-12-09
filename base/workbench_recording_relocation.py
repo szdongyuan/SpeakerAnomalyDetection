@@ -1,6 +1,7 @@
 """Classify a published WAV and its analysis directory, then commit the WAV path."""
 import hashlib
 import json
+import logging
 import os
 from contextlib import closing
 from dataclasses import dataclass
@@ -9,13 +10,20 @@ import sqlite3
 from tempfile import NamedTemporaryFile
 
 from base.audio_label_repository import AudioLabelUpdate
+from base.db_manager import sqlite_is_busy
 from base.recording_management import RecordingManager
-from base.workbench_audio_paths import UNLABELED, VERDICTS, analysis_csv_directory, classified_audio_root
+from base.workbench_audio_paths import (
+    UNLABELED, VERDICTS, analysis_csv_directory, classified_audio_root, companion_names_taken,
+)
 from consts import running_consts
 
 
 class RelocationError(RuntimeError):
     pass
+
+
+class CommitCheckBusy(RelocationError):
+    """The write failed and the database cannot yet confirm which path it kept."""
 
 
 def relocation_journal(audio_root, record_id):
@@ -45,6 +53,72 @@ class WavRelocation:
 def _identity(path):
     stat = path.stat()
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+
+
+def _read_manifest(journal):
+    if journal.is_symlink():
+        raise RelocationError("无效的迁移恢复文件")
+    manifest = json.loads(journal.read_text(encoding="utf-8"))
+    if isinstance(manifest, list):  # Legacy WAV-only journal.
+        return {"wav": manifest, "csv": None}
+    if not isinstance(manifest, dict) or not {"wav", "csv"} <= manifest.keys():
+        raise RelocationError(f"无效的归档恢复记录：{journal}")
+    return manifest
+
+
+def _files_match_at(source, target, manifest):
+    root = source.parents[2]
+    csv = analysis_csv_directory(source, root)
+    return (source.is_file() and _identity(source) == manifest["wav"] and not target.exists()
+            and not analysis_csv_directory(target, root).exists()
+            and (manifest["csv"] is None or (csv.is_dir() and _identity(csv)[:2] == manifest["csv"])))
+
+
+def _original_paths_confirmed(journal, source, label):
+    """Check a residual journal against the recording still registered at source."""
+    if label not in VERDICTS:
+        return False
+    try:
+        target = source.parents[1] / label / source.name
+        return _files_match_at(source, target, _read_manifest(journal))
+    except (OSError, ValueError, RelocationError):
+        return False
+
+
+def checked_recording_path(record_id, file_path, database_path, *, allow_database_only=False):
+    """Resolve the registered WAV or reject an incomplete relocation before file operations."""
+    wav = Path(running_consts.DEFAULT_DIR) / file_path
+    audio = classified_audio_root(wav)
+    if audio is None or wav.parent.name != UNLABELED:
+        return file_path
+    journal = relocation_journal(audio, record_id)
+    try:
+        uri = Path(database_path).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+            row = db.execute("SELECT file_path, labels FROM audio_data_table WHERE audio_data_id=?",
+                             (record_id,)).fetchone()
+    except sqlite3.Error as error:
+        if sqlite_is_busy(error):
+            if journal.exists():
+                raise ValueError("录音正在归档，请稍后重试。") from error
+            raise ValueError("数据库暂忙，请稍后重试。") from error
+        raise ValueError(f"无法核对录音路径：{error}") from error
+    if row is None:
+        raise ValueError("录音记录已移除，请刷新列表。")
+    if (Path(running_consts.DEFAULT_DIR) / row[0] == wav and journal.exists()
+            and not _original_paths_confirmed(journal, wav, row[1])):
+        # Only an explicitly confirmed deletion may finish a row with no files left.
+        if allow_database_only and not wav.exists() and not companion_names_taken(wav):
+            return row[0]
+        raise ValueError("录音路径尚未同步，请稍后重试。")
+    return row[0]
+
+
+def _clear_journal(journal, wav):
+    try:
+        journal.unlink(missing_ok=True)
+    except OSError as exc:
+        logging.getLogger("core").warning("录音位于 %s，清理归档记录 %s 失败：%s", wav, journal, exc)
 
 
 def _move(source, target):
@@ -140,14 +214,7 @@ class WorkbenchRecordingRelocation:
         # The manifest only supplies identity, never a filesystem destination.
         # Key by the stable archive ID; deriving paths from the DB avoids trusting JSON paths.
         if journal.exists():
-            if journal.is_symlink():
-                raise RelocationError("无效的迁移恢复文件")
-            manifest = json.loads(journal.read_text(encoding="utf-8"))
-            # The original WAV-only journal stored the fingerprint as a list.
-            if isinstance(manifest, list):
-                manifest = {"wav": manifest, "csv": None}
-            if not isinstance(manifest, dict) or not {"wav", "csv"} <= manifest.keys():
-                raise RelocationError(f"无效的归档恢复记录：{journal}")
+            manifest = _read_manifest(journal)
         else:
             if target.exists():
                 raise RelocationError(f"分类目标已存在：{target.name}")
@@ -172,25 +239,64 @@ class WorkbenchRecordingRelocation:
                     raise RelocationError("分类目标已被其他文件占用")
                 source.unlink()
             else:
-                _move(source, target)
+                try:
+                    _move(source, target)
+                except OSError as exc:
+                    self._restore_after_failure(job, manifest, journal, exc)
         if _identity(target) != fingerprint:
             raise RelocationError("分类目标与迁移记录不一致")
         try:
             _move_csv_directory(csv_source, csv_target, manifest["csv"])
-        except (OSError, RelocationError):
-            # The database still names the original WAV; keep it accessible.
-            if not source.exists():
-                _move(target, source)
-            raise
+        except (OSError, RelocationError) as exc:
+            self._restore_after_failure(job, manifest, journal, exc)
         try:
             self._commit(job)
-        except (sqlite3.Error, RelocationError):
-            row = self._row(job)
-            if row != (job.new_db_path, job.record.label):
-                if (row and row[0] == job.record.file_path and not source.exists()
-                        and _identity(target) == fingerprint):
-                    _move(target, source)
-                    _move_csv_directory(csv_target, csv_source, manifest["csv"])
-                raise
-        journal.unlink(missing_ok=True)
+        except (sqlite3.Error, RelocationError) as exc:
+            return self.verify_commit(job, str(exc))
+        _clear_journal(journal, target)
         return job
+
+    def verify_commit(self, job, reason):
+        journal = relocation_journal(job.source.parents[1], job.record.audio_data_id)
+        try:
+            row = self._row(job)
+        except sqlite3.Error as error:
+            if sqlite_is_busy(error):
+                raise CommitCheckBusy(reason) from error
+            raise RelocationError(f"{reason}。无法核对数据库路径：{error}。WAV 移动目标：{job.target}") from error
+        manifest = _read_manifest(journal)
+        if row == (job.new_db_path, job.record.label) and _files_match_at(job.target, job.source, manifest):
+            _clear_journal(journal, job.target)
+            return job
+        if row and row[0] == job.record.file_path:
+            self._restore_after_failure(job, manifest, journal, reason)
+        raise RelocationError(f"{reason}。录音路径尚未同步，无法确认归档结果。")
+
+    @staticmethod
+    def _restore_after_failure(job, manifest, journal, cause):
+        source, target = job.source, job.target
+        root = source.parents[2]
+        try:
+            if not source.exists() and _identity(target) == manifest["wav"]:
+                _move(target, source)
+            if _identity(source) != manifest["wav"]:
+                raise RelocationError(f"原位置已有其他录音：{source}")
+            csv = analysis_csv_directory(source, root)
+            if manifest["csv"] is not None and not csv.exists():
+                _move_csv_directory(analysis_csv_directory(target, root), csv, manifest["csv"])
+            if not _files_match_at(source, target, manifest):
+                raise RelocationError("原路径已有其他文件或配套文件位置不一致")
+        except (OSError, RelocationError) as rollback_error:
+            location = "无法确认"
+            for path in (target, source):
+                try:
+                    if _identity(path) == manifest["wav"]:
+                        location = str(path)
+                        break
+                except OSError:
+                    continue
+            raise RelocationError(
+                f"{cause}。恢复原位置失败：{rollback_error}\n录音路径尚未同步。WAV 当前位置：{location}"
+            ) from rollback_error
+        _clear_journal(journal, source)
+        raise RelocationError(f"{cause}。录音已保留在原路径：{source}")

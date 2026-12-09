@@ -184,6 +184,7 @@ def test_second_admission_failure_resets_round(cycle):
 
 def test_identity_is_frozen_for_entire_cycle(cycle):
     w = cycle
+    w.identity.serial = "008"
     w.controller.start_recording()
     w.identity.model = "changed"
     w.identity.serial = "changed"

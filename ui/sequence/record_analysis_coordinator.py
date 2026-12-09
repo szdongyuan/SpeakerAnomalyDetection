@@ -201,6 +201,8 @@ class RecordAnalysisCoordinator:
         kind = event.get('event_type')
         if kind == 'service_closed':
             self.begin_shutdown()
+            for task in self._tasks.values():
+                self._release_file(task)
             return False
         if kind == 'station_status':
             self._station_status(event)
@@ -277,9 +279,6 @@ class RecordAnalysisCoordinator:
     def begin_shutdown(self):
         """Detach views without shutting down or reconfiguring the borrowed service."""
         self._closing = True
-        # Shutdown stops relocation admission before detaching readers. No new move can race a final task.
-        for task in self._tasks.values():
-            self._release_file(task)
         for session_id in tuple(self._sessions):
             self._close_session(session_id)
         # Keep accepted identities until their terminal is consumed. service_closed

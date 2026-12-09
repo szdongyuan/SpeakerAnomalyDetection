@@ -1,16 +1,13 @@
 """Plan and delete only the confirmed files of selected audio records."""
 
 from dataclasses import dataclass
-from contextlib import closing
 import errno
 import os
 from pathlib import Path
-import sqlite3
 
 from base.audio_record_filter import parse_audio_filter_metadata
-from base.workbench_audio_paths import UNLABELED, classified_audio_root, saved_csv_directory
-from base.workbench_recording_relocation import relocation_journal
-from base.db_manager import sqlite_is_busy
+from base.workbench_audio_paths import classified_audio_root, saved_csv_directory
+from base.workbench_recording_relocation import checked_recording_path
 from base.audio_record_package import PACKAGE_KINDS, collect_audio_package_files
 from consts import error_code
 from consts.running_consts import DEFAULT_DIR
@@ -30,28 +27,7 @@ def _validate_companion_path(filename, sample_directory):
 
 
 def deletion_wav_path(record_id, file_path, database_path):
-    """Resolve a possibly relocated WAV before confirming or executing deletion."""
-    wav = Path(DEFAULT_DIR) / file_path
-    audio = classified_audio_root(wav)
-    if audio is None or wav.parent.name != UNLABELED:
-        return file_path
-    journal = relocation_journal(audio, record_id)
-    try:
-        uri = Path(database_path).resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
-            row = db.execute("SELECT file_path FROM audio_data_table WHERE audio_data_id=?",
-                             (record_id,)).fetchone()
-    except sqlite3.Error as error:
-        if sqlite_is_busy(error):
-            if journal.exists():
-                raise ValueError("录音正在归档，请稍后重新删除。") from error
-            raise ValueError("数据库暂忙，请稍后重新删除。") from error
-        raise ValueError(f"无法核对录音路径：{error}") from error
-    if row is None:
-        raise ValueError("录音记录已移除，请刷新列表。")
-    if Path(DEFAULT_DIR) / row[0] == wav and journal.exists():
-        raise ValueError("录音正在归档，请稍后重新删除。")
-    return row[0]
+    return checked_recording_path(record_id, file_path, database_path, allow_database_only=True)
 
 
 def plan_audio_record_deletion(rows, *, application_root=DEFAULT_DIR):
@@ -109,7 +85,10 @@ def delete_audio_recordings(plans, recording_manager):
     errors = []
     for plan in plans:
         try:
-            current = deletion_wav_path(plan.record_id, plan.wav_path, recording_manager.db_path)
+            current = checked_recording_path(
+                plan.record_id, plan.wav_path, recording_manager.db_path,
+                allow_database_only=not any(plan.files.values()),
+            )
             if Path(DEFAULT_DIR) / current != Path(plan.wav_path):
                 raise ValueError("录音路径已更新，请重新确认删除。")
             for kind in ("raw_csv", "images", "analysis_csv", "wav"):
@@ -125,5 +104,6 @@ def delete_audio_recordings(plans, recording_manager):
         if code == error_code.OK:
             deleted_ids.append(plan.record_id)
         else:
-            errors.append(f"{Path(plan.wav_path).name}：数据库记录删除失败，{message}")
+            status = "录音文件已删除" if plan.files["wav"] else "所选文件已处理"
+            errors.append(f"{Path(plan.wav_path).name}：{status}，数据库记录删除失败，可重试。{message}")
     return deleted_ids, errors

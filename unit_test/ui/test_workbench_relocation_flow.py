@@ -8,7 +8,6 @@ import sqlite3
 from threading import Event
 
 import pytest
-from PyQt5.QtTest import QTest
 from PyQt5.QtNetwork import QHostAddress, QTcpSocket
 
 from base.audio_label_repository import AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate
@@ -50,6 +49,7 @@ def test_busy_wav_does_not_block_other_archives(ui_qapp, tmp_path):
         assert bridge.is_relocating("first") and not bridge.is_relocating("second")
         assert bridge.is_relocating_source(folder / "first.wav")
         assert not bridge.is_relocating_source(folder / "second.wav")
+        assert not bridge.shutdown()
         ledger.release_mutation(reading)
         wait_until(lambda: len(moved) == 2)
         assert not bridge.is_relocating("first")
@@ -101,9 +101,16 @@ def test_database_lock_retries_and_protects_moved_files(ui_qapp, tmp_path, monke
                 assert not deleted and "正在归档" in messages[0]
             locker.rollback()
             if lock_at == "commit":
-                with pytest.raises(ValueError, match="正在归档"):
+                with pytest.raises(ValueError, match="路径尚未同步"):
                     deletion_wav_path("A", str(wav), db)
             wait_until(lambda: moved or errors)
+            if lock_at == "commit":
+                assert not moved and len(errors) == 1 and "已保留在原路径" in errors[0]
+                assert wav.read_bytes() == b"recording" and csv.read_text() == "spectrum"
+                assert not target.exists() and not target_csv.exists()
+                assert locker.execute("SELECT file_path FROM audio_data_table").fetchone() == (wav.as_posix(),)
+                assert delete_audio_recordings(old_plan, manager) == (["A"], [])
+                return
             assert len(moved) == 1 and not errors
             assert not bridge.is_relocating_source(wav)
             assert locker.execute("SELECT file_path FROM audio_data_table").fetchone() == (target.as_posix(),)
@@ -126,7 +133,7 @@ def test_database_lock_retries_and_protects_moved_files(ui_qapp, tmp_path, monke
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows file sharing semantics")
 @pytest.mark.parametrize("held_file", ["wav", "csv"])
-def test_external_file_lock_retries_after_release(ui_qapp, tmp_path, held_file):
+def test_external_file_lock_reports_once_and_other_jobs_finish(ui_qapp, tmp_path, held_file):
     db = tmp_path / "recordings.db"
     source = tmp_path / "product" / "audio" / "not_labeled"
     source.mkdir(parents=True)
@@ -146,22 +153,21 @@ def test_external_file_lock_retries_after_release(ui_qapp, tmp_path, held_file):
     target = source.parent / "NG" / first.name
     try:
         with (first if held_file == "wav" else csv).open("rb"):
-            wait_until(lambda: bridge._timer.interval() > 100)
+            wait_until(lambda: bool(failures))
             second = source / "second.wav"
             second.write_bytes(b"second")
             with closing(sqlite3.connect(db)) as conn, conn:
                 conn.execute("INSERT INTO audio_data_table VALUES(?,?,?)", ("second", second.as_posix(), "OK"))
             bridge.submit(AudioLabelUpdate("second", second.as_posix(), "OK"))
             wait_until(lambda: "second" in moved)
-            QTest.qWait(1800)  # Longer than the old five poll-cycle retries.
-            assert moved == ["second"] and not failures
-        wait_until(lambda: "first" in moved)
-        assert target.read_bytes() == b"first" and not first.exists()
-        assert (csv_root / "NG" / "first" / "spl.csv").read_text() == "spectrum"
+        wait_until(bridge.shutdown)
+        assert moved == ["second"] and len(failures) == 1
+        assert str(first) in failures[0] and str(target) in failures[0]
+        assert first.read_bytes() == b"first" and not target.exists()
+        assert csv.read_text() == "spectrum"
         with closing(sqlite3.connect(db)) as conn:
             row = conn.execute("SELECT file_path FROM audio_data_table WHERE audio_data_id='first'").fetchone()
-            assert row == (target.as_posix(),)
-        assert not failures
+            assert row == (first.as_posix(),)
     finally:
         wait_until(bridge.shutdown)
 
