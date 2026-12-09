@@ -759,6 +759,9 @@ def persistent_ve_worker_dependencies(**options):
         def __init__(self):
             failures = () if fail_release_operation is None else (fail_release_operation,)
             super().__init__(failures=failures)
+            if "input_count" in options:
+                name = self.record["name"]
+                self.record["channels"] = tuple(f"{name}/AIN{i + 1}" for i in range(options["input_count"]))
             self._reads = 0
 
         def _call(self, operation, *args, **kwargs):

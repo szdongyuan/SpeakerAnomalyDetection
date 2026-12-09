@@ -279,7 +279,7 @@ def _load_queue(queue_registry, registry_path: Path, queue: str):
     )
     for name in names:
         _object(analysis.get(name), path, f"[0].seq1.analysis_list[{name!r}]")
-    parameters = {key: detail[key] for key in ("total_time", "startup_trim_ms", "audio_validation")
+    parameters = {key: detail[key] for key in ("total_time", "sample_rate", "startup_trim_ms", "audio_validation")
                   if key in detail}
     if VE_RANGE_INDEX_CONFIG_KEY in detail:
         parameters[VE_RANGE_INDEX_CONFIG_KEY] = _config_value(
