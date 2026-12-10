@@ -29,7 +29,7 @@ def quality_task(tmp_path):
         "quality", "station", "station", "condition", "condition", str(path), str(tmp_path / "out"),
         (AnalysisChannel(0, "CH1", "sound_pressure", v2pa_factor=2.0),
          AnalysisChannel(1, "CH2", "sound_pressure", v2pa_factor=3.0)),
-        (), {"mode": "none"},
+        (),
     )
 
 
@@ -292,7 +292,7 @@ def quality_payload(quality_task):
         "stations": [{"station_id": "station", "channels": [
             {"channel_name": c.channel_name, "signal_type": c.signal_type, "v2pa_factor": c.v2pa_factor}
             for c in quality_task.channels]}],
-        "conditions": [{"condition_id": "condition", "segmented_analysis": {"mode": "none"}}],
+        "conditions": [{"condition_id": "condition"}],
         "tasks": [{"task_id": "quality", "station_id": "station", "condition_id": "condition",
                    "wav_path": quality_task.wav_path, "analysis_result_directory": quality_task.analysis_result_directory,
                    "analysis_config": {"display_sequence": ["sharpness", "roughness"],

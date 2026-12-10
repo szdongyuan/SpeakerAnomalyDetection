@@ -69,9 +69,9 @@ def configuration_with(config, *, plot_layout=None, test_queues=None, parameters
 @pytest.fixture
 def config(tmp_path):
     conditions = (
-        WorkbenchCondition("warm", "热机", "queue-a", ("left", "right"), "", {"mode": "none"}),
-        WorkbenchCondition("cold", "冷机", "queue-b", ("right",), "", {"mode": "none"}),
-        WorkbenchCondition("empty", "空指标", "queue-c", ("left",), "", {"mode": "none"}),
+        WorkbenchCondition("warm", "热机", "queue-a", ("left", "right"), ""),
+        WorkbenchCondition("cold", "冷机", "queue-b", ("right",), ""),
+        WorkbenchCondition("empty", "空指标", "queue-c", ("left",), ""),
     )
     context = WorkbenchContext("product", "电机", str(tmp_path / "results"), (
         WorkbenchStation("right", "右工位", ()), WorkbenchStation("left", "左工位", ()),

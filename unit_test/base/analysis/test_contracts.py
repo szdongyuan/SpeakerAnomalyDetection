@@ -12,7 +12,7 @@ from base.analysis.contracts import AnalysisTask
 
 def test_task_positional_constructor_defaults_to_persisting_artifacts():
     task = AnalysisTask("task", "station", None, "condition", None, "C:/input.wav",
-                        None, (), (), {"mode": "none"})
+                        None, (), ())
     assert task.persist_artifacts is True
     assert pickle.loads(pickle.dumps(task)).persist_artifacts is True
 
@@ -22,9 +22,7 @@ def test_snapshots_isolate_caller_tasks_and_channel_instances(batch_payload):
     first, second = batch.tasks[:2]
     batch_payload["tasks"][0]["analysis_config"]["FFT 1"]["display"]["main_curve_color"] = "changed"
     batch_payload["stations"][0]["channels"][0]["channel_name"] = "renamed"
-    batch_payload["conditions"][0]["segmented_analysis"]["mode"] = "changed"
     assert first.channels[0].channel_name == "CH1"
-    assert first.segmented_analysis == {"mode": "none"}
     assert first.instances[1].parameters["display"]["main_curve_color"] == "#33C44D"
     # Nested parameter dictionaries are owned by each instance, not shared.
     first.instances[1].parameters["display"]["main_curve_color"] = "local"

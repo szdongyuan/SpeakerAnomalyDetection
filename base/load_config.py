@@ -1,4 +1,4 @@
-from base.analysis_segments import segment_condition_fields
+from base.input_voltage import input_voltage_fields
 from base.analysis_config_validation import validate_sequence_config
 from base.hardware_trigger.serial_polling import parse_polling_settings
 
@@ -200,7 +200,7 @@ class LoadUiConfig(object):
                         ),
                         "group_name": group_name,
                         "condition_name": condition_name,
-                        **segment_condition_fields(item),
+                        **input_voltage_fields(item),
                         "display_name": f"{group_name} / {condition_name}",
                         "trigger_state": " ".join(
                             str(item.get("trigger_state") or "")

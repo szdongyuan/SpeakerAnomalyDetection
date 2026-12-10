@@ -368,7 +368,7 @@ def test_real_wav_spectrogram_backend_to_canvas(grid, configuration, qt_app, tmp
     task = AnalysisTask('real-spec', binding.station_id, '工位1', binding.condition_id, '工况1',
                         str(wav), str(tmp_path), (AnalysisChannel(0, 'CH1', 'sound_pressure', v2pa_factor=1.),),
                         (AnalysisInstance(binding.analysis_item, 'Spec', 0,
-                         {'n_fft': 2048, 'hop_length': 256, 'freq_scale_type': scale}),), {'mode': 'none'})
+                         {'n_fft': 2048, 'hop_length': 256, 'freq_scale_type': scale}),))
     result = execute_task(task)
     assert result['instance_results'][0]['execution_status'] == '分析完成', result
     presenter = WorkbenchPlotPresenter(grid)
@@ -396,7 +396,7 @@ def test_real_spl_limit_interpolation_and_judgement_are_preserved(grid, configur
                       limit_data=[[0, 3], [60, 100], [None, None]])
     task = AnalysisTask('limits', binding.station_id, '工位1', binding.condition_id, '工况1', str(wav), str(tmp_path),
                         tuple(AnalysisChannel(i, f'CH{i + 1}', 'sound_pressure', v2pa_factor=1.) for i in range(2)),
-                        tuple(AnalysisInstance(binding.analysis_item, 'SPL', i, parameters) for i in range(2)), {'mode': 'none'})
+                        tuple(AnalysisInstance(binding.analysis_item, 'SPL', i, parameters) for i in range(2)))
     result = execute_task(task)
     item = result['instance_results'][0]
     assert item['judgement'] == 'NG', item

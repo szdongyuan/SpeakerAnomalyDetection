@@ -76,8 +76,7 @@ def payload_for(paths, output, scenario, channels, method, sequence=0, burst=1):
                           "condition_id": "condition", "wav_path": str(path),
                           "analysis_result_directory": str(output / "exports" / sid),
                           "analysis_config": config})
-    return {"stations": stations, "conditions": [{"condition_id": "condition",
-             "segmented_analysis": {"mode": "none"}}], "tasks": tasks}
+    return {"stations": stations, "conditions": [{"condition_id": "condition"}], "tasks": tasks}
 
 
 def assert_result(result):

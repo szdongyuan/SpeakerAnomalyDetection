@@ -133,7 +133,7 @@ def test_capture_to_analysis_and_csv_keeps_pcm24_values(tmp_path, purpose, backe
     task = AnalysisTask(
         "pcm24", "station", None, "condition", None, req.path, None,
         tuple(AnalysisChannel(i, f"CH{physical + 1}", "sound_pressure", physical_channel_index=physical)
-              for i, physical in enumerate(analysis_channels)), (), {"mode": "none"},
+              for i, physical in enumerate(analysis_channels)), (),
     )
     analysis_audio, rate, inspected = load_task_wav(task)
     np.testing.assert_array_equal(analysis_audio, actual)

@@ -366,7 +366,7 @@ def test_four_stations_two_conditions_read_saved_wavs(recording_workbench, tmp_p
                          for j in range(2))
         stations.append(replace(source, station_id=f"s{i}", station_name=f"工位{i+1}", channels=channels))
     ids = tuple(s.station_id for s in stations)
-    conditions = tuple(replace(c, applicable_station_ids=ids, segmented_analysis={"mode": "none"})
+    conditions = tuple(replace(c, applicable_station_ids=ids)
                        for c in w.config.analysis.context.conditions)
     queues = {}
     for c in conditions:

@@ -148,7 +148,7 @@ def stations(args, paths):
         pids = {sid: service.station_states[sid]["pid"] for sid in ids}
         for index in range(args.repetitions + 1):
             payload = payload_for(paths, args.output, args.scenario, 0, "time_varying_iso532_1", index, burst=2)
-            payload["conditions"] = [{"condition_id": direction, "segmented_analysis": {"mode": "none"}}
+            payload["conditions"] = [{"condition_id": direction}
                                      for direction in ("forward", "reverse")]
             for position, task in enumerate(payload["tasks"]):
                 task["condition_id"] = "forward" if position % 2 == 0 else "reverse"

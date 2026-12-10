@@ -345,7 +345,7 @@ def test_real_workers_reused_resized_and_closed_by_window(startup, monkeypatch, 
         payload = {
             "stations": [{"station_id": "right", "channels": [
                 {"channel_name": "CH1", "signal_type": "sound_pressure", "v2pa_factor": 1.0}]}],
-            "conditions": [{"condition_id": "warm", "segmented_analysis": {"mode": "none"}}],
+            "conditions": [{"condition_id": "warm"}],
             "tasks": [{"task_id": "close-with-work", "station_id": "right", "condition_id": "warm",
                        "wav_path": str(wav), "analysis_result_directory": str(tmp_path / "results"),
                        "analysis_config": {"display_sequence": ["SPL"], "SPL": {

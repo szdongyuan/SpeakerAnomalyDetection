@@ -160,7 +160,7 @@ def _write_plot_program(files, *, custom_layout):
         return {
             "condition_id": f"c{number}", "condition_name": f"工况{number}", "test_queue": queue,
             "applicable_station_ids": [station["station_id"] for station in stations],
-            "trigger_state": "", "segmented_analysis": {"mode": "none"},
+            "trigger_state": "",
         }
 
     queues = json.loads(files["queues"].read_text(encoding="utf-8"))

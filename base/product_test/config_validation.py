@@ -3,8 +3,8 @@
 import ntpath
 from uuid import UUID
 
-from base.analysis_segments import normalize_segmented_analysis, segment_count
 from base.product_test.config_model import SIGNAL_TYPES, execution_settings
+from consts.product_test_project_consts import PRODUCT_CONDITION_FIELDS
 
 
 def validate_structure(project, *, allow_empty_name=False):
@@ -101,7 +101,7 @@ def validate_structure(project, *, allow_empty_name=False):
                     errors.append(f"{where}物理通道下标必须是非负整数")
     for index, condition in enumerate(conditions, 1):
         loc = f"工况{index}"
-        if not fields(condition, ("condition_id", "condition_name", "applicable_station_ids", "trigger_state", "test_queue", "segmented_analysis"), loc):
+        if not fields(condition, PRODUCT_CONDITION_FIELDS, loc):
             continue
         identity(condition, "condition_id", loc)
         for key in ("condition_name", "test_queue", "trigger_state"):
@@ -111,14 +111,6 @@ def validate_structure(project, *, allow_empty_name=False):
             errors.append(f"{loc}必须选择适用工位")
         elif len(set(targets)) != len(targets) or not set(targets) <= station_ids:
             errors.append(f"{loc}的适用工位重复或不存在")
-        try:
-            normalized = normalize_segmented_analysis(condition)
-            if normalized["mode"] not in {"none", "time"}:
-                errors.append(f"{loc}分段方式仅支持不分段或按时间")
-            if set(condition["segmented_analysis"]) != set(normalized):
-                errors.append(f"{loc}分段分析字段与所选模式不一致")
-        except (ValueError, TypeError) as error:
-            errors.append(f"{loc}：{error}")
     return errors
 
 
@@ -145,10 +137,6 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False, mi
             errors.append(f"{loc}：产品工况需要一个录音序列")
             continue
         seq = next(iter(data[0].values()))
-        try:
-            segment_count(normalize_segmented_analysis(condition), info["duration"])
-        except ValueError as error:
-            errors.append(f"{loc}：{error}")
         analyses = seq.get("analysis_list", {})
         affected_items = {}
         for name in info["analysis_items"]:

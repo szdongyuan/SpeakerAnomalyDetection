@@ -24,7 +24,6 @@ def condition(condition_id, queue, station_ids):
         "test_queue": queue,
         "applicable_station_ids": station_ids,
         "trigger_state": "",
-        "segmented_analysis": {"mode": "time", "settings": {"intervals": [1, 2]}},
     }
 
 
@@ -255,15 +254,11 @@ def test_load_active_preserves_order_and_parameters(repository, config_files):
     assert config.recording.context.conditions[0].applicable_station_ids == ("s3", "s1")
     assert config.recording.context.conditions[0].test_queue == "Shared"
     assert config.recording.context.conditions[0].trigger_state == ""
-    assert config.recording.context.conditions[0].segmented_analysis["mode"] == "time"
-    assert config.recording.context.conditions[0].segmented_analysis["settings"]["intervals"] == (1, 2)
     assert tuple(config.analysis.test_queues[item.test_queue].analysis_config["display_sequence"] for item in config.recording.context.conditions) == (("B", "A"), ("B", "A"), ())
     assert repository.load_active() == config
 
     with pytest.raises(FrozenInstanceError):
         config.recording.context.project_name = "changed"
-    with pytest.raises(TypeError):
-        config.recording.context.conditions[0].segmented_analysis["settings"]["intervals"] = (3,)
 
 
 def test_load_active_preserves_layout_and_exports_independent_process_configs(repository, config_files):
@@ -290,9 +285,7 @@ def test_load_active_preserves_layout_and_exports_independent_process_configs(re
     exported = config.analysis.describe()
     assert exported["test_queues"][first.test_queue]["analysis_config"] == raw_seq1["analysis_list"]
     exported["test_queues"][first.test_queue]["analysis_config"]["B"]["analysis_channels"].append(99)
-    exported["conditions"][0]["segmented_analysis"]["settings"]["intervals"].clear()
     assert config.analysis.describe()["test_queues"][first.test_queue]["analysis_config"]["B"]["analysis_channels"] == [2, 0]
-    assert first.segmented_analysis["settings"]["intervals"] == (1, 2)
     empty_export = config.analysis.describe()["test_queues"][empty.test_queue]
     assert empty_export["analysis_config"]["display_sequence"] == []
     assert empty_export["analysis_channel_basis"] is None
@@ -428,51 +421,6 @@ def test_file_errors_have_path_and_cause(repository, config_files, file_key, bre
         assert "Shared" in str(caught.value)
 
 
-def test_deep_segmented_analysis_reports_its_field_and_cause(repository, config_files):
-    path = config_files["product"]
-    product = json.loads(path.read_text(encoding="utf-8"))
-    product["conditions"][0]["segmented_analysis"]["settings"] = "nested_placeholder"
-    depth = sys.getrecursionlimit() * 3 // 4
-    nested = "[" * depth + "0" + "]" * depth
-    payload = json.dumps(product).replace('"nested_placeholder"', nested)
-    json.loads(payload)  # The decoder can read this depth.
-    path.write_text(payload, encoding="utf-8")
-
-    with pytest.raises(WorkbenchConfigurationError) as caught:
-        repository.load_active()
-
-    assert str(path) in str(caught.value)
-    assert "conditions[0].segmented_analysis" in str(caught.value)
-    assert isinstance(caught.value.__cause__, RecursionError)
-
-
-def test_deepest_loadable_condition_can_be_exported_and_compared(repository, config_files):
-    path = config_files["product"]
-    product = json.loads(path.read_text(encoding="utf-8"))
-    product["conditions"][0]["segmented_analysis"]["settings"] = "nested_placeholder"
-    template = json.dumps(product)
-    # The highest loadable depth depends on the Python version and the call stack.
-    for depth in range(sys.getrecursionlimit(), 0, -1):
-        nested = '{"child":' * depth + "42" + "}" * depth
-        path.write_text(template.replace('"nested_placeholder"', nested), encoding="utf-8")
-        try:
-            config = repository.load_active()
-        except WorkbenchConfigurationError as error:
-            assert isinstance(error.__cause__, RecursionError)
-        else:
-            break
-    else:
-        pytest.fail("No depth could be loaded")
-
-    exported = config.analysis.describe()
-    settings = exported["conditions"][0]["segmented_analysis"]["settings"]
-    for _ in range(depth):
-        assert type(settings) is dict
-        settings = settings["child"]
-    assert settings == 42
-    assert repository.load_active() == config
-
-
 def test_snapshot_equality_compares_channel_types_but_ignores_object_key_order(repository, config_files):
     path = config_files["shared"]
     sequence = json.loads(path.read_text(encoding="utf-8"))
@@ -524,7 +472,6 @@ def test_snapshot_equality_compares_channel_types_but_ignores_object_key_order(r
     ("product", ("conditions", 0, "test_queue"), "unknown", "unknown"),
     ("product", ("conditions", 0, "test_queue"), "using_config_path", "using_config_path"),
     ("product", ("conditions", 0, "trigger_state"), None, "trigger_state"),
-    ("product", ("conditions", 0, "segmented_analysis"), {}, "mode"),
     ("queues", ("Shared",), {}, "Shared"),
     ("queues", ("Shared",), "shared\u0000.json", "Shared"),
     ("layout", ("rows",), True, "rows"),

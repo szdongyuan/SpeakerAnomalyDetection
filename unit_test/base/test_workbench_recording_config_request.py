@@ -70,8 +70,8 @@ def test_recording_key_compares_effective_options_and_source_identity(loaded):
     })
     condition = equivalent.context.conditions[0]
     equivalent = replace(equivalent, context=replace(equivalent.context, conditions=(
-        replace(condition, applicable_station_ids=tuple(reversed(condition.applicable_station_ids)),
-                segmented_analysis={"mode": "changed"}), equivalent.context.conditions[1],
+        replace(condition, applicable_station_ids=tuple(reversed(condition.applicable_station_ids))),
+        equivalent.context.conditions[1],
     )))
     key = recording_config_key(original, source_identity="product.json")
     assert key == recording_config_key(equivalent, source_identity="product.json")

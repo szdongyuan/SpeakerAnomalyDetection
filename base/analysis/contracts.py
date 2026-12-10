@@ -55,7 +55,6 @@ class AnalysisTask:
     analysis_result_directory: str | None
     channels: tuple[AnalysisChannel, ...]
     instances: tuple[AnalysisInstance, ...]
-    segmented_analysis: dict
     persist_artifacts: bool = True
     stream_item_results: bool = False
 

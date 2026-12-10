@@ -69,7 +69,6 @@ def task(tmp_path):
         (AnalysisChannel(0, "CH1", "sound_pressure", v2pa_factor=2.0),
          AnalysisChannel(1, "CH2", "sound_pressure", v2pa_factor=2.0)),
         (AnalysisInstance("声压级", "SPL", 0, {"weighting": "Z"}),),
-        {"mode": "none"},
     )
 
 
@@ -558,14 +557,12 @@ def test_same_wav_reanalysis_updates_same_files_and_atomic_failure_preserves_out
     assert len(list(Path(first).parent.iterdir())) == 2
 
 
-def test_short_wav_and_segmentation_boundary(task):
+def test_short_wav_analysis_boundary(task):
     sf.write(task.wav_path, np.zeros((10, 2)), 44100, subtype="FLOAT")
     task = replace(task, instances=(task.instances[0], AnalysisInstance("FFT", "FFT", 1, {})))
     result = execute_task(task)
     assert result["instance_results"][0]["execution_status"] == "分析完成"
     assert result["instance_results"][1]["error"]["stage"] == "calculation"
-    segmented = execute_task(replace(task, segmented_analysis={"mode": "time"}))
-    assert segmented["error"]["type"] == "UnsupportedSegmentation"
 
 
 def test_all_algorithms_execute_without_ui_or_plotting_imports(task, tmp_path):

@@ -65,7 +65,7 @@ def real_results(tmp_path_factory):
         'view', 'station', '工位', 'condition', '工况', str(path), None,
         (AnalysisChannel(0, '近端', 'sound_pressure', v2pa_factor=2.0),
          AnalysisChannel(1, '远端', 'sound_pressure', v2pa_factor=3.0)),
-        (), {'mode': 'none'}, persist_artifacts=False,
+        (), persist_artifacts=False,
     )
     configs = {}
     for kind in ('SPL', 'FFT', 'FBA', 'Spec', 'LOUD'):

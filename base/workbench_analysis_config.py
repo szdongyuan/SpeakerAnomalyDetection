@@ -56,7 +56,6 @@ class WorkbenchAnalysisConfig(_SnapshotValue):
                 "condition_id": condition.condition_id,
                 "condition_name": condition.condition_name,
                 "test_queue": condition.test_queue,
-                "segmented_analysis": condition.segmented_analysis,
             } for condition in self.context.conditions],
             "test_queues": {name: {
                 "analysis_channel_basis": test_queue.analysis_channel_basis,

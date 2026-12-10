@@ -32,7 +32,7 @@ def test_precheck_ve_uses_selected_wav_channel_not_all_recorded_channels(selecte
                                     physical_channel_index=physical)
                      for index, physical in enumerate((7, 1)))
     task = AnalysisTask("task", "s1", "工位1", "c1", "工况1", "unused.wav", None, channels,
-                        tuple(AnalysisInstance(kind, kind, selected, {}) for kind in ("SHRP", "ROUGH")), {})
+                        tuple(AnalysisInstance(kind, kind, selected, {}) for kind in ("SHRP", "ROUGH")))
     plan = SimpleNamespace(station_id="s1", channels=channels,
                            calibration_metadata=FrozenConfig.snapshot(wav_metadata_v2()))
     item = SimpleNamespace(context=SimpleNamespace(station_plans=(plan,)),
@@ -316,7 +316,7 @@ def test_overrides_ids_order_and_independent_exports_without_io(setup, capture, 
     assert target['analysis_result_directory'] == explicit
     assert payload == build_analysis_payload(inputs, result_directories=overrides)
     payload['test_queues']['测试队列A']['analysis_config']['声压级']['analysis_channels'].append(99)
-    payload['conditions'][0]['segmented_analysis']['settings']['intervals'][0][0] = 99
+    payload['conditions'][0]['condition_name'] = 'changed'
     payload['stations'][0]['channels'][0]['channel_name'] = 'changed'
     subsequent = build_analysis_payload(inputs, result_directories=overrides)
     assert subsequent['test_queues'] == config.analysis.describe()['test_queues']
@@ -429,7 +429,7 @@ def test_test_queue_contract_has_no_legacy_fields_and_resolves_distinct_queues(s
     expected = workbench_source(all_stations=True)
     assert [condition['test_queue'] for condition in payload['conditions']] == ['测试队列A', '测试队列B']
     for condition, source in zip(payload['conditions'], expected['product']['conditions']):
-        assert set(condition) == {'condition_id', 'condition_name', 'test_queue', 'segmented_analysis'}
+        assert set(condition) == {'condition_id', 'condition_name', 'test_queue'}
         assert 'profile_id' not in condition
         assert condition['test_queue'] == source['test_queue']
         assert payload['test_queues'][condition['test_queue']]['analysis_config'] == (

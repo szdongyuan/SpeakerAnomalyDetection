@@ -25,7 +25,7 @@ def test_roundtrip_and_removed_controls(dialog):
     table = dialog.condition_editor.table
     assert table.rowCount() == 2
     assert "分段分析" not in [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
-    assert all(c["segmented_analysis"] == {"mode": "none"} for c in project["conditions"])
+    assert all("segmented_analysis" not in c for c in project["conditions"])
     assert dialog.station_editor.table.rowCount() == 2
     assert not hasattr(dialog, "copy_conditions_btn")
     assert not hasattr(dialog, "wav_only_radio")
@@ -92,16 +92,6 @@ def test_set_default_failure_shows_reason_and_preserves_defaults(dialog, monkeyp
 
     dialog.new_project_btn.click()
     assert dialog.result_root_input.text() == (original_root if already_saved else "")
-
-
-def test_saving_product_preserves_existing_time_segments(dialog):
-    project = dialog.collect_project()
-    settings = {"mode": "time", "interval_seconds": 1, "analysis_seconds": 1, "display_time_unit": "s"}
-    project["conditions"][0]["segmented_analysis"] = settings.copy()
-    dialog._show_project(project, None)
-    assert dialog._save_project(close_dialog=False)
-    _, saved = dialog.manager.load_project(dialog.current_file)
-    assert saved["conditions"][0]["segmented_analysis"] == settings
 
 
 def test_recording_only_queue_is_selectable_and_shows_recording_summary(dialog):

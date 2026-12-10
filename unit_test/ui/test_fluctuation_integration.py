@@ -152,7 +152,7 @@ def test_real_fluc_curve_reaches_main_detail_and_csv(configuration, grid, qt_app
     task = AnalysisTask(
         "fluc-ui", binding.station_id, "工位1", binding.condition_id, "工况1", str(wav), str(tmp_path),
         (AnalysisChannel(0, "CH1", "sound_pressure", v2pa_factor=1.),),
-        (AnalysisInstance(binding.analysis_item, "FLUC", 0, parameters),), {"mode": "none"},
+        (AnalysisInstance(binding.analysis_item, "FLUC", 0, parameters),),
     )
     with threadpool_limits(limits=1):
         result = execute_task(task)
