@@ -20,7 +20,7 @@ from base.workbench_recording_config import WorkbenchRecordingConfig
 from base.workbench_ui_config import WorkbenchPlotCell, WorkbenchPlotLayout, WorkbenchUiConfig
 from base.workbench_plot_config import parse_plot_templates
 from consts.product_test_project_consts import (
-    CONDITION_NAME_KEY, PROJECT_NAME_KEY, REGISTRY_ACTIVE_FILE_KEY, REGISTRY_CONFIGS_KEY,
+    CONDITION_NAME_KEY, PRODUCT_CONDITION_FIELDS, PROJECT_NAME_KEY, REGISTRY_ACTIVE_FILE_KEY, REGISTRY_CONFIGS_KEY,
     REGISTRY_FILE_KEY, RESULT_ROOT_DIRECTORY_KEY, TEST_QUEUE_KEY, TRIGGER_STATE_KEY,
 )
 from consts.recording_preview_consts import RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY
@@ -313,6 +313,9 @@ def _load_conditions(
     for index, item in enumerate(condition_data):
         field = f"conditions[{index}]"
         item = _object(item, product_path, field)
+        extra_fields = item.keys() - PRODUCT_CONDITION_FIELDS
+        if extra_fields:
+            raise WorkbenchConfigurationError(f"{product_path}: {field} 不支持字段 {sorted(extra_fields)}")
         condition_id = _nonempty_string(item.get("condition_id"), product_path, f"{field}.condition_id")
         name = _nonempty_string(
             item.get(CONDITION_NAME_KEY), product_path, f"{field}.{CONDITION_NAME_KEY}"
@@ -331,9 +334,6 @@ def _load_conditions(
             raise WorkbenchConfigurationError(
                 f"{product_path}: {field}.{TRIGGER_STATE_KEY} must be a string"
             )
-        segmented_field = f"{field}.segmented_analysis"
-        segmented = _object(item.get("segmented_analysis"), product_path, segmented_field)
-        _nonempty_string(segmented.get("mode"), product_path, f"{segmented_field}.mode")
         queue = _nonempty_string(item.get(TEST_QUEUE_KEY), product_path, f"{field}.{TEST_QUEUE_KEY}")
         if queue == "using_config_path" or queue not in queue_registry:
             raise WorkbenchConfigurationError(
@@ -345,14 +345,12 @@ def _load_conditions(
             parameters_by_queue[queue] = parameters
             test_queues[queue] = test_queue
             preview_time_modes[queue] = preview
-        conditions.append(_config_value(
-            product_path, segmented_field, WorkbenchCondition,
+        conditions.append(WorkbenchCondition(
             condition_id=condition_id,
             condition_name=name,
             test_queue=queue,
             applicable_station_ids=applicable,
             trigger_state=trigger_state,
-            segmented_analysis=segmented,
         ))
     _unique((condition.condition_id for condition in conditions), product_path, "conditions.condition_id")
     return tuple(conditions), parameters_by_queue, test_queues, preview_time_modes

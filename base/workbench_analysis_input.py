@@ -59,11 +59,6 @@ def check_recorded_analysis_input(item, batch):
         if issue.error_type != "CalibrationNotProvided":
             issues.append(replace(issue, message=f"{label(tasks[issue.task_id])}：{issue.message}"))
     for task in batch.tasks:
-        if task.segmented_analysis.get("mode", "none") != "none":
-            issues.append(AnalysisInputIssue(
-                task.task_id, "segmented_analysis", "UnsupportedSegmentation",
-                f"{label(task)}：当前执行器尚不支持分段分析",
-            ))
         plan = plans[task.station_id]
         metadata = plan.calibration_metadata.to_dict() if plan.calibration_metadata is not None else None
         checked_channels = set()

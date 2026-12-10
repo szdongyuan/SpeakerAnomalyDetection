@@ -272,7 +272,7 @@ def test_no_conditions_does_not_need_queue_registry(tmp_path):
     ("product", ("conditions", 0, "test_queue"), "unknown", "unknown queue"),
     ("product", ("conditions", 0, "test_queue"), "using_config_path", "unknown queue"),
     ("product", ("conditions", 0, "trigger_state"), None, "trigger_state"),
-    ("product", ("conditions", 0, "segmented_analysis"), {}, "segmented_analysis.mode"),
+    ("product", ("conditions", 0, "segmented_analysis"), {"mode": "time"}, "segmented_analysis"),
     ("queues", ("测试队列A",), {}, "测试队列A"),
     ("queues", ("测试队列A",), "bad\0.json", "测试队列A"),
     ("queues", ("测试队列A",), "C:queue.json", "测试队列A"),
@@ -362,15 +362,11 @@ def test_station_count_must_fit_layout(tmp_path):
     assert "columns" in str(caught.value)
 
 
-@pytest.mark.parametrize(("file_key", "field"), [
-    ("product", "conditions[0].segmented_analysis"),
-    ("测试队列A", "[0].seq1.analysis_list"),
-])
-def test_deep_snapshots_have_input_location_and_recursion_cause(tmp_path, file_key, field):
+def test_deep_queue_snapshot_has_input_location_and_recursion_cause(tmp_path):
     files = write_workbench_files(tmp_path)
-    path = files[file_key]
+    path = files["测试队列A"]
     data = read(path)
-    target = data["conditions"][0]["segmented_analysis"] if file_key == "product" else data[0]["seq1"]["analysis_list"]
+    target = data[0]["seq1"]["analysis_list"]
     target["extra"] = "nested_placeholder"
     depth = sys.getrecursionlimit() * 3 // 4
     payload = json.dumps(data).replace('"nested_placeholder"', "[" * depth + "0" + "]" * depth)
@@ -379,7 +375,7 @@ def test_deep_snapshots_have_input_location_and_recursion_cause(tmp_path, file_k
     with pytest.raises(WorkbenchConfigurationError) as caught:
         load(files)
     assert str(path) in str(caught.value)
-    assert field in str(caught.value)
+    assert "[0].seq1.analysis_list" in str(caught.value)
     assert isinstance(caught.value.__cause__, RecursionError)
 
 

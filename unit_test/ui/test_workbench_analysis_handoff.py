@@ -120,8 +120,6 @@ def test_main_window_two_conditions_publish_eight_analysis_tasks(startup, tmp_pa
                         lambda *_: {index: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}
                                     for index in range(3)})
     product = json.loads(files['product'].read_text(encoding='utf-8'))
-    for condition in product['conditions']:
-        condition['segmented_analysis'] = {'mode': 'none'}
     # Four logical stations share the fake soundcard's three physical channels.
     for index, station in enumerate(product['stations']):
         for column, channel in enumerate(station['channels']):
@@ -192,7 +190,7 @@ def test_main_window_two_conditions_publish_eight_analysis_tasks(startup, tmp_pa
         conditions = {condition['condition_id']: condition for condition in payload['conditions']}
         assert {key: value['test_queue'] for key, value in conditions.items()} == {
             'c1': '测试队列A', 'c2': '测试队列B'}
-        assert all(set(condition) == {'condition_id', 'condition_name', 'test_queue', 'segmented_analysis'}
+        assert all(set(condition) == {'condition_id', 'condition_name', 'test_queue'}
                    for condition in conditions.values())
         for task in payload['tasks']:
             assert task['wav_path'] == expected_paths[task['condition_id'], task['station_id']]

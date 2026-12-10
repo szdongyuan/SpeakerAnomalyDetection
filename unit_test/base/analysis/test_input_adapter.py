@@ -219,13 +219,6 @@ def test_empty_analysis_is_valid_and_produces_no_preparation_issues(batch_payloa
     assert batch.preparation_issues == ()
 
 
-def test_non_none_segment_mode_is_explicitly_rejected(batch_payload):
-    batch_payload["conditions"][0]["segmented_analysis"] = {"mode": "time"}
-    with pytest.raises(AnalysisInputError) as caught:
-        build_analysis_batch(batch_payload)
-    assert caught.value.issue.error_type == "UnsupportedSegmentation"
-
-
 def test_unknown_algorithm_is_retained_with_preparation_issue(batch_payload):
     config = batch_payload["tasks"][0]["analysis_config"]
     config["SPL 1"]["type"] = "FUTURE_ALGORITHM"

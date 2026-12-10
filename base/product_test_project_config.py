@@ -41,8 +41,6 @@ class ProductTestProjectConfigManager:
     def save_new_project_defaults(self, project):
         defaults = copy.deepcopy(project)
         defaults["project_name"] = ""
-        for condition in defaults["conditions"]:
-            condition["segmented_analysis"] = {"mode": "none"}
         errors = self.validate_project(defaults, allow_empty_name=True)["save_errors"]
         if errors:
             return False, errors[0]

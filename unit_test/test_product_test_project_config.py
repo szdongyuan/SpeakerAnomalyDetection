@@ -162,16 +162,16 @@ def test_new_defaults_are_independent_and_saved_products_still_require_names(tmp
     manager = make_manager(tmp_path)
     project = make_project(tmp_path, project_name="", condition_count=2)
     project["conditions"][1]["applicable_station_ids"] = [project["stations"][1]["station_id"]]
-    project["conditions"][0]["segmented_analysis"] = {
-        "mode": "time", "interval_seconds": 1, "analysis_seconds": 1, "display_time_unit": "s"}
     snapshot = copy.deepcopy(project)
     assert manager.save_new_project_defaults(project)[0]
     assert project == snapshot
+    defaults = json.loads(Path(manager.defaults_path).read_text(encoding="utf-8"))
+    assert all("segmented_analysis" not in c for c in defaults["conditions"])
     assert manager.load_registry()["configs"] == []
     first, message = manager.new_project_from_defaults()
     assert message == "" and first["project_name"] == ""
     assert not manager.save_project(None, first)[0]
-    assert first["conditions"][0]["segmented_analysis"] == {"mode": "none"}
+    assert all("segmented_analysis" not in c for c in first["conditions"])
     second, _ = manager.new_project_from_defaults()
     assert first["project_id"] != second["project_id"]
     for draft, name in ((first, "甲"), (second, "乙")):
@@ -234,12 +234,12 @@ def test_trigger_is_protocol_neutral(tmp_path):
     assert manager.save_project(None, project)[0]
 
 
-def test_product_condition_rejects_removed_output_load_mode(tmp_path):
+def test_product_condition_rejects_retired_segmentation_field(tmp_path):
     manager, project = make_manager(tmp_path), make_project(tmp_path)
     project["conditions"][0]["segmented_analysis"] = {
         "mode": "output_load", "load_values": [0, 1], "load_unit": "A", "analysis_seconds": 1,
     }
-    assert any("仅支持不分段或按时间" in error
+    assert any("segmented_analysis" in error
                for error in manager.validate_project(project)["save_errors"])
 
 

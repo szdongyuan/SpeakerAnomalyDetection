@@ -102,13 +102,9 @@ class WorkbenchCondition(_SnapshotValue):
     test_queue: str
     applicable_station_ids: tuple[str, ...]
     trigger_state: str
-    segmented_analysis: Mapping[str, object]
 
     def __post_init__(self):
         object.__setattr__(self, "applicable_station_ids", tuple(self.applicable_station_ids))
-        object.__setattr__(self, "segmented_analysis", _freeze_config(
-            self.segmented_analysis, "segmented_analysis",
-        ))
 
 
 @dataclass(frozen=True, eq=False)

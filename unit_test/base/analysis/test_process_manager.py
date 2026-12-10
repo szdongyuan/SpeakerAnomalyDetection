@@ -57,7 +57,6 @@ def task(tmp_path):
         tuple(AnalysisChannel(i, f"CH{i + 1}", "sound_pressure", v2pa_factor=2.0)
               for i in range(2)),
         tuple(AnalysisInstance("SPL", "SPL", i, {"weighting": "Z"}) for i in range(2)),
-        {"mode": "none"},
     )
 
 

@@ -3,7 +3,6 @@
 from copy import deepcopy
 from uuid import uuid4
 
-from base.analysis_segments import normalize_segmented_analysis
 from base.recording_device_state import RecordingDeviceState
 
 
@@ -39,7 +38,7 @@ def new_station(number):
 def new_condition(number, station_ids=()):
     return {"condition_id": str(uuid4()), "condition_name": f"工况{number}",
             "applicable_station_ids": list(station_ids), "trigger_state": "",
-            "test_queue": "", "segmented_analysis": {"mode": "none"}}
+            "test_queue": ""}
 
 
 def default_project():
@@ -95,7 +94,6 @@ def normalize_project(project):
     for condition in result["conditions"]:
         for key in ("condition_name", "trigger_state", "test_queue"):
             condition[key] = condition[key].strip()
-        condition["segmented_analysis"] = normalize_segmented_analysis(condition)
     return result
 
 

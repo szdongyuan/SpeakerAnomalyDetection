@@ -26,7 +26,6 @@ def workbench_source(*, all_stations=False):
             if all_stations else (["s1", "s2"] if index == 0 else ["s2", "s4"])
         ),
         "trigger_state": "",
-        "segmented_analysis": {"mode": "time", "settings": {"intervals": [[0, 1], [1, 2]]}},
     } for index, queue in enumerate(("A", "B"))]
     queues = {}
     for index, queue in enumerate(("A", "B")):

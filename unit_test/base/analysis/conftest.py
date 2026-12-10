@@ -25,7 +25,6 @@ def batch_payload(tmp_path):
         {
             "condition_id": f"condition-{number}",
             "condition_name": f"工况{number}",
-            "segmented_analysis": {"mode": "none"},
         }
         for number in (1, 2)
     ]

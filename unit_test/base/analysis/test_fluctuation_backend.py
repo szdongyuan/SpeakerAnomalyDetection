@@ -97,7 +97,7 @@ def fluctuation_task(tmp_path):
         "fluctuation", "station", "工位1", "condition", "工况1", str(path), str(tmp_path / "out"),
         (AnalysisChannel(0, "CH1", "sound_pressure", v2pa_factor=2.),
          AnalysisChannel(1, "CH2", "sound_pressure", v2pa_factor=4.)),
-        (), {"mode": "none"},
+        (),
     )
 
 
@@ -225,7 +225,7 @@ def test_batch_accepts_fluc_and_rejects_invalid_time_range(fluctuation_task):
         "stations": [{"station_id": "station", "channels": [
             {"channel_name": "CH1", "signal_type": "sound_pressure", "v2pa_factor": 2},
             {"channel_name": "CH2", "signal_type": "sound_pressure", "v2pa_factor": 4}]}],
-        "conditions": [{"condition_id": "condition", "segmented_analysis": {"mode": "none"}}],
+        "conditions": [{"condition_id": "condition"}],
         "tasks": [{"task_id": "test", "station_id": "station", "condition_id": "condition",
                    "wav_path": fluctuation_task.wav_path, "persist_artifacts": False, "analysis_config": config}],
     }
@@ -251,7 +251,7 @@ def test_resident_worker_calculates_both_calibrated_channels(fluctuation_task):
         "stations": [{"station_id": "station", "channels": [
             {"channel_name": "CH1", "signal_type": "sound_pressure", "v2pa_factor": 2},
             {"channel_name": "CH2", "signal_type": "sound_pressure", "v2pa_factor": 4}]}],
-        "conditions": [{"condition_id": "condition", "segmented_analysis": {"mode": "none"}}],
+        "conditions": [{"condition_id": "condition"}],
         "tasks": [{"task_id": "fluc-worker", "station_id": "station", "condition_id": "condition",
                    "wav_path": fluctuation_task.wav_path, "persist_artifacts": False,
                    "analysis_config": config}],

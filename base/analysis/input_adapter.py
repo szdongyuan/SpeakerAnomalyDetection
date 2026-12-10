@@ -278,12 +278,6 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
         config, analysis_path = _resolve_analysis_config(
             payload, raw_task, condition, path, condition_path, task_id)
         instances = _build_instances(config, channels, analysis_path, task_id)
-        segment_path = f"{condition_path}.segmented_analysis"
-        segmentation = _mapping(condition.get("segmented_analysis", {"mode": "none"}),
-                                segment_path, task_id)
-        if segmentation.get("mode") != "none":
-            _fail(f"{segment_path}.mode", "当前阶段仅支持 mode=none 的整段分析", task_id,
-                  "UnsupportedSegmentation")
         output = raw_task.get("analysis_result_directory")
         if output is not None:
             output = _absolute_path(output, f"{path}.analysis_result_directory", task_id)
@@ -307,7 +301,6 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
             analysis_result_directory=output,
             channels=channels,
             instances=instances,
-            segmented_analysis=_snapshot(segmentation, segment_path, task_id),
             persist_artifacts=persist_artifacts,
             stream_item_results=stream_items,
         )

@@ -78,14 +78,13 @@ def test_describe_preserves_complete_contract_and_independent_exports():
     }
     assert after["conditions"][0] == {
         "condition_id": "c1", "condition_name": "工况1", "test_queue": "测试队列A",
-        "segmented_analysis": source["product"]["conditions"][0]["segmented_analysis"],
     }
     for name, sequence in source["queues"].items():
         assert after["test_queues"][name] == {
             "analysis_channel_basis": "wav", "analysis_config": sequence[0]["seq1"]["analysis_list"],
         }
     before["test_queues"]["测试队列A"]["analysis_config"]["声压级"]["analysis_channels"].append(99)
-    before["conditions"][0]["segmented_analysis"]["settings"]["intervals"][0].append(99)
+    before["conditions"][0]["condition_name"] = "changed"
     before["stations"][0]["channels"][0]["physical_channel_index"] = 99
     assert after == analysis.describe()
     assert after["test_queues"]["测试队列A"]["analysis_config"]["声压级"]["analysis_channels"] == [0]
@@ -112,7 +111,6 @@ def test_construction_freezes_source_containers_and_public_values():
     recording, analysis, ui = make_values(source)
     before = analysis.describe()
     source["product"]["conditions"][0]["applicable_station_ids"].clear()
-    source["product"]["conditions"][0]["segmented_analysis"]["settings"]["intervals"][0].append(99)
     source["queues"]["测试队列A"][0]["seq1"]["analysis_list"]["声压级"]["limits"]["values"][0].append(99)
     source["queues"]["测试队列A"][0]["seq1"]["acq"]["detail"]["audio_validation"]["enabled"] = False
     assert analysis.describe() == before
@@ -128,8 +126,6 @@ def test_construction_freezes_source_containers_and_public_values():
         analysis.test_queues["new"] = analysis.test_queues["测试队列A"]
     with pytest.raises(TypeError):
         analysis.test_queues["测试队列A"].analysis_config["声压级"]["limits"]["values"][0][0] = 99
-    with pytest.raises(TypeError):
-        analysis.context.conditions[0].segmented_analysis["settings"]["intervals"] = []
     with pytest.raises(TypeError):
         recording.parameters_for("c1")["audio_validation"]["enabled"] = False
     with pytest.raises(TypeError):
@@ -168,15 +164,13 @@ def test_outer_sequence_inputs_and_display_map_are_detached():
     assert ui.preview_time_modes["queue"] == "cumulative"
 
 
-@pytest.mark.parametrize("part", ["analysis", "condition", "recording", "channel"])
+@pytest.mark.parametrize("part", ["analysis", "recording", "channel"])
 def test_snapshot_equality_distinguishes_boolean_and_integer(part):
     first = workbench_source()
     second = workbench_source()
     if part == "analysis":
         first["queues"]["测试队列A"][0]["seq1"]["analysis_list"]["声压级"]["analysis_channels"] = [1]
         second["queues"]["测试队列A"][0]["seq1"]["analysis_list"]["声压级"]["analysis_channels"] = [True]
-    elif part == "condition":
-        second["product"]["conditions"][0]["segmented_analysis"]["settings"]["intervals"][0][1] = True
     elif part == "recording":
         second["queues"]["测试队列A"][0]["seq1"]["acq"]["detail"]["audio_validation"]["enabled"] = 1
     else:
@@ -198,7 +192,7 @@ def test_values_have_only_their_owned_fields_and_share_same_queue_parameters():
         "project_id", "project_name", "result_root_directory", "stations", "conditions", "execution",
     }
     assert {f.name for f in fields(recording.context.conditions[0])} == {
-        "condition_id", "condition_name", "test_queue", "applicable_station_ids", "trigger_state", "segmented_analysis",
+        "condition_id", "condition_name", "test_queue", "applicable_station_ids", "trigger_state",
     }
     assert set(vars(recording)) == {"context", "parameters_by_queue"}
     assert set(vars(analysis)) == {"context", "test_queues"}
@@ -214,8 +208,6 @@ def test_deep_freezing_reports_field_and_thaw_and_comparison_are_iterative():
         nested = {"next": nested}
     with pytest.raises(ValueError, match="analysis_config.*nested too deeply"):
         AnalysisTestQueue(None, nested)
-    with pytest.raises(ValueError, match="segmented_analysis.*nested too deeply"):
-        WorkbenchCondition("c", "condition", "queue", [], "", nested)
     exported = _thaw_json(nested)
     assert exported is not nested
     assert _same_snapshot_value(nested, exported)

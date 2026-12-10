@@ -31,10 +31,6 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
     The caller must publish/close the WAV before calling. Preparation issues do
     not replace execution checks: calibration may only be known after reading.
     """
-    if task.segmented_analysis.get("mode", "none") != "none":
-        return task_result(task, [], error_record(
-            "validation", "当前执行器尚不支持分段分析", error_type="UnsupportedSegmentation",
-        ))
     if not task.instances:
         return task_result(task, [])
     try:

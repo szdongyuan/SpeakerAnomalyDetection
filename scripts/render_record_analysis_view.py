@@ -70,7 +70,7 @@ def prepare_fixture(output_dir):
             main_curve_color='#126798', upper_limit_color='#A26914', lower_limit_color='#723DA1')
     analysis = WorkbenchAnalysisConfig(WorkbenchContext('synthetic', '合成验收',
         str(output_dir / 'unused-results'), (WorkbenchStation('station', '合成工位', channels),),
-        (WorkbenchCondition('condition', '正转', 'queue', ('station',), '', {'mode': 'none'}),)),
+        (WorkbenchCondition('condition', '正转', 'queue', ('station',), ''),)),
         {'queue': AnalysisTestQueue('wav', {'display_sequence': list(values), **values})})
     reference = RecordAnalysisReference('synthetic-recording', 'station', 'condition', str(wav),
         tuple(StationWavChannel(channel.channel_id, channel.channel_name, channel.signal_type,

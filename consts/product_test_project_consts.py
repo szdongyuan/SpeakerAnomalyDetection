@@ -17,7 +17,9 @@ TEST_CONDITIONS_KEY = "test_conditions"
 CONDITION_NAME_KEY = "condition_name"
 TRIGGER_STATE_KEY = "trigger_state"
 TEST_QUEUE_KEY = "test_queue"
-OUTPUT_LOAD_KEY = "output_load"
+PRODUCT_CONDITION_FIELDS = frozenset({
+    "condition_id", CONDITION_NAME_KEY, "applicable_station_ids", TRIGGER_STATE_KEY, TEST_QUEUE_KEY,
+})
 
 # Runtime modes
 PRODUCT_TRIGGER_MODE_MANUAL = "manual"

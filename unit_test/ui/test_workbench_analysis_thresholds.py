@@ -68,7 +68,7 @@ def test_real_analysis_thresholds_reach_main_and_detail(
     task = AnalysisTask('threshold-test', binding.station_id, '工位1', binding.condition_id,
                         '工况1', str(wav), str(tmp_path),
                         (AnalysisChannel(0, 'CH1', 'sound_pressure', v2pa_factor=1.),),
-                        (AnalysisInstance(binding.analysis_item, kind, 0, parameters),), {'mode': 'none'})
+                        (AnalysisInstance(binding.analysis_item, kind, 0, parameters),))
     result = execute_task(task)
     instance = result['instance_results'][0]
     assert instance['execution_status'] == '分析完成', instance['error']

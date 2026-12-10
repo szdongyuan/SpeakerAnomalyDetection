@@ -26,8 +26,8 @@ def plot_setup(recording_workbench):
         replace(original.channels[0], channel_id=f'ch{i}-{j}', channel_name=f'声音{j + 1}',
                 signal_type='sound_pressure', hardware_channel=replace(
                     original.channels[0].hardware_channel, physical_channel_index=j)) for j in range(2))) for i in range(4))
-    conditions = tuple(replace(c, applicable_station_ids=tuple(s.station_id for s in stations),
-                               segmented_analysis={'mode': 'none'}) for c in w.config.analysis.context.conditions)
+    conditions = tuple(replace(c, applicable_station_ids=tuple(s.station_id for s in stations))
+                       for c in w.config.analysis.context.conditions)
     queues = {c.test_queue: AnalysisTestQueue('wav', {
         'display_sequence': ['声压级', '频谱'],
         '声压级': {'type': 'SPL', 'analysis_channels': [0, 1], 'weighting': 'Z',

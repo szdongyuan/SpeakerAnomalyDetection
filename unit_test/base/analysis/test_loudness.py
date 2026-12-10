@@ -38,7 +38,6 @@ def loud_task(tmp_path):
         (AnalysisChannel(0, "CH1", "sound_pressure", v2pa_factor=2.0),
          AnalysisChannel(1, "CH2", "sound_pressure", v2pa_factor=3.0)),
         tuple(AnalysisInstance("响度", "LOUD", ch, deepcopy(parameters)) for ch in (0, 1)),
-        {"mode": "none"},
     )
 
 
@@ -317,7 +316,7 @@ def _payload(task):
         "stations": [{"station_id": task.station_id, "channels": [
             {"channel_name": c.channel_name, "signal_type": c.signal_type, "v2pa_factor": c.v2pa_factor}
             for c in task.channels]}],
-        "conditions": [{"condition_id": task.condition_id, "segmented_analysis": {"mode": "none"}}],
+        "conditions": [{"condition_id": task.condition_id}],
         "tasks": [{"task_id": task.task_id, "station_id": task.station_id, "condition_id": task.condition_id,
                    "wav_path": task.wav_path, "analysis_result_directory": task.analysis_result_directory,
                    "analysis_config": {"display_sequence": ["响度"], "响度": {

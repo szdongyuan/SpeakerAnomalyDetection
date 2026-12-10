@@ -42,7 +42,7 @@ def analysis():
     conditions = tuple(WorkbenchCondition(
         f'condition-{index}', f'工况{index}', f'queue-{index}',
         ('source-A17', 'source-C42') if index != 2 else ('source-C42',),
-        '', {'mode': 'none'},
+        '',
     ) for index in range(3))
     return WorkbenchAnalysisConfig(
         WorkbenchContext('project', '项目', 'unused-output', stations, conditions),
@@ -185,7 +185,7 @@ def test_empty_queue_has_no_task_or_navigation_items(analysis, reference):
 @pytest.mark.parametrize('change,field', [
     ('channel', 'analysis_channels'), ('time', 'analysis_end_time_sec'),
     ('missing-item', '声压级'), ('basis', 'analysis_channel_basis'),
-    ('segmentation', 'segmented_analysis.mode'), ('task-id', 'task_id'),
+    ('task-id', 'task_id'),
 ])
 def test_adapter_structural_errors_are_normalized_once_with_original_field(analysis, reference, change, field):
     config = analysis.describe()['test_queues']['queue-1']['analysis_config']
@@ -196,10 +196,6 @@ def test_adapter_structural_errors_are_normalized_once_with_original_field(analy
     elif change == 'missing-item':
         del config['声压级']
     changed = with_config(analysis, config, basis='hardware' if change == 'basis' else 'wav')
-    if change == 'segmentation':
-        conditions = tuple(replace(condition, segmented_analysis={'mode': 'time'}) if condition.condition_id == 'condition-1'
-                           else condition for condition in changed.context.conditions)
-        changed = replace(changed, context=replace(changed.context, conditions=conditions))
     with pytest.raises(RecordAnalysisRequestError, match=field) as caught:
         build_record_analysis_request(reference, changed, '' if change == 'task-id' else 'view')
     assert isinstance(caught.value.__cause__, AnalysisInputError)

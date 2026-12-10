@@ -127,7 +127,7 @@ def ports(tmp_path):
     analysis = WorkbenchAnalysisConfig(WorkbenchContext(
         'project', '项目', 'unused',
         (WorkbenchStation('source', '工位', channels),),
-        (WorkbenchCondition('condition', '工况', 'queue', ('source',), '', {'mode': 'none'}),),
+        (WorkbenchCondition('condition', '工况', 'queue', ('source',), ''),),
     ), {'queue': AnalysisTestQueue('wav', {
         'display_sequence': ['pressure', 'other'],
         'pressure': {'type': 'SPL', 'analysis_channels': [0, 1], 'weighting': 'A'},
