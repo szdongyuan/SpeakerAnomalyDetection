@@ -30,12 +30,40 @@ class ProductTestProjectConfigManager:
                  registry_path=PRODUCT_TEST_PROGRAM_REGISTRY_PATH,
                  queue_registry_path=SEQUENCE_CONFIG_REGISTRY_PATH, *, input_device_provider=None, input_state_provider=None):
         self.program_dir = os.path.abspath(program_dir)
+        self.defaults_path = os.path.join(os.path.dirname(self.program_dir), "product_test_defaults.json")
         self.registry_path = os.path.abspath(registry_path)
         self.queue_registry_path = os.path.abspath(queue_registry_path)
         self.input_device_provider = input_device_provider
         self.input_state_provider = input_state_provider
 
     default_project = staticmethod(default_project)
+
+    def save_new_project_defaults(self, project):
+        defaults = copy.deepcopy(project)
+        defaults["project_name"] = ""
+        for condition in defaults["conditions"]:
+            condition["segmented_analysis"] = {"mode": "none"}
+        errors = self.validate_project(defaults, allow_empty_name=True)["save_errors"]
+        if errors:
+            return False, errors[0]
+        try:
+            saved = LoadUiConfig.save_data_to_json(normalize_project(defaults), self.defaults_path)
+        except OSError as error:
+            return False, str(error)
+        return saved, "已设为默认。" if saved else "默认配置写入失败。"
+
+    def new_project_from_defaults(self):
+        if not os.path.exists(self.defaults_path):
+            return default_project(), ""
+        code, defaults = LoadUiConfig.load_data_from_json(self.defaults_path)
+        if code == error_code.OK:
+            errors = validate_structure(defaults, allow_empty_name=True)
+            if not errors:
+                return copy_project(defaults, ""), ""
+            reason = "\n".join(errors)
+        else:
+            reason = str(defaults)
+        return default_project(), f"默认配置无法读取，已使用基础配置。\n{reason}"
 
     def load_registry(self):
         if not os.path.exists(self.registry_path):
@@ -105,8 +133,9 @@ class ProductTestProjectConfigManager:
                 if name != "using_config_path" and isinstance(path, str)
                 and (queue_names is None or name in queue_names)}
 
-    def validate_project(self, project, current_file=None, queue_catalog=None, *, check_acquisition_consistency=False):
-        errors = validate_structure(project)
+    def validate_project(self, project, current_file=None, queue_catalog=None, *,
+                         check_acquisition_consistency=False, allow_empty_name=False):
+        errors = validate_structure(project, allow_empty_name=allow_empty_name)
         warnings = []
         if not errors:
             name_error = self._project_name_error(project["project_name"].strip())
