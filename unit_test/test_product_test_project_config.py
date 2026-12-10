@@ -158,6 +158,57 @@ def test_save_as_remaps_ids_and_keeps_original_active(tmp_path):
     assert manager.load_registry()["active_file"] == original
 
 
+def test_new_defaults_are_independent_and_saved_products_still_require_names(tmp_path):
+    manager = make_manager(tmp_path)
+    project = make_project(tmp_path, project_name="", condition_count=2)
+    project["conditions"][1]["applicable_station_ids"] = [project["stations"][1]["station_id"]]
+    project["conditions"][0]["segmented_analysis"] = {
+        "mode": "time", "interval_seconds": 1, "analysis_seconds": 1, "display_time_unit": "s"}
+    snapshot = copy.deepcopy(project)
+    assert manager.save_new_project_defaults(project)[0]
+    assert project == snapshot
+    assert manager.load_registry()["configs"] == []
+    first, message = manager.new_project_from_defaults()
+    assert message == "" and first["project_name"] == ""
+    assert not manager.save_project(None, first)[0]
+    assert first["conditions"][0]["segmented_analysis"] == {"mode": "none"}
+    second, _ = manager.new_project_from_defaults()
+    assert first["project_id"] != second["project_id"]
+    for draft, name in ((first, "甲"), (second, "乙")):
+        assert draft["conditions"][1]["applicable_station_ids"] == [draft["stations"][1]["station_id"]]
+        draft["project_name"] = name
+        assert manager.save_project(None, draft)[0]
+    assert first["stations"][1]["station_id"] != second["stations"][1]["station_id"]
+    assert first["stations"][1]["channels"][0]["channel_id"] != second["stations"][1]["channels"][0]["channel_id"]
+    assert first["conditions"][1]["condition_id"] != second["conditions"][1]["condition_id"]
+
+
+def test_invalid_defaults_preserve_previous_snapshot_and_stale_queues_remain_editable(tmp_path):
+    manager = make_manager(tmp_path)
+    project = make_project(tmp_path)
+    assert manager.save_new_project_defaults(project)[0]
+    path = Path(manager.defaults_path)
+    previous = path.read_bytes()
+    project["conditions"][0]["test_queue"] = "已删除"
+    assert not manager.save_new_project_defaults(project)[0]
+    assert path.read_bytes() == previous
+    Path(manager.queue_registry_path).write_text("{}", encoding="utf-8")
+    draft, message = manager.new_project_from_defaults()
+    assert message == "" and draft["conditions"][0]["test_queue"] == "测试队列A"
+    draft["project_name"] = "新产品"
+    assert "测试队列不存在" in manager.save_project(None, draft)[1]
+
+
+@pytest.mark.parametrize("content", [None, "{", "{}"])
+def test_new_project_missing_or_corrupt_defaults(tmp_path, content):
+    manager = make_manager(tmp_path)
+    if content is not None:
+        Path(manager.defaults_path).write_text(content, encoding="utf-8")
+    draft, message = manager.new_project_from_defaults()
+    assert bool(message) == (content is not None)
+    assert draft["project_name"] == "" and len(draft["stations"]) == 1
+
+
 @pytest.mark.parametrize("mutation", [
     lambda p: p.update(project_id="invalid"),
     lambda p: p["stations"][1].update(station_id=p["stations"][0]["station_id"]),

@@ -33,6 +33,67 @@ def test_roundtrip_and_removed_controls(dialog):
     assert dialog.manager.load_project(dialog.current_file)[1] == project
 
 
+def test_default_button_captures_unsaved_edits_without_switching_product(dialog, monkeypatch, tmp_path, qt_app):
+    assert dialog._save_project(close_dialog=False)
+    active = dialog.current_file
+    original = dialog.collect_project()
+    committed = []
+    dialog.projects_changed.connect(lambda: committed.append(True))
+    dialog.project_data["stations"][0]["station_name"] = "默认工位"
+    dialog._set_dirty()
+    notices = []
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, title, text: notices.append(text))
+    previous_status = dialog.status_label.text()
+    dialog.set_default_btn.click()
+    assert notices == ["已设为默认。"]
+    assert dialog.status_label.text() == previous_status
+    assert dialog._dirty and dialog.current_file == active
+    assert dialog.manager.load_project(active)[1] == original
+    assert dialog.manager.load_registry()["active_file"] == active
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    assert dialog.close()
+    ok, other = dialog.manager.save_project(None, make_project(tmp_path, project_name="电机B"))
+    assert ok and dialog.manager.set_active_product(other)[0]
+    reopened = ProductTestProjectConfigDialog(make_manager(tmp_path))
+    try:
+        reopened.resize(reopened.minimumSize())
+        reopened.show()
+        qt_app.processEvents()
+        assert reopened.current_file == other
+        reopened.projects_changed.connect(lambda: committed.append(True))
+        reopened.new_project_btn.click()
+        qt_app.processEvents()
+        assert reopened.current_file is None and reopened.project_name_input.text() == ""
+        assert reopened.project_name_input.hasFocus()
+        assert reopened.project_data["stations"][0]["station_name"] == "默认工位"
+        assert reopened.manager.load_registry()["active_file"] == other and committed == []
+        assert reopened.set_default_btn.isVisibleTo(reopened)
+        assert reopened.rect().contains(reopened.set_default_btn.geometry())
+        assert reopened.set_default_btn.geometry().right() < reopened.cancel_btn.geometry().left()
+    finally:
+        reopened.close()
+        reopened.deleteLater()
+
+
+@pytest.mark.parametrize("already_saved", [False, True])
+def test_set_default_failure_shows_reason_and_preserves_defaults(dialog, monkeypatch, already_saved):
+    original_root = dialog.result_root_input.text()
+    if already_saved:
+        monkeypatch.setattr(QMessageBox, "information", lambda *_: QMessageBox.Ok)
+        dialog.set_default_btn.click()
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, reason: warnings.append(reason))
+    dialog.result_root_input.clear()
+    dialog.set_default_btn.click()
+    assert warnings == ["请选择保存目录。"]
+    assert dialog.status_label.text() == ""
+
+    dialog.new_project_btn.click()
+    assert dialog.result_root_input.text() == (original_root if already_saved else "")
+
+
 def test_saving_product_preserves_existing_time_segments(dialog):
     project = dialog.collect_project()
     settings = {"mode": "time", "interval_seconds": 1, "analysis_seconds": 1, "display_time_unit": "s"}

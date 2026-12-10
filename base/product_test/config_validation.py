@@ -7,7 +7,7 @@ from base.analysis_segments import normalize_segmented_analysis, segment_count
 from base.product_test.config_model import SIGNAL_TYPES, execution_settings
 
 
-def validate_structure(project):
+def validate_structure(project, *, allow_empty_name=False):
     errors = []
     ids = set()
 
@@ -51,10 +51,11 @@ def validate_structure(project):
     except ValueError as error:
         errors.append(str(error))
     identity(project, "project_id", "项目")
-    text(project, "project_name", "项目")
-    text(project, "result_root_directory", "项目")
+    text(project, "project_name", "项目", optional=allow_empty_name)
     root = project["result_root_directory"]
-    if isinstance(root, str) and (not ntpath.isabs(root) or "\0" in root):
+    if not isinstance(root, str) or not root.strip():
+        errors.append("请选择保存目录。")
+    elif not ntpath.isabs(root) or "\0" in root:
         errors.append("测试结果根目录必须是有效的绝对路径")
     stations = project["stations"]
     conditions = project["conditions"]

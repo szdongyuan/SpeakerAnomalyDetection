@@ -95,6 +95,9 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             button.clicked.connect(callback)
             buttons.addWidget(button)
         buttons.addStretch()
+        self.set_default_btn = QPushButton("设为默认")
+        self.set_default_btn.setToolTip("将当前参数用于新建产品测试配置")
+        buttons.addWidget(self.set_default_btn)
         self.cancel_btn, self.save_btn = QPushButton("取消"), QPushButton("保存")
         self.save_btn.setObjectName("productProgramPrimaryButton")
         self.save_btn.setStyleSheet(
@@ -111,7 +114,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             button.setAutoDefault(False)
             button.setDefault(False)
         for button in (self.new_project_btn, self.import_project_btn, self.save_as_btn,
-                       self.delete_project_btn, self.cancel_btn, self.save_btn):
+                       self.delete_project_btn, self.set_default_btn, self.cancel_btn, self.save_btn):
             button.setMinimumHeight(36)
         self.apply_config_dialog_theme(DIALOG_STYLE)
         self.project_name_input.textEdited.connect(lambda _: self._set_dirty())
@@ -122,6 +125,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self.condition_editor.edit_execution.connect(self._edit_execution)
         self.select_result_root_btn.clicked.connect(self._select_result_root)
         self.cancel_btn.clicked.connect(self.reject)
+        self.set_default_btn.clicked.connect(self._set_as_default)
         self.save_btn.clicked.connect(lambda: self._save_project())
         install_dialog_enter_policy(self, self.save_btn)
         self._show_project(self.manager.default_project(), None)
@@ -135,6 +139,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             self.initial_load_error = str(error)
             self.status_label.setText(str(error))
             self.save_btn.setEnabled(False)
+            self.set_default_btn.setEnabled(False)
 
     @staticmethod
     def _section(text):
@@ -156,6 +161,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self.station_editor.set_project(self.project_data)
         self.condition_editor.set_project(self.project_data, self.queue_catalog)
         self.save_btn.setEnabled(True)
+        self.set_default_btn.setEnabled(True)
         self.save_as_btn.setEnabled(True)
         self._dirty = False
         self.status_label.clear()
@@ -234,7 +240,19 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
 
     def _new_project(self):
         if self._confirm_leave_changes():
-            self._show_project(self.manager.default_project(), None)
+            project, message = self.manager.new_project_from_defaults()
+            self._show_project(project, None)
+            self.status_label.setText(message)
+            self.project_name_input.setFocus()
+
+    def _set_as_default(self):
+        if self._blocked():
+            return
+        saved, message = self.manager.save_new_project_defaults(self.collect_project())
+        if saved:
+            QMessageBox.information(self, "设为默认", message)
+            return
+        QMessageBox.warning(self, "设置失败", message)
 
     def _import_project(self):
         if not self._confirm_leave_changes():
@@ -257,6 +275,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             self.status_label.setText(message)
             self.save_btn.setEnabled(False)
             self.save_as_btn.setEnabled(False)
+            self.set_default_btn.setEnabled(False)
             return True
         return bool(self.deletion_busy and self.deletion_busy())
 
@@ -320,6 +339,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             self._show_project(self.manager.default_project(), None)
             self._current_project_deleted = True
             self.save_btn.setEnabled(False)
+            self.set_default_btn.setEnabled(False)
             self.save_as_btn.setEnabled(False)
         if self.deletion_completed:
             self.deletion_completed(target)
@@ -327,6 +347,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
 
     def _project_deletion_failed(self, message):
         self._deletion_error_message = message
+        self.set_default_btn.setEnabled(False)
         self.status_label.setText(message)
         self.save_btn.setEnabled(False)
         self.save_as_btn.setEnabled(False)
