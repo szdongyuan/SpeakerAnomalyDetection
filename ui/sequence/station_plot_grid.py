@@ -21,6 +21,7 @@ from consts.ui_style_const import (
 from ui.sequence.workbench_scrollbar import WorkbenchHorizontalScrollBar
 from ui.sequence.station_plot_cell import StationPlotCell
 from ui.sequence.condition_plot_cell import ConditionPlotCell
+from ui.sequence.vibration_plot_cell import VibrationPlotCell
 from ui.sequence.condition_heatmap_cell import ConditionHeatmapCell
 from ui.sequence.workbench_plot_display import ConditionPlotDisplay, WorkbenchPlotCellDisplay
 
@@ -414,7 +415,11 @@ class StationPlotGrid(QWidget):
         for (row, column), cell in list(self._cells.items()):
             display = rows[row][column] if names[column] else empty_display
             if display.condition_plot is not None:
-                cell_type = ConditionHeatmapCell if display.condition_plot.settings['chart_type'] == 'heatmap' else ConditionPlotCell
+                settings = display.condition_plot.settings
+                if settings.get("data_source") == "recording_waveform":
+                    cell_type = VibrationPlotCell
+                else:
+                    cell_type = ConditionHeatmapCell if settings["chart_type"] == "heatmap" else ConditionPlotCell
                 self._replace_cell((row, column), cell_type(
                     display, self._content, row=row, column=column, station_name=names[column]))
                 continue
@@ -619,6 +624,9 @@ class StationPlotGrid(QWidget):
         if not isinstance(cell, ConditionPlotCell):
             raise ValueError('当前图框未配置工况分区')
         cell.set_condition_curve_data(condition_id, series, status=status, detail=detail, summaries=summaries)
+
+    def set_vibration_data(self, row, column, condition_id, values, show_rms):
+        self._cell(row, column, "set_vibration_data").set_vibration_data(condition_id, values, show_rms)
 
     def set_condition_heatmap_data(self, row, column, condition_id, heatmap, *, status='', detail=''):
         cell = self._cell(row, column, 'set_condition_heatmap_data')

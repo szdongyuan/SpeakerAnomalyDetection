@@ -7,7 +7,7 @@ import logging
 import numpy as np
 
 from base.analysis_algorithm_adapters import calculate_analysis_instance
-from base.analysis_config_validation import ai_execution_issue
+from base.analysis_config_validation import ACOUSTIC_ANALYSIS_TYPES, acoustic_channel_mismatch, ai_execution_issue
 from base.analysis_compute_context import TaskComputeContext
 from base.loudness_analysis_adapter import loudness_limit_data
 
@@ -21,7 +21,7 @@ from .wav_input import load_task_wav, resolve_calibration, sample_window
 
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
+_SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES
 
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
@@ -125,7 +125,7 @@ def _execute_instance(task, instance, samples, sample_rate, metadata, compute_co
         channel = task.channels[index]
         if channel.channel_index != index:
             raise ValueError("channels 顺序与 WAV 通道索引不一致")
-        if channel.signal_type != "sound_pressure":
+        if acoustic_channel_mismatch(instance.analysis_type, channel.signal_type):
             result["error"] = error_record(
                 stage, f"{instance.analysis_type} 尚不支持信号类型 {channel.signal_type}",
                 error_type="UnsupportedSignalType",

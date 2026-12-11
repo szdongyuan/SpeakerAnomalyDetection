@@ -10,6 +10,7 @@ CHANNEL_ARTIFACT_RE = re.compile(
     r"^CH(?P<channel>[1-9][0-9]*)(?:\((?P<label>[^)]*)\))?(?=$|_)"
 )
 CSV_ROLES = (
+    ("振动波形", "VIBRATION_WAVEFORM", False),
     ("总体声压级", "SPL", True),
     ("实时声压级", "SPL", False),
     ("频段能量", "FBA", False),

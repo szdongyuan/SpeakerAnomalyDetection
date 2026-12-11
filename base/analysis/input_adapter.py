@@ -4,7 +4,9 @@ from copy import deepcopy
 import json
 import math
 from pathlib import Path
-from base.analysis_config_validation import ai_execution_issue, sharpness_execution_issue
+from base.analysis_config_validation import (
+    ACOUSTIC_ANALYSIS_TYPES, acoustic_channel_mismatch, ai_execution_issue, sharpness_execution_issue,
+)
 
 from .contracts import (
     AnalysisBatch,
@@ -14,10 +16,6 @@ from .contracts import (
     AnalysisInstance,
     AnalysisTask,
 )
-
-
-# These existing calculation paths are acoustic, not generic vibration analyzers.
-ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
 
 
 def _fail(path, message, task_id=None, error_type="InvalidField"):
@@ -237,7 +235,7 @@ def _preparation_issues(task, task_path, station_path, analysis_path):
             add(path, kind, message)
         elif instance.analysis_type not in ACOUSTIC_ANALYSIS_TYPES:
             add(f"{path}.type", "UnsupportedAnalysisType", f"分析类型尚未接入：{instance.analysis_type}")
-        elif channel.signal_type != "sound_pressure":
+        elif acoustic_channel_mismatch(instance.analysis_type, channel.signal_type):
             selection_field = (
                 "analysis_channels" if "analysis_channels" in instance.parameters
                 else "analysis_channel"

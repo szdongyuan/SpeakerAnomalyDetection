@@ -101,7 +101,7 @@ class StreamingWavWriter:
     """
 
     def __init__(self, file_path, sample_rate=44100, channels=1, *, exclusive=False,
-                 reserved_identity=None):
+                 reserved_identity=None, subtype=WAV_PCM24_SUBTYPE):
         """
         Initialize streaming WAV writer.
 
@@ -112,6 +112,7 @@ class StreamingWavWriter:
             exclusive (bool): Create a new file in an existing directory.
             reserved_identity: Open a supervisor-reserved file and reset its contents.
         """
+        self.subtype = subtype
         self.file_path = file_path
         self.sample_rate = sample_rate
         self.channels = channels
@@ -129,6 +130,8 @@ class StreamingWavWriter:
         except ImportError:
             sf = None
 
+        if subtype == "FLOAT" and sf is None:
+            raise RuntimeError("浮点电压 WAV 需要 soundfile")
         self.use_soundfile = sf is not None
         self.sf_file = self.wave_file = self._raw_stream = None
         self._virtual_io = None
@@ -154,7 +157,7 @@ class StreamingWavWriter:
                 try:
                     self.sf_file = sf.SoundFile(
                         target, mode="w", samplerate=sample_rate, channels=channels,
-                        format="WAV", subtype=WAV_PCM24_SUBTYPE,
+                        format="WAV", subtype=self.subtype,
                     )
                 finally:
                     self._check_virtual_io()
@@ -218,7 +221,8 @@ class StreamingWavWriter:
             return
 
         try:
-            quantized = quantize_pcm24(audio_chunk)
+            quantized = (np.asarray(audio_chunk, dtype=np.float32) if self.subtype == "FLOAT"
+                         else quantize_pcm24(audio_chunk))
             if (quantized.ndim not in (1, 2)
                     or (quantized.ndim == 1 and self.channels != 1)
                     or (quantized.ndim == 2 and quantized.shape[1] != self.channels)):

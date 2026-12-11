@@ -206,7 +206,7 @@ def test_direct_factor_invalid_arguments_preserve_file(tmp_path, overrides):
 
 
 @pytest.mark.parametrize("operation", ["direct", "measured", "clear"])
-@pytest.mark.parametrize("content", ['{broken', '{"version": 4, "devices": []}'])
+@pytest.mark.parametrize("content", ['{broken', '{"version": 5, "devices": []}'])
 def test_mutation_never_overwrites_corrupt_or_unknown_registry(tmp_path, operation, content):
     path = tmp_path / "mic.json"
     path.write_text(content, encoding="utf-8")
@@ -367,7 +367,7 @@ def test_first_save_replaces_version_1_with_version_3(tmp_path):
 
 @pytest.mark.parametrize(
     "payload",
-    [{}, {"devices": []}, {"version": 1.0}, {"version": 4, "devices": []},
+    [{}, {"devices": []}, {"version": 1.0}, {"version": 5, "devices": []},
      {"version": True, "devices": []}, {"version": 2, "devices": {}}, [], None],
 )
 def test_invalid_root_or_version_raises_format_error(tmp_path, payload):

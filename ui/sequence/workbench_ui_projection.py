@@ -100,10 +100,11 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
     settings = cell.display_settings
     if settings.get('data_source') == 'simulated':
         # Explicit presentation-only data; no queue or physical channel binding.
+        channels = settings['channel_display']['display_wav_channels']
         panels = tuple(ConditionSegmentDisplay(
             condition.condition_id, condition.condition_name, durations.get(condition.condition_id),
-            tuple((ch, {1: 'X', 2: 'Y', 3: 'Z'}.get(ch, f'模拟通道{ch}'))
-                  for ch in settings['channel_display']['display_wav_channels']),
+            tuple((ch, '单轴' if len(channels) == 1 else {1: 'X', 2: 'Y', 3: 'Z'}.get(ch, f'模拟通道{ch}'))
+                  for ch in channels),
             's', settings['value_unit'], '',
         ) for condition in analysis_config.context.conditions if station_id in condition.applicable_station_ids)
         return WorkbenchPlotCellDisplay(
@@ -111,6 +112,26 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             condition_plot=ConditionPlotDisplay(settings, panels, station_id),
         ), (None,) * len(panels)
     station = next(item for item in analysis_config.context.stations if item.station_id == station_id)
+    if settings.get("data_source") == "recording_waveform":
+        selection = settings["channel_display"]
+        vibration_channels = tuple((i, ch.channel_name) for i, ch in enumerate(station.channels, 1)
+                                   if ch.signal_type == "acceleration")
+        channels = vibration_channels
+        if not selection["show_all_analyzed_channels"]:
+            channels = tuple(ch for ch in vibration_channels if ch[0] in selection["display_wav_channels"])
+        warning = ""
+        if not vibration_channels:
+            warning = "未配置振动通道"
+        elif not channels:
+            available = "、".join(f"CH{i}" for i, _ in vibration_channels)
+            warning = f"请在画板配置中选择振动通道 {available}"
+        segments = tuple(ConditionSegmentDisplay(
+            c.condition_id, c.condition_name, durations.get(c.condition_id), channels, "s", "",
+            warning,
+        ) for c in analysis_config.context.conditions if station_id in c.applicable_station_ids)
+        return WorkbenchPlotCellDisplay(title=cell.title, condition_plot=ConditionPlotDisplay(
+            settings, segments, station_id, len(channels) if settings["show_rms"] else 0,
+        )), (None,) * len(segments)
     selectable = settings.get('analysis_style') and cell.analysis_type in (
         'SPL', 'FFT', 'LOUD', 'FLUC', 'SHRP', 'ROUGH')
     preference_key = '/'.join(quote(part, safe='') for part in (

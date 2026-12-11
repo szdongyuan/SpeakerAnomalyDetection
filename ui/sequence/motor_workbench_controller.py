@@ -25,6 +25,7 @@ from base.motor_daily_records import DailyRecordSummary
 from base.motor_daily_wav_records import DailyWavRecord
 from base.record_analysis_reference import RecordAnalysisReference
 from base.workbench_config_values import WorkbenchChannel, WorkbenchCondition
+from base.recording_device_state import recording_device_ref
 from base.workbench_round_counter import WorkbenchRoundCounter
 from base.workbench_wav_details_store import WavDetailsRow, WorkbenchWavDetailsSnapshot
 from base.workbench_wav_state import WorkbenchWavState
@@ -595,7 +596,7 @@ class MotorWorkbenchController:
             self.refresh_recording_state()
 
     def is_saving_recording(self, path):
-        return (path in self._registering_wavs or
+        return (path in self._registering_wavs or self._plot_presenter.waveforms.uses_path(path) or
                 any(Path(context["wav_path"]) == path for context in self._analysis_tasks.values()))
 
     def _authenticated_analysis_payload(self, event, context):
@@ -830,6 +831,7 @@ class MotorWorkbenchController:
         if self._analysis_closing:
             return
         self._analysis_closing = True
+        self._plot_presenter.waveforms.configure()
         if self._record_analysis is not None:
             self._record_analysis.begin_shutdown()
         self._analysis_service.shutdown()
@@ -1236,6 +1238,8 @@ class MotorWorkbenchController:
             ) for station in result.stations},
         ):
             self._refresh_live_wav_details(datetime.now().date())
+        if attempt.configuration_revision == self._configuration_revision:
+            self._plot_presenter.waveforms.submit(result)
         paths = tuple(Path(station.path) for station in result.stations)
         self._registering_wavs.update(paths)
 
@@ -1354,6 +1358,20 @@ class MotorWorkbenchController:
 
     def get_recording_config(self):
         return self._applied_config.recording if self._applied_config is not None else None
+
+    def vibration_only_inputs(self, device):
+        """Physical inputs used exclusively for acceleration in the active product."""
+        config = self.get_recording_config()
+        reference = recording_device_ref(device)
+        if not reference or not self._configuration_valid or config is None:
+            return frozenset()
+        uses = {}
+        for station in config.context.stations:
+            for channel in station.channels:
+                hardware = channel.hardware_channel
+                if hardware.device_ref == reference:
+                    uses.setdefault(hardware.physical_channel_index, set()).add(channel.signal_type)
+        return frozenset(index for index, types in uses.items() if types == {"acceleration"})
 
     def get_analysis_config(self):
         return self._applied_config.analysis if self._applied_config is not None else None

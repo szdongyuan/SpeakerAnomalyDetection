@@ -176,8 +176,14 @@ def _ve_request(request):
     if request.station_group is not None:
         for station in request.station_group.stations:
             validate_metadata(station.calibration_metadata, station.physical_channels, station.station_id)
+            if station.calibration_metadata["schema_version"] == 3:
+                recorded = station.calibration_metadata["recorded_channels"]
+                if any(meta["signal_type"] != ch.signal_type for meta, ch in zip(recorded, station.channels)):
+                    raise ValueError("station waveform metadata must match the mapped signal types")
     elif request.purpose == "main" or request.calibration_metadata is not None:
         validate_metadata(request.calibration_metadata, request.channels)
+        if request.calibration_metadata["schema_version"] == 3:
+            raise ValueError("振动电压文件需要工位通道映射")
 
 
 @dataclass(frozen=True)

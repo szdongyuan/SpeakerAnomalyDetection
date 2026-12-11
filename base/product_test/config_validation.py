@@ -3,6 +3,7 @@
 import ntpath
 from uuid import UUID
 
+from base.analysis_config_validation import acoustic_channel_mismatch
 from base.product_test.config_model import SIGNAL_TYPES, execution_settings
 from consts.product_test_project_consts import PRODUCT_CONDITION_FIELDS
 
@@ -141,8 +142,11 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False, mi
         affected_items = {}
         for name in info["analysis_items"]:
             item = analyses[name]
-            if item.get("type") == "Excel":
+            analysis_type = item.get("type")
+            if analysis_type == "Excel":
                 continue
+            if analysis_type == "LOUDNESS":
+                analysis_type = "LOUD"
             try:
                 columns = selected_wav_channels(item)
             except ValueError as error:
@@ -164,8 +168,13 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False, mi
                     if allow_unassigned_channels and signal_type == "":
                         continue
                     types.add(signal_type)
-                    if item.get("type") in {"SPL", "LOUD", "LOUDNESS"} and signal_type != "sound_pressure":
-                        errors.append(f"{label}需要声学信号")
+                    if acoustic_channel_mismatch(analysis_type, signal_type):
+                        channel_note = " 是振动通道" if signal_type == "acceleration" else ""
+                        fft_note = "当前 FFT 暂不支持振动频谱。" if analysis_type == "FFT" and channel_note else ""
+                        errors.append(
+                            f"{loc}/{name}/{station['station_name']}：CH{column + 1}{channel_note}。"
+                            f"该分析项需要声学信号，请选择麦克风通道。{fft_note}"
+                        )
                 if len(types) > 1:
                     errors.append(f"{loc}/{name} WAV第{column + 1}通道在适用工位的信号类型不一致")
                 if absent_stations:

@@ -604,11 +604,12 @@ def test_registry_error_disables_calibration_dialog_actions(qapp, error):
     assert dialog.isVisible() is False
 
 
-def test_calibration_dialog_embeds_input_without_tabs(qapp):
+def test_calibration_dialog_embeds_input_and_optional_sensitivity_without_tabs(qapp):
     dialog = CalibrationWindow(input_device=DEVICE, input_channels=[0, 1])
     try:
         assert not dialog.findChildren(QTabWidget)
         assert not dialog.findChildren(QTabBar)
+        assert dialog.input_cal_wnd.save_sensitivity_btn.text() == "保存"
         panel = dialog.input_cal_wnd.parentWidget()
         assert isinstance(panel, QGroupBox)
         assert panel.title() == ""

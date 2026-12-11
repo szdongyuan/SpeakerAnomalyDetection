@@ -151,6 +151,63 @@ def test_original_queue_rejects_incompatible_or_missing_station_channel(editor, 
     assert path.read_bytes() == before
 
 
+def test_save_as_same_filename_validates_only_products_using_target_file(editor, tmp_path):
+    widget, original, project = editor
+    copy_path = tmp_path / "copies" / original.name
+    copy_path.parent.mkdir()
+    original_bytes = original.read_bytes()
+    item = widget.select_list.config[0].analysis_list["声压级"]
+    item["analysis_channels"] = [1]
+
+    assert widget._save_queue_once(str(original), explicit=True) == "failed"
+    assert widget._save_queue_once(str(copy_path), explicit=True) == "saved"
+    assert original.read_bytes() == original_bytes
+    registry = json.loads(Path(widget.reference_scanner.queue_registry_path).read_text(encoding="utf-8"))
+    copy_alias = f"{original.stem} (2)"
+    assert Path(registry[original.stem]) == original
+    assert Path(registry[copy_alias]) == copy_path
+
+    project["conditions"][0]["test_queue"] = copy_alias
+    assert widget._save_queue_once(str(copy_path), explicit=True) == "failed"
+    item["analysis_channels"] = [0]
+    assert widget._save_queue_once(str(copy_path), explicit=True) == "saved"
+
+
+@pytest.mark.parametrize(("kind", "name"), [
+    ("SPL", "声压级"), ("FFT", "频谱"), ("FBA", "倍频程"), ("Spec", "时频谱"),
+    ("LOUD", "响度"), ("SHRP", "尖锐度"), ("ROUGH", "粗糙度"), ("FLUC", "波动度"),
+])
+def test_queue_save_checks_current_vibration_mapping(editor, monkeypatch, kind, name):
+    widget, path, project = editor
+    seq = widget.select_list.config[0]
+    seq.analysis_list.clear()
+    seq.analysis_list[name] = {"type": kind, "analysis_channels": [0, 1]}
+    seq.display_sequence = [name]
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _, title, text: warnings.append(text))
+    original = path.read_bytes()
+    assert widget._save_queue_once(str(path), explicit=True) == "failed"
+    assert name in warnings[-1] and "CH2 是振动通道" in warnings[-1]
+    assert "麦克风通道" in warnings[-1]
+    if kind == "FFT":
+        assert "暂不支持振动频谱" in warnings[-1]
+    assert path.read_bytes() == original
+
+    for station in project["stations"]:
+        station["channels"][1]["signal_type"] = "sound_pressure"
+    assert widget._save_queue_once(str(path), explicit=True) == "saved"
+    saved = path.read_bytes()
+    project["stations"][0]["channels"][1]["signal_type"] = "acceleration"
+    assert widget._save_queue_once(str(path), explicit=True) == "failed"
+    assert "CH2 是振动通道" in warnings[-1]
+    assert path.read_bytes() == saved
+
+    # A standalone queue has no station mapping to check for CH2.
+    project["conditions"].clear()
+    seq.analysis_list[name]["analysis_channels"] = [1]
+    assert widget._save_queue_once(str(path), explicit=True) == "saved"
+
+
 @pytest.mark.parametrize("mapped", [False, True, "placeholder"])
 def test_queue_save_does_not_require_completed_parent_product(editor, mapped):
     widget, path, project = editor

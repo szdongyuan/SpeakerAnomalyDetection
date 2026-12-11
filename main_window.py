@@ -438,6 +438,7 @@ class MainWindow(QMainWindow):
         self._workbench_archive_close_state = "new"
         self._workbench_archive_close_check.connect(self._finish_workbench_archive_close_check, Qt.QueuedConnection)
         self._workbench_archive_bridge.idle.connect(self._resume_close_after_workbench_archive)
+        self._workbench_archive_bridge.csv_failed.connect(self._report_recording_write_error, Qt.QueuedConnection)
         controller.bind_recording(WorkbenchRecordingPorts(
             bridge=self.recording_bridge, device=device,
             hardware_available=lambda snapshot: (
@@ -1351,6 +1352,9 @@ class MainWindow(QMainWindow):
             calibration_options = dict(ve_profile_store=self.ve_profile_store,
                                        ve_calibration_store=self.ve_calibration_store,
                                        test_full_scale_peak_volts=peak)
+        controller = getattr(self, "workbench_controller", None)
+        if controller is not None:
+            calibration_options["vibration_inputs"] = controller.vibration_only_inputs(input_device)
         dlg = CalibrationWindow(
             input_device=input_device,
             input_channels=self.mic_channels,

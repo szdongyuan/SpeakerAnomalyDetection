@@ -502,7 +502,7 @@ def operations(kind, profiles, calibrations):
 @pytest.mark.parametrize("kind", ["profile", "calibration"])
 @pytest.mark.parametrize("bad_root", [
     None, [], {}, {"devices": {}}, {"schema_version": 1},
-    {"schema_version": 3, "devices": {}},
+    {"schema_version": 4, "devices": {}},
     {"schema_version": True, "devices": {}},
     {"schema_version": 1.0, "devices": {}},
     {"schema_version": "1", "devices": {}},

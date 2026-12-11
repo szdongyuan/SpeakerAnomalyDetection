@@ -19,7 +19,6 @@ def validate_queue_save(payload, path, manager, drafts=(), *, missing_by_product
     key = os.path.normcase(os.path.abspath(path))
     catalog = manager.load_queue_catalog()
     names = {name for name, info in catalog.items() if os.path.normcase(os.path.abspath(info["path"])) == key}
-    names.add(os.path.splitext(os.path.basename(path))[0])
     for name in names:
         catalog[name] = queue_info_from_data(path, payload)
     projects = [(d.data, True) for d in drafts]

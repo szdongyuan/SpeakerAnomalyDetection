@@ -23,7 +23,7 @@ def test_archive_runs_off_gui_thread_and_delivers_once_on_gui(qt_app, caplog, er
     entered, release = Event(), Event()
     writer_calls, results, timer_calls = [], [], []
     gui_thread = get_ident()
-    completion = SimpleNamespace(request_id="request")
+    completion = SimpleNamespace(request_id="request", stations=())
     recorded_on = date(2026, 11, 9)
 
     def save(*args):
@@ -84,6 +84,26 @@ def test_thread_start_error_leaves_archive_bridge_idle(monkeypatch):
     assert not results
 
 
+def test_csv_failure_still_registers_wavs_and_exports_other_stations(qt_app, monkeypatch):
+    stations = tuple(SimpleNamespace(station_id=i, path=f"{i}.wav") for i in ("one", "two"))
+    completion = SimpleNamespace(request_id="request", stations=stations)
+    exported, registered, callbacks = [], [], []
+
+    def write_csv(station):
+        if station is stations[0]:
+            raise OSError("disk full")
+        exported.append(station)
+
+    monkeypatch.setattr(module, "save_vibration_csv", write_csv)
+    bridge = module.WorkbenchRecordingArchiveBridge(SimpleNamespace(save=lambda *args: registered.append(args[0])))
+    errors = QSignalSpy(bridge.csv_failed)
+    bridge.submit(completion, "电机", date.today(), lambda *args: callbacks.append(args))
+    _wait_for_qt(lambda: not bridge.pending)
+    assert exported == [stations[1]] and registered == [completion]
+    assert callbacks == [("request", None)]
+    assert len(errors) == 1 and "one" in errors[0][0] and "disk full" in errors[0][0]
+
+
 def test_another_recording_can_register_while_first_is_busy(qt_app):
     entered, release = Event(), Event()
     completed = []
@@ -95,7 +115,7 @@ def test_another_recording_can_register_while_first_is_busy(qt_app):
 
     bridge = module.WorkbenchRecordingArchiveBridge(SimpleNamespace(save=save))
     def submit(key):
-        bridge.submit(SimpleNamespace(request_id=key), "product", date.today(),
+        bridge.submit(SimpleNamespace(request_id=key, stations=()), "product", date.today(),
                       lambda request_id, error: completed.append((request_id, error)))
 
     submit("first")
@@ -113,7 +133,7 @@ def test_another_recording_can_register_while_first_is_busy(qt_app):
 def test_consumer_failure_is_logged_and_bridge_signals_idle(qt_app, caplog):
     bridge = module.WorkbenchRecordingArchiveBridge(SimpleNamespace(save=lambda *_: None))
     idle = QSignalSpy(bridge.idle)
-    completion = SimpleNamespace(request_id="request")
+    completion = SimpleNamespace(request_id="request", stations=())
     error = ValueError("result consumer failed")
 
     def fail_consumer(_request_id, _failure):

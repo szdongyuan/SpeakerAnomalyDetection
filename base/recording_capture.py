@@ -111,6 +111,12 @@ class RecordingCapture:
         self._on_retry = on_retry
         self._native_stream = None
         self._writer_factory = writer_factory
+        self._float_station_names = {
+            plan.filename for plan in (request.station_group.stations if request.station_group else ())
+            if plan.calibration_metadata is not None and plan.calibration_metadata.get("schema_version") == 3
+            and plan.calibration_metadata.get("storage_type") == "FLOAT"
+            and plan.calibration_metadata.get("backend") == VE_BACKEND
+        }
         self._metadata_appender = metadata_appender
         self._blocksize = blocksize
         queue_options = {} if queue_seconds is None else {"seconds": queue_seconds}
@@ -458,7 +464,7 @@ class RecordingCapture:
                         pass
 
     def _create_writer(self, path, *, sample_rate, channels):
-        options = {}
+        options = {"subtype": "FLOAT"} if os.path.basename(path) in self._float_station_names else {}
         if self.stage_reservations is not None:
             options["reserved_identity"] = self.stage_reservations[path]
         elif self.request.station_group is not None and self._writer_factory is StreamingWavWriter:
@@ -1006,7 +1012,8 @@ class RecordingCapture:
 
     def _check_wav(self, path, channel_count, label, *, after_metadata=False):
         with self._finalization_file(path) as source:
-            if (source.subtype != WAV_PCM24_SUBTYPE or source.samplerate != self.request.sample_rate
+            subtype = "FLOAT" if os.path.basename(path) in self._float_station_names else WAV_PCM24_SUBTYPE
+            if (source.subtype != subtype or source.samplerate != self.request.sample_rate
                     or source.channels != channel_count or len(source) != self.written_frames
                     or (self._station_output is not None and source.format != "WAV")):
                 message = ("WAV audio became invalid during metadata finalization" if after_metadata

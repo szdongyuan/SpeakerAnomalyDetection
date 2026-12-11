@@ -1,4 +1,4 @@
-"""Closed VE v1/v2 voltage/calibration schemas, independent of current registries.
+"""Closed VE voltage/calibration and vibration waveform schemas, independent of current registries.
 
 Validation accepts frozen Mapping snapshots and returns owned JSON-ready data.
 Historical file rates are positive integers, independent of acquisition bounds.
@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime
 import math
 
+from base.core_algorithm.vibration.acceleration import validate_sensitivity
+from consts.wav_format_consts import PCM24_SCALE, WAV_PCM24_SUBTYPE
 from base.vkinging_input import (
     normalize_model, validate_device_snapshot, validate_input_config, validate_physical_channel,
     validate_physical_channels, validate_voltage_range,
@@ -50,7 +52,7 @@ def _calibration(value, *, schema_version):
     parsed = datetime.fromisoformat(timestamp)
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("calibrated_at must include a UTC offset")
-    if schema_version == 2 and all(
+    if schema_version >= 2 and all(
         value[field] is None for field in ("standard_spl", "sample_rate", "duration_seconds")
     ):
         return dict(value)
@@ -64,11 +66,15 @@ def _calibration(value, *, schema_version):
 
 def validate_ve_wav_metadata(payload):
     """Return an independent snapshot in its input version; never repair it."""
-    _fields(payload, ("schema_version", "backend", "acquisition", "recorded_channels"),
+    waveform = isinstance(payload, Mapping) and payload.get("schema_version") == 3
+    storage = {"storage_type": payload.get("storage_type")} if waveform else {}
+    _fields(payload, (*storage, "schema_version", "backend", "acquisition", "recorded_channels"),
             "VE metadata")
     schema_version = payload["schema_version"]
-    if type(schema_version) is not int or schema_version not in (1, VE_WAV_SCHEMA_VERSION):
+    if type(schema_version) is not int or schema_version not in (1, VE_WAV_SCHEMA_VERSION, 3):
         raise ValueError("unsupported VE schema_version")
+    if waveform and payload["storage_type"] not in ("FLOAT", WAV_PCM24_SUBTYPE):
+        raise ValueError("voltage waveform storage_type must be FLOAT or PCM_24")
     calibrated_source = "measured" if schema_version == 1 else "calibrated"
     if payload["backend"] != VE_BACKEND:
         raise ValueError(f"backend must be {VE_BACKEND}")
@@ -91,7 +97,24 @@ def validate_ve_wav_metadata(payload):
     normalized_channels = []
     indices, physical_channels = set(), set()
     for channel in channels:
-        _fields(channel, ("wav_channel_index", "physical_input_channel", "factor_source",
+        extra = {}
+        if schema_version == 3:
+            kind = channel.get("signal_type") if isinstance(channel, Mapping) else None
+            if kind not in ("acceleration", "sound_pressure"):
+                raise ValueError("invalid waveform channel signal_type")
+            sensitivity = channel.get("sensitivity")
+            if kind == "acceleration" and channel.get("factor_source") != "none":
+                raise ValueError("acceleration channel cannot have a pressure calibration")
+            if kind == "sound_pressure" and sensitivity is not None:
+                raise ValueError("sound pressure channel cannot have accelerometer sensitivity")
+            extra = {"signal_type": kind, "sensitivity": (
+                validate_sensitivity(sensitivity) if sensitivity is not None else None)}
+            if kind == "acceleration" and payload["storage_type"] == WAV_PCM24_SUBTYPE:
+                step = _number(channel.get("volts_per_count"), "volts_per_count", positive=True)
+                if step != acquisition["range_max"] / PCM24_SCALE:
+                    raise ValueError("volts_per_count does not match the recorded voltage range")
+                extra["volts_per_count"] = step
+        _fields(channel, (*extra, "wav_channel_index", "physical_input_channel", "factor_source",
                           "calibrated", "v2pa_factor", "calibration"), "channel")
         index = channel["wav_channel_index"]
         if type(index) is not int or index < 0 or index in indices:
@@ -117,13 +140,15 @@ def validate_ve_wav_metadata(payload):
         normalized_channels.append({
             "wav_channel_index": index, "physical_input_channel": physical,
             "factor_source": source, "calibrated": channel["calibrated"],
-            "v2pa_factor": factor, "calibration": calibration,
+            "v2pa_factor": factor, "calibration": calibration, **extra,
         })
+    if schema_version == 3 and not any(ch["signal_type"] == "acceleration" for ch in normalized_channels):
+        raise ValueError("voltage waveform metadata requires an acceleration channel")
     if indices != set(range(len(channels))):
         raise ValueError("wav_channel_index must be contiguous from zero")
     return {
         "schema_version": schema_version, "backend": VE_BACKEND,
-        "acquisition": dict(acquisition), "recorded_channels": normalized_channels,
+        "acquisition": dict(acquisition), "recorded_channels": normalized_channels, **storage,
     }
 
 
@@ -185,6 +210,8 @@ def resolve_ve_wav_channel_v2pa_factor(metadata, wav_channel_index):
         return VEWavCalibrationResolution(None, "invalid", "invalid WAV channel index")
     channel = next(item for item in normalized["recorded_channels"]
                    if item["wav_channel_index"] == wav_channel_index)
+    if channel.get("signal_type") == "acceleration":
+        return VEWavCalibrationResolution(None, "invalid", "acceleration channel has no Pa/V factor")
     if channel["factor_source"] == "none":
         return VEWavCalibrationResolution(1.0, "none", "uncalibrated voltage data; no calibrated Pa/V")
     return VEWavCalibrationResolution(channel["v2pa_factor"], "calibrated")
