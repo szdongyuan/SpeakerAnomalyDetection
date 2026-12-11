@@ -1,12 +1,28 @@
 """Shared conditions and station applicability; queue dialogs remain unchanged."""
-from PyQt5.QtCore import Qt, QPoint, pyqtSignal
+from PyQt5.QtCore import Qt, QPoint, QSignalBlocker, pyqtSignal
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QMenu, QLabel, QCheckBox, QWidgetAction,
+    QStyle, QStyleOptionButton,
 )
 from base.product_test.config_model import new_condition, execution_settings
 from ui.queue_display import queue_display_name, queue_display_options
 from ui.product_test.style import CONTROL_STYLE, SELECTOR_STYLE, STATION_MENU_STYLE, TABLE_STYLE
+
+
+class _StationCheckBox(QCheckBox):
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def fit_name(self, name, row_width):
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.rect.setWidth(row_width)
+        contents = self.style().subElementRect(QStyle.SE_CheckBoxContents, option, self)
+        label = self.fontMetrics().elidedText(name, Qt.ElideRight, contents.width())
+        self.setText(label.replace("&", "&&"))
+        self.setAccessibleName(name)
+        self.setToolTip(name if label != name else "")
 
 
 class StationSelection(QComboBox):
@@ -20,16 +36,25 @@ class StationSelection(QComboBox):
         self.addItem("")
         self.menu = QMenu(self)
         self.menu.setStyleSheet(STATION_MENU_STYLE)
+        self.select_all = _StationCheckBox("全选工位", self.menu)
+        self.select_all.setObjectName("stationSelectAll")
+        header_action = QWidgetAction(self.menu)
+        header_action.setDefaultWidget(self.select_all)
+        self.menu.addAction(header_action)
+        self.select_all.clicked.connect(self._toggle_all)
+        self.station_actions = []
+        selected = set(condition["applicable_station_ids"])
         for station in stations:
             action = QWidgetAction(self.menu)
             action.setText(station["station_name"])
             action.setData(station["station_id"])
             action.setCheckable(True)
-            action.setChecked(station["station_id"] in condition["applicable_station_ids"])
-            checkbox = QCheckBox(station["station_name"], self.menu)
+            action.setChecked(station["station_id"] in selected)
+            checkbox = _StationCheckBox(station["station_name"], self.menu)
             checkbox.setChecked(action.isChecked())
             action.setDefaultWidget(checkbox)
             self.menu.addAction(action)
+            self.station_actions.append(action)
             checkbox.toggled.connect(action.setChecked)
             action.toggled.connect(checkbox.setChecked)
             action.toggled.connect(self._changed)
@@ -37,17 +62,35 @@ class StationSelection(QComboBox):
         self._label()
 
     def showPopup(self):
-        self.menu.setMinimumWidth(self.width())
+        self.menu.setFixedWidth(self.width())
+        row_width = self.width() - 2 * self.menu.style().pixelMetric(QStyle.PM_MenuPanelWidth, None, self.menu)
+        for action in self.station_actions:
+            action.defaultWidget().fit_name(action.text(), row_width)
         self.menu.popup(self.mapToGlobal(QPoint(0, self.height())))
 
     def _label(self):
-        names = [a.text() for a in self.menu.actions() if a.isChecked()]
+        names = [a.text() for a in self.station_actions if a.isChecked()]
+        total = len(self.station_actions)
+        if not names:
+            state = Qt.Unchecked
+        elif len(names) == total:
+            state = Qt.Checked
+        else:
+            state = Qt.PartiallyChecked
+        self.select_all.setTristate(state == Qt.PartiallyChecked)
+        self.select_all.setCheckState(state)
         text = "、".join(names) if len(names) < 3 else f"已选 {len(names)} 个工位"
         self.setItemText(0, text or "请选择适用工位")
         self.setToolTip("、".join(names))
 
+    def _toggle_all(self, checked):
+        for action in self.station_actions:
+            with QSignalBlocker(action):
+                action.defaultWidget().setChecked(checked)
+        self._changed()
+
     def _changed(self):
-        self.condition["applicable_station_ids"] = [a.data() for a in self.menu.actions() if a.isChecked()]
+        self.condition["applicable_station_ids"] = [a.data() for a in self.station_actions if a.isChecked()]
         self._label()
         self.changed.emit()
 
@@ -72,15 +115,21 @@ class ConditionEditor(QWidget):
         title = QLabel("工况配置")
         title.setObjectName("productProjectConditionTitle")
         bar.addWidget(title)
+        separator = QWidget(header)
+        separator.setObjectName("productProjectConditionDot")
+        separator.setFixedSize(4, 4)
+        bar.addWidget(separator, 0, Qt.AlignVCenter)
         self.execution_summary = QLabel()
+        self.execution_summary.setObjectName("productProjectExecutionSummary")
         bar.addWidget(self.execution_summary)
-        self.execution_button = QPushButton("启动与间隔…")
+        bar.addStretch()
+        self.execution_button = QPushButton("启动与间隔")
         self.execution_button.setFixedHeight(30)
         self.execution_button.clicked.connect(self.edit_execution)
         self.add_button = QPushButton('+ 添加工况')
         self.remove_button = QPushButton('删除选中工况')
-        bar.addStretch()
         bar.addWidget(self.execution_button)
+        bar.addSpacing(12)
         bar.addWidget(self.add_button)
         bar.addWidget(self.remove_button)
         for button in (self.add_button, self.remove_button):

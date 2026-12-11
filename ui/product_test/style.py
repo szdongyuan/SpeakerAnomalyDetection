@@ -27,7 +27,8 @@ STATION_MENU_STYLE = f"""
         background-color: {ui_style_const.COLOR_PANEL_BG};
         color: {ui_style_const.COLOR_TEXT};
         border: 1px solid {ui_style_const.COLOR_BORDER};
-        padding: 3px 0;
+        padding: 0;
+        menu-scrollable: 1;
     }}
     QCheckBox {{
         {CONTROL_STYLE}
@@ -37,6 +38,11 @@ STATION_MENU_STYLE = f"""
         background: transparent;
     }}
     QCheckBox:hover {{ background: {ui_style_const.COLOR_CONTROL_HOVER}; }}
+    QCheckBox#stationSelectAll {{
+        color: #52677F;
+        background: #F3F6FA;
+        border-bottom: 1px solid #DCE4EE;
+    }}
 """
 
 TABLE_STYLE = ui_style_const.product_test_program_table_style + f"""
@@ -89,6 +95,14 @@ ui_style_const.product_test_program_dialog_style
                 font-family: __UI_FONT_FAMILY__;
                 font-size: 16px;
                 font-weight: 400;
+            }
+            QWidget#productProjectConditionDot {
+                background-color: #73879F;
+                border-radius: 2px;
+            }
+            QLabel#productProjectExecutionSummary {
+                color: #475569;
+                background-color: transparent;
             }
             QPushButton#productProjectPortButton {
                 min-height: 30px;
