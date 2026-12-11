@@ -18,14 +18,20 @@ def recording_error_dialog(parent, error):
     else:
         dialog.setInformativeText(str(error) if len(str(error)) <= 240 else "录制发生错误，请检查录制设备及设置后重试。")
     dialog.setStandardButtons(QMessageBox.Ok)
-    dialog.button(QMessageBox.Ok).setText("知道了")
-    dialog.setStyleSheet(
-        "QLabel { font-family: 'Microsoft YaHei UI'; font-size: 14px; }"
-        "QLabel#qt_msgbox_label { font-size: 16px; font-weight: bold; }"
-    )
-    for label in dialog.findChildren(QLabel):
-        label.setWordWrap(True)
-        label.setMaximumWidth(520)
-    for button in dialog.buttons():
-        button.setStyleSheet("font-family: 'Microsoft YaHei UI'; font-size: 14px; min-height: 28px;")
+    confirm = dialog.button(QMessageBox.Ok)
+    confirm.setText("确定")
+    dialog.setDefaultButton(confirm)
+    dialog.setEscapeButton(confirm)
+
+    # Keep each authored line intact when it fits, using the workbench's font.
+    body = dialog.findChild(QLabel, "qt_msgbox_informativelabel")
+    if body is None:
+        return dialog
+    body.ensurePolished()
+    metrics = body.fontMetrics()
+    line_width = max((metrics.horizontalAdvance(line) for line in body.text().splitlines()), default=0)
+    width_limit = min(520, dialog.screen().availableGeometry().width() * 3 // 4)
+    body.setMinimumWidth(min(line_width + 2, width_limit))
+    body.setMaximumWidth(width_limit)
+    body.setWordWrap(True)
     return dialog
