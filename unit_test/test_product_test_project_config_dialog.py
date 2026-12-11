@@ -185,7 +185,8 @@ def test_unavailable_hardware_shows_readable_label_without_changing_binding(dial
     assert identity not in combo.toolTip()
     assert "未核实" not in combo.currentText()
     assert not editor.hardware_hint.isHidden()
-    assert "原设备" in editor.hardware_hint.text()
+    assert editor.hardware_hint.text() == "CH1、CH2 绑定了其他设备。请在下表的“硬件通道”列重新选择输入。"
+    assert combo.toolTip() == combo.currentText()
     assert dialog.collect_project() == project
     assert not dialog._dirty
 
@@ -205,6 +206,7 @@ def test_reselecting_available_channels_clears_hint_and_only_changes_selected_bi
         assert combo.toolTip() == combo.currentText()
         if row == 0:
             assert not editor.hardware_hint.isHidden()
+            assert editor.hardware_hint.text().startswith("CH2 绑定了其他设备。")
             assert dialog.collect_project()["stations"][0]["channels"][1] == original["stations"][0]["channels"][1]
     assert editor.hardware_hint.isHidden()
     assert dialog._dirty
@@ -301,6 +303,10 @@ def test_hardware_state_refresh_preserves_unsaved_edits_and_binding(dialog):
         current[0] = state
         dialog.refresh_hardware_state()
         assert f"（{label}）" in combo.currentText()
+        if state.status != "ready":
+            assert "重新选择输入" not in editor.hardware_hint.text()
+        elif label == "通道未勾选或不可用":
+            assert "绑定的输入通道当前不可用" in editor.hardware_hint.text()
         assert not combo.model().item(combo.currentIndex()).isEnabled()
         assert combo.count() == count
         assert dialog.collect_project() == original
