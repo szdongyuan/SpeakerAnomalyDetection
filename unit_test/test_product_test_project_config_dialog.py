@@ -1,7 +1,7 @@
 """UI acceptance for station mapping and shared condition configuration."""
 import copy
 import pytest
-from PyQt5.QtCore import Qt, QEventLoop, QTimer
+from PyQt5.QtCore import Qt, QEventLoop, QPoint, QTimer
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QMessageBox, QComboBox, QLineEdit, QToolButton, QPushButton
 from ui.product_test_project_config_dialog import ProductTestProjectConfigDialog
@@ -437,9 +437,28 @@ def test_placeholder_requires_type_and_hardware_before_product_save(dialog, monk
 
 def test_station_picker_updates_only_its_condition(dialog):
     picker = dialog.condition_editor.table.cellWidget(0, 2).findChild(QComboBox)
-    picker.menu.actions()[1].setChecked(False)
+    picker.station_actions[1].setChecked(False)
     assert len(dialog.project_data["conditions"][0]["applicable_station_ids"]) == 1
     assert len(dialog.project_data["conditions"][1]["applicable_station_ids"]) == 2
+
+
+def test_station_picker_keeps_width_and_full_station_name(dialog):
+    name = "总装线 & 返修线联合测试工位（加速度与声压同步采集）"
+    project = dialog.collect_project()
+    project["stations"][0]["station_name"] = name
+    dialog._show_project(project, None)
+    picker = dialog.condition_editor.table.cellWidget(0, 2).findChild(QComboBox)
+    picker.setFixedWidth(160)
+    picker.menu.setAttribute(Qt.WA_DontShowOnScreen)
+    picker.showPopup()
+    try:
+        checkbox = picker.station_actions[0].defaultWidget()
+        assert picker.menu.width() == picker.width()
+        assert checkbox.text().endswith("…")
+        assert checkbox.toolTip() == checkbox.accessibleName() == name
+        assert picker.station_actions[0].text() == name
+    finally:
+        picker.menu.hide()
 
 
 def test_station_picker_checkbox_click_updates_selection_and_label(dialog):
@@ -447,19 +466,49 @@ def test_station_picker_checkbox_click_updates_selection_and_label(dialog):
     picker.menu.setAttribute(Qt.WA_DontShowOnScreen)
     picker.showPopup()
     try:
-        action = picker.menu.actions()[1]
-        checkbox = action.defaultWidget()
+        checkbox = picker.station_actions[1].defaultWidget()
         assert checkbox.isChecked()
         QTest.mouseClick(checkbox, Qt.LeftButton)
-        assert not action.isChecked()
+        assert not checkbox.isChecked()
         assert picker.currentText() == "工位1"
         assert len(dialog.project_data["conditions"][0]["applicable_station_ids"]) == 1
         QTest.mouseClick(checkbox, Qt.LeftButton)
-        assert action.isChecked()
+        assert checkbox.isChecked()
         assert picker.currentText() == "工位1、工位2"
         assert len(dialog.project_data["conditions"][0]["applicable_station_ids"]) == 2
     finally:
         picker.menu.hide()
+
+
+def test_station_picker_select_all_tracks_partial_selection_and_saves(dialog, tmp_path):
+    project = make_project(tmp_path, station_count=4, condition_count=2)
+    ids = [station["station_id"] for station in project["stations"]]
+    project["conditions"][0]["applicable_station_ids"] = ids[:1]
+    dialog._show_project(project, None)
+    picker = dialog.condition_editor.table.cellWidget(0, 2).findChild(QComboBox)
+    updates = []
+    picker.changed.connect(lambda: updates.append(list(picker.condition["applicable_station_ids"])))
+    picker.menu.setAttribute(Qt.WA_DontShowOnScreen)
+    picker.showPopup()
+    try:
+        select_all = picker.select_all
+        assert select_all.text() == "全选工位"
+        assert select_all.checkState() == Qt.PartiallyChecked
+        for expected_ids, state in [(ids, Qt.Checked), ([], Qt.Unchecked), (ids, Qt.Checked)]:
+            QTest.mouseClick(select_all, Qt.LeftButton, pos=QPoint(12, select_all.height() // 2))
+            assert select_all.checkState() == state
+            assert picker.menu.isVisible()
+            assert [a.data() for a in picker.station_actions if a.defaultWidget().isChecked()] == expected_ids
+        assert updates == [ids, [], ids]
+        assert picker.currentText() == "已选 4 个工位"
+        last = picker.station_actions[-1].defaultWidget()
+        QTest.mouseClick(last, Qt.LeftButton, pos=QPoint(12, last.height() // 2))
+        assert select_all.checkState() == Qt.PartiallyChecked
+    finally:
+        picker.menu.hide()
+    assert dialog._save_project(close_dialog=False)
+    conditions = dialog.manager.load_project(dialog.current_file)[1]["conditions"]
+    assert [condition["applicable_station_ids"] for condition in conditions] == [ids[:-1], ids]
 
 
 def test_invalid_save_keeps_draft(dialog, monkeypatch):
