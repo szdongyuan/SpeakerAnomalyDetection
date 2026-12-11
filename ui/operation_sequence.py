@@ -29,6 +29,7 @@ from base.load_config import ConfigManager, LoadUiConfig
 from base.log_manager import LogManager
 from base.recording_defaults import RecordingDefaultsStore, recording_profile_key
 from base.sequence_queue_references import SequenceQueueReferenceScanner, queue_path_key
+from base.test_queue_catalog import resolve_queue_path
 from base.config_deletion import ConfigDeletionService
 from base.product_test_project_config import ProductTestProjectConfigManager
 from base.vkinging_recording_config import resolve_ve_recording_config
@@ -173,10 +174,12 @@ class AnalysisModelSelect(ConfigDialogBase):
                 return "默认配置"
             registry = LoadUiConfig._load_sequence_config_registry() or {}
             if using_path:
+                directory = os.path.dirname(self.reference_scanner.queue_registry_path)
+                selected = queue_path_key(using_path, directory)
                 for k, v in registry.items():
-                    if k == "using_config_path":
+                    if k == "using_config_path" or not isinstance(v, str):
                         continue
-                    if isinstance(v, str) and v.replace("\\", "/") == using_path:
+                    if queue_path_key(resolve_queue_path(v, directory), directory) == selected:
                         return str(k)
             if using_path:
                 base = os.path.splitext(os.path.basename(using_path))[0]
@@ -350,11 +353,16 @@ class AnalysisModelSelect(ConfigDialogBase):
             raise ValueError("测试队列注册表必须是对象")
         updated = dict(registry)
         registry_dir = os.path.dirname(registry_path)
-        target_key = queue_path_key(target_path, registry_dir)
-        registered = any(
-            isinstance(path, str) and queue_path_key(path, registry_dir) == target_key
-            for name, path in registry.items() if name != "using_config_path"
-        )
+        stored_path = str(target_path) if os.path.isabs(target_path) else os.path.abspath(target_path)
+        target_key = queue_path_key(stored_path, registry_dir)
+        registered = False
+        for name, path in registry.items():
+            if not isinstance(path, str) or not path:
+                continue
+            if queue_path_key(resolve_queue_path(path, registry_dir), registry_dir) == target_key:
+                updated[name] = stored_path
+                if name != "using_config_path":
+                    registered = True
         if not registered:
             base_name = os.path.splitext(os.path.basename(target_path))[0]
             alias = base_name
@@ -364,10 +372,10 @@ class AnalysisModelSelect(ConfigDialogBase):
             while alias in updated or alias == "using_config_path":
                 alias = f"{base_name} ({suffix})"
                 suffix += 1
-            updated[alias] = target_path
+            updated[alias] = stored_path
         if activate_default:
-            updated.setdefault("默认配置", target_path)
-            updated["using_config_path"] = target_path
+            updated.setdefault("默认配置", stored_path)
+            updated["using_config_path"] = stored_path
         if updated != registry and not LoadUiConfig.save_data_to_json(updated, registry_path):
             raise OSError("队列已保存，但更新测试队列注册表失败")
         self._pending_registration.discard(target_path)

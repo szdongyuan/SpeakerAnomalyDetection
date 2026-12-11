@@ -1069,7 +1069,15 @@ qmainwindow_style = _style("""
             }
 """)
 
-main_window_base_style = qlabel_style + qpushbutton_style + qmainwindow_style
+workbench_message_box_font_style = _style("""
+            QMessageBox QLabel, QMessageBox QPushButton {
+                font-family: $UI_FONT_FAMILY;
+                font-size: 16px;
+                font-weight: normal;
+            }
+""")
+
+main_window_base_style = qlabel_style + qpushbutton_style + qmainwindow_style + workbench_message_box_font_style
 
 qradiobutton_style = _style("""
             QRadioButton {

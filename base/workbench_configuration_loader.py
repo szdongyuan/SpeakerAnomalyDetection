@@ -8,6 +8,7 @@ from pathlib import Path, PureWindowsPath
 
 from base.product_test.config_model import execution_settings
 from base.recording_device_state import compatible_station_refs
+from base.test_queue_catalog import resolve_queue_path
 
 from base.recording_preview_config import resolve_recording_preview_time_mode
 from base.vkinging_input import validate_range_index
@@ -29,6 +30,14 @@ from consts.vkinging_consts import VE_RANGE_INDEX_CONFIG_KEY
 
 class WorkbenchConfigurationError(ValueError):
     """A saved workbench configuration could not be applied."""
+
+
+class MissingQueueFile(WorkbenchConfigurationError):
+    def __init__(self, queue, path):
+        self.summary = f"找不到测试队列「{queue}」。"
+        self.hint = f"请恢复队列文件 {path.name}，或在「产品测试配置」中为工况选择其他队列。"
+        self.path = path
+        super().__init__(f"{self.summary}\n{self.hint}\n文件位置：{path}")
 
 
 @dataclass(frozen=True)
@@ -260,8 +269,13 @@ def _load_queue(queue_registry, registry_path: Path, queue: str):
             f"{registry_path}: path for queue {queue!r} must be fully qualified "
             f"or relative to the registry directory: {saved_path!r}"
         )
-    path = registry_path.parent / configured_path
-    sequence = _read_json(path, f"queue {queue!r}")
+    path = Path(resolve_queue_path(saved_path, registry_path.parent))
+    try:
+        sequence = _read_json(path, f"queue {queue!r}")
+    except WorkbenchConfigurationError as exc:
+        if not isinstance(exc.__cause__, FileNotFoundError):
+            raise
+        raise MissingQueueFile(queue, path) from exc.__cause__
     if not isinstance(sequence, list) or not sequence:
         raise WorkbenchConfigurationError(f"{path}: queue {queue!r} must be a nonempty array with seq1")
 

@@ -120,7 +120,7 @@ def test_incomplete_registered_references_block_queue_deletion(files, broken):
 
 def test_missing_queue_alias_is_blocked_even_when_loader_relocates(files):
     service, products, _, queues, target = files
-    missing = target.parent.parent / "old" / target.name
+    missing = target.parent.parent / "old/ui/ui_config/analysis_sequence_config" / target.name
     write(queues, {"Q": str(missing)})
     write(products / "A.json", product("Q"))
     with pytest.raises(ConfigDeletionError, match="正在使用"):
@@ -135,7 +135,8 @@ def test_missing_queue_alias_is_blocked_even_when_loader_relocates(files):
 
 def test_relocated_reference_blocks_deleting_actual_local_file(files):
     service, products, _, queues, target = files
-    write(queues, {"Q": str(target), "old": str(target.parent.parent / "old" / target.name)})
+    old = target.parent.parent / "old/ui/ui_config/analysis_sequence_config" / target.name
+    write(queues, {"Q": str(target), "old": str(old)})
     write(products / "A.json", product("old"))
     with pytest.raises(ConfigDeletionError, match="正在使用"):
         service.delete(queue_target(service))

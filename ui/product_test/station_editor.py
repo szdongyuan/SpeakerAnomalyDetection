@@ -32,9 +32,8 @@ class StationEditor(QWidget):
         self.add_button = QPushButton("+ 添加通道")
         self.current_device_label = QLabel()
         self.current_device_label.setWordWrap(True)
-        self.hardware_hint = QLabel(
-            "部分已配置通道在当前录制设备中不可用。请在「硬件选择」中选择原设备并勾选对应输入，或在下方重新映射通道。"
-        )
+        self.hardware_hint = QLabel()
+        self.hardware_hint.setTextFormat(Qt.PlainText)
         self.hardware_hint.setWordWrap(True)
         self.hardware_hint.setStyleSheet("color: #9A6700;")
         self.hardware_hint.hide()
@@ -172,7 +171,7 @@ class StationEditor(QWidget):
 
     def _set(self, channel, key, value):
         channel[key] = value
-        if key == "hardware_channel":
+        if key in ("hardware_channel", "channel_name"):
             self._update_hardware_hint()
         self.changed.emit()
 
@@ -183,8 +182,33 @@ class StationEditor(QWidget):
                   "unselected": "未选择输入设备", "closed": "应用正在退出"}[state.status]
         self.current_device_label.setText(f"当前录制设备：{state.device_name or '—'}（{status}）")
         self.current_device_label.setToolTip(state.detail)
-        unavailable = any(state.binding_status(channel["hardware_channel"]) for channel in station["channels"])
-        self.hardware_hint.setVisible(unavailable)
+        affected = []
+        reasons = set()
+        for row, channel in enumerate(station["channels"], 1):
+            reason = state.binding_status(channel["hardware_channel"])
+            if reason:
+                affected.append(channel["channel_name"].strip() or f"WAV 第 {row} 通道")
+                reasons.add(reason)
+        self.hardware_hint.setVisible(bool(affected))
+        if not affected:
+            return
+        names = "、".join(affected[:3])
+        if len(affected) > 3:
+            names += f" 等 {len(affected)} 个通道"
+        if state.status != "ready":
+            message = f"{names} 的硬件通道暂时无法确认。"
+        else:
+            if reasons == {"未选用"}:
+                message = f"{names} 绑定了其他设备。"
+            elif reasons == {"通道未勾选或不可用"}:
+                message = f"{names} 绑定的输入通道当前不可用。"
+            else:
+                message = f"{names} 的硬件通道需要重新确认。"
+            if state.channels:
+                message += "请在下表的“硬件通道”列重新选择输入。"
+            else:
+                message += "当前设备没有可选输入。"
+        self.hardware_hint.setText(message)
 
     def _populate_hardware(self, combo, channel):
         # Device events update only this selector, never the unsaved channel mapping.
@@ -207,7 +231,7 @@ class StationEditor(QWidget):
                 combo.addItem(f"{label}（{status}）" if status else label, hw.copy())
                 selected = combo.count() - 1
                 combo.model().item(selected).setEnabled(False)
-                combo.setItemData(selected, self.hardware_hint.text() if status else label, Qt.ToolTipRole)
+                combo.setItemData(selected, combo.itemText(selected), Qt.ToolTipRole)
             combo.setCurrentIndex(selected)
             combo.setToolTip(combo.currentData(Qt.ToolTipRole) or "")
 
