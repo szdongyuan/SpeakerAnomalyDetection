@@ -582,7 +582,7 @@ def test_toolbar_product_selection_startup_empty_and_unreadable(workbench, caplo
     workbench.forbidden.assert_not_called()
 
 
-@pytest.mark.parametrize("failure", ["missing", "product", "queue", "layout", "removed", "write"])
+@pytest.mark.parametrize("failure", ["missing", "missing_queue", "product", "queue", "layout", "removed", "write"])
 def test_toolbar_product_selection_failures_restore_current_product(workbench, monkeypatch, failure):
     second, _ = _register_toolbar_product(workbench)
     window = workbench.window
@@ -593,6 +593,16 @@ def test_toolbar_product_selection_failures_restore_current_product(workbench, m
     config = controller.get_recording_config()
     if failure == "missing":
         second.unlink()
+    elif failure == "missing_queue":
+        missing_queue = workbench.files["shared"]
+        missing_queue.unlink()
+        dialogs = []
+
+        def inspect_dialog(box):
+            dialogs.append((box.windowTitle(), box.text(), box.informativeText(), box.detailedText()))
+            return QMessageBox.Ok
+
+        monkeypatch.setattr(QMessageBox, "exec_", inspect_dialog)
     elif failure in ("product", "queue", "layout"):
         path = {"product": second, "queue": workbench.files["shared"], "layout": workbench.files["layout"]}[failure]
         path.write_text("{", encoding="utf-8")
@@ -610,8 +620,14 @@ def test_toolbar_product_selection_failures_restore_current_product(workbench, m
     assert combo.currentData() == workbench.files["product"].name
     assert sequence.left_panel.get_station_data(1)["forward"] == "OK"
     assert all(len(cell.plot_widget.getPlotItem().listDataItems()) == 1 for cell in sequence.plot_grid._cells.values())
-    workbench.warning.assert_called_once()
-    assert workbench.warning.call_args.args[2]
+    if failure == "missing_queue":
+        (title, summary, hint, details), = dialogs
+        assert title == "无法切换使用配置" and "找不到测试队列" in summary
+        assert "产品测试配置" in hint and str(missing_queue) not in summary + hint
+        assert str(missing_queue) in details
+    else:
+        workbench.warning.assert_called_once()
+        assert workbench.warning.call_args.args[2]
     workbench.forbidden.assert_not_called()
 
 

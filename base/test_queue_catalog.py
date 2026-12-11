@@ -1,6 +1,7 @@
 """Existing queue catalog and summaries shared by configuration consumers."""
 import os
 import math
+from pathlib import Path
 from base.load_config import LoadUiConfig
 from base.analysis_config_validation import validate_analysis_config
 from base.recording_preview_config import resolve_recording_preview_time_mode
@@ -8,19 +9,16 @@ from consts import error_code
 from consts.product_test_project_consts import LIMIT_RULE_ANALYSIS_TYPES
 
 def resolve_queue_path(registered_path, registry_dir):
-    if not os.path.isabs(registered_path):
-        return os.path.abspath(os.path.join(registry_dir, registered_path))
-    absolute_path = os.path.abspath(registered_path)
-    if os.path.isfile(absolute_path):
-        return absolute_path
-    file_name = os.path.basename(absolute_path)
-    for candidate in (
-        os.path.join(registry_dir, file_name),
-        os.path.join(os.path.dirname(registry_dir), file_name),
-    ):
-        if os.path.isfile(candidate):
-            return os.path.abspath(candidate)
-    return absolute_path
+    path = Path(os.path.abspath(os.path.join(registry_dir, registered_path)))
+    if os.path.isabs(registered_path) and not path.exists():
+        # A copied installation can still refer to its former queue directory.
+        # Preserve its subdirectories; an external file with the same name is unrelated.
+        for parent in path.parents:
+            if parent.match("ui/ui_config/analysis_sequence_config"):
+                return os.path.abspath(Path(registry_dir) / path.relative_to(parent))
+        if path.match("ui/ui_config/sequence_config.json"):
+            return os.path.abspath(Path(registry_dir).parent / path.name)
+    return str(path)
 
 def load_queue_info(file_path):
     load_code, queue_data = LoadUiConfig.load_data_from_json(file_path)

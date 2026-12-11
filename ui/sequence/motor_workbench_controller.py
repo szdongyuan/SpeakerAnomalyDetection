@@ -32,7 +32,7 @@ from base.workbench_wav_state import WorkbenchWavState
 from base.workbench_audio_paths import analysis_root
 from base.workbench_round_store import RoundSnapshot, WorkbenchRoundStateError
 from base.workbench_summary_store import WorkbenchSummarySnapshot
-from base.workbench_configuration_loader import WorkbenchConfiguration, WorkbenchConfigurationError
+from base.workbench_configuration_loader import MissingQueueFile, WorkbenchConfiguration, WorkbenchConfigurationError
 from base.workbench_analysis_input import (
     AnalysisRecordingContext, WorkbenchAnalysisInput, WorkbenchAnalysisInputError,
     build_analysis_payload, check_recorded_analysis_input, make_analysis_recording_context,
@@ -84,7 +84,7 @@ class WorkbenchProductSelectionPorts:
     set_enabled: Callable[[bool], None]
     is_busy: Callable[[], bool]
     is_closing: Callable[[], bool]
-    notify_error: Callable[[str], None]
+    notify_error: Callable[[str | MissingQueueFile], None]
 
 
 @dataclass(frozen=True)
@@ -387,7 +387,7 @@ class MotorWorkbenchController:
             self._product_selection.show_catalog(self._product_catalog, self._selected_product_file())
             self.refresh_product_selection_state()
 
-    def _report_product_selection_error(self, message: str) -> None:
+    def _report_product_selection_error(self, message: str | MissingQueueFile) -> None:
         logging.getLogger("core").warning("Workbench product selection: %s", message)
         self._publish_product_selection()
         self._product_selection.notify_error(message)
@@ -418,6 +418,9 @@ class MotorWorkbenchController:
                 return
             candidate = self._repository.load_candidate(file_name)
             projection = build_ui_projection(candidate.ui, candidate.analysis)
+        except MissingQueueFile as error:
+            self._report_product_selection_error(error)
+            return
         except WorkbenchConfigurationError as error:
             self._report_product_selection_error(str(error))
             return

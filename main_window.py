@@ -866,6 +866,21 @@ class MainWindow(QMainWindow):
             self.setMouseTracking(False)
             self.statusBar().setMouseTracking(False)
 
+    def _show_product_selection_error(self, error):
+        from base.workbench_configuration_loader import MissingQueueFile
+
+        if not isinstance(error, MissingQueueFile):
+            QMessageBox.warning(self, "工作台产品配置", error)
+            return
+        box = QMessageBox(QMessageBox.Warning, "无法切换使用配置", "", QMessageBox.Ok, self)
+        box.setTextFormat(Qt.PlainText)
+        box.setText(error.summary)
+        box.setInformativeText(error.hint)
+        box.setDetailedText(f"文件位置：\n{error.path}")
+        box.button(QMessageBox.Ok).setText("确定")
+        box.exec_()
+        box.deleteLater()
+
     def init_sequence_widget(self):
         # create sequence widget, and set main window layout
         main_window = QWidget()
@@ -920,7 +935,7 @@ class MainWindow(QMainWindow):
             is_closing=lambda: (
                 getattr(self, "_closing", False) or getattr(self, "_recording_close_requested", False)
             ),
-            notify_error=lambda detail: QMessageBox.warning(self, "工作台产品配置", detail),
+            notify_error=self._show_product_selection_error,
         ))
         combo = sequence.using_file_combobox
         combo.before_show_popup = controller.refresh_product_catalog

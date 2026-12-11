@@ -34,7 +34,7 @@ def editor(app, tmp_path, monkeypatch):
     monkeypatch.setattr("ui.operation_sequence.validate_queue_save", lambda *args, **kwargs: [])
     products = tmp_path / "products"
     registry = products / "registry.json"
-    queues = tmp_path / "queues.json"
+    queues = tmp_path / "registry" / "queues.json"
     target = tmp_path / "Q.json"
     payload = [{"seq1": {"acq": {"name": "录制音频", "mode": "RECORD_ONLY",
                                 "detail": {"sample_rate": 44100, "total_time": 4.0,
@@ -61,6 +61,17 @@ def editor(app, tmp_path, monkeypatch):
 def change(window):
     window.select_list.config[0].detail["sample_rate"] = 48000
     window.select_list._notify_config_changed()
+
+
+@pytest.mark.parametrize("previous", [None, "motor/noise.json"])
+def test_register_queue_inside_registry_directory_uses_absolute_path(editor, previous):
+    window, _, registry, *_ = editor
+    path = registry.parent / "motor" / "noise.json"
+    if previous:
+        write_json(registry, {"noise": previous, "默认配置": previous, "using_config_path": previous})
+    window._register_saved_queue(str(path), activate_default=True)
+    saved = json.loads(registry.read_text(encoding="utf-8"))
+    assert saved["noise"] == saved["using_config_path"] == saved["默认配置"] == str(path)
 
 
 @pytest.mark.parametrize("action", ["save", "save_as"])

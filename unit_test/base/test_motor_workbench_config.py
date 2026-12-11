@@ -37,7 +37,7 @@ def config_files(tmp_path):
     queues = tmp_path / "queues" / "sequence_config_registry.json"
     product = programs.parent / "motor.json"
     shared = queues.parent / "nested" / "shared.json"
-    empty = tmp_path / "absolute" / "empty.json"
+    empty = tmp_path / "old" / "ui" / "ui_config" / "analysis_sequence_config" / "empty.json"
     layout = tmp_path / "layout.json"
     unused = queues.parent / "unused-queue.json"
     write_json(layout, {
@@ -128,6 +128,35 @@ def register_candidate(config_files):
     registry["configs"].append({"file": candidate.name, "project_name": "电机"})
     write_json(config_files["programs"], registry)
     return candidate
+
+
+def test_candidate_finds_copied_queue_then_reports_missing_file(repository, config_files):
+    candidate = register_candidate(config_files)
+    original = config_files["empty"]
+    local = config_files["queues"].parent / original.name
+    expected = repository.load_candidate(candidate.name)
+    original.rename(local)
+
+    assert repository.load_candidate(candidate.name) == expected
+    local.unlink()
+    with pytest.raises(WorkbenchConfigurationError) as caught:
+        repository.load_candidate(candidate.name)
+    assert isinstance(caught.value.__cause__, FileNotFoundError)
+    assert "Empty" in str(caught.value)
+    assert str(local) in str(caught.value)
+
+
+def test_missing_external_queue_does_not_use_local_namesake(repository, config_files, tmp_path):
+    candidate = register_candidate(config_files)
+    registry = config_files["queues"]
+    external = tmp_path / "customer" / "empty.json"
+    entries = json.loads(registry.read_text(encoding="utf-8"))
+    entries["Empty"] = str(external)
+    write_json(registry, entries)
+    config_files["empty"].rename(registry.parent / external.name)
+    with pytest.raises(WorkbenchConfigurationError) as caught:
+        repository.load_candidate(candidate.name)
+    assert str(external) in str(caught.value)
 
 
 def test_product_catalog_preserves_order_and_file_identity(repository, config_files):
