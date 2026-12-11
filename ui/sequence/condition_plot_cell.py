@@ -490,6 +490,19 @@ class ConditionPlotCell(StationPlotCell):
         lines = [self.conditions[key].name + (f' · {status}' if self._has_condition_data(key) and status else '')]
         return lines
 
+    def _empty_condition_text(self, key, status):
+        return '配置不匹配' if self.conditions[key].warning else status
+
+    def _channel_summary_text(self, summary):
+        metrics = summary['metrics']
+        text = summary['channel'] + '：' + str(summary.get('judgement') or '未判定')
+        if metrics.get('overall_spl') is not None:
+            text += f'，总体 SPL {metrics["overall_spl"]:g} {metrics.get("unit", "")}'
+        for field, caption in (('overall_upper_limit', '总体上限'), ('overall_lower_limit', '总体下限')):
+            if metrics.get(field) is not None:
+                text += f'，{caption} {metrics[field]:g}'
+        return text
+
     def _position_labels(self, *_):
         view = self.plot_widget.getViewBox()
         rect = self.plot_widget.mapFromScene(view.sceneBoundingRect()).boundingRect()
@@ -526,19 +539,10 @@ class ConditionPlotCell(StationPlotCell):
                 height = 18 * len(values)
             overall.setGeometry(int(left), label.geometry().bottom() + 13, width, height)
             overall.setVisible(bool(values) and width > 0)
-            summary_text = []
-            for summary in summaries:
-                metrics = summary['metrics']
-                text = summary['channel'] + '：' + str(summary.get('judgement') or '未判定')
-                if metrics.get('overall_spl') is not None:
-                    text += f'，总体 SPL {metrics["overall_spl"]:g} {metrics.get("unit", "")}'
-                for field, caption in (('overall_upper_limit', '总体上限'), ('overall_lower_limit', '总体下限')):
-                    if metrics.get(field) is not None:
-                        text += f'，{caption} {metrics[field]:g}'
-                summary_text.append(text)
+            summary_text = [self._channel_summary_text(summary) for summary in summaries]
             label.setToolTip('\n'.join([self.conditions[key].name, *summary_text, detail]).strip())
             empty = self.empty_labels[key]
-            empty.setText('配置不匹配' if self.conditions[key].warning else status)
+            empty.setText(self._empty_condition_text(key, status))
             if (self.channel_selector is not None and not self.conditions[key].warning and
                     not any(ch in self.channel_selector.selected for ch, _ in self.conditions[key].channels)):
                 empty.setText('此工况未选该通道')

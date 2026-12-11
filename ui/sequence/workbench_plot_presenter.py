@@ -3,12 +3,14 @@
 import logging
 
 from ui.sequence.workbench_plot_results import build_condition_result
+from ui.sequence.vibration_waveform import WaveformPresenter
 from ui.sequence.workbench_plot_demo import simulated_rms_series
 
 
 class WorkbenchPlotPresenter:
     def __init__(self, grid):
         self._grid = grid
+        self.waveforms = WaveformPresenter(grid, self.matches_request)
         self._targets = []
         self._demo_targets = []
         self._request_ids = {}
@@ -18,6 +20,7 @@ class WorkbenchPlotPresenter:
     def configure(self, projection, *, invalidate_requests):
         self._targets = []
         self._demo_targets = []
+        self.waveforms.configure()
         if invalidate_requests:
             self._request_ids.clear()
             self._started_request = None
@@ -27,6 +30,12 @@ class WorkbenchPlotPresenter:
         for row, cells in enumerate(projection.cells):
             for column, cell in enumerate(cells):
                 if cell.condition_plot is None:
+                    continue
+                if cell.condition_plot.settings.get("data_source") == "recording_waveform":
+                    for segment in cell.condition_plot.conditions:
+                        if segment.channels:
+                            self.waveforms.targets.append((row, column, cell.condition_plot.station_id,
+                                segment.condition_id, segment.channels, cell.condition_plot.settings["show_rms"]))
                     continue
                 if cell.condition_plot.settings.get('data_source') == 'simulated':
                     for index, segment in enumerate(cell.condition_plot.conditions):
@@ -56,7 +65,12 @@ class WorkbenchPlotPresenter:
         if self._started_request == context.request_id:
             return
         self._started_request = context.request_id
+        for row, column, _, condition, _, _ in self.waveforms.targets:
+            if starts_round or condition == context.condition_id:
+                self._grid.set_condition_state(row, column, condition,
+                    "采集中" if condition == context.condition_id else "待采集", clear=True)
         if starts_round:
+            self.waveforms.cancelled_stations.clear()
             self._request_ids.clear()
             self._batches.clear()
             for row, column, _, condition_id in self._state_targets():
@@ -66,7 +80,12 @@ class WorkbenchPlotPresenter:
         self.recording_state(context, '采集中', clear=True)
 
     def recording_state(self, context, status, detail='', *, clear=False):
-        for row, column, station_id, condition_id in self._state_targets():
+        targets = list(self._state_targets())
+        if status in ("保存中", "采集失败", "已取消"):
+            targets.extend((row, column, station, condition)
+                           for row, column, station, condition, _, _ in self.waveforms.targets
+                           if station not in self.waveforms.cancelled_stations)
+        for row, column, station_id, condition_id in targets:
             if (condition_id == context.condition_id
                     and self._request_ids.get((station_id, condition_id)) == context.request_id):
                 self._grid.set_condition_state(row, column, condition_id, status, detail, clear=clear)
@@ -80,6 +99,11 @@ class WorkbenchPlotPresenter:
         for row, column, station_id, condition_id in self._state_targets():
             if station_id in station_ids:
                 self._grid.set_condition_state(row, column, condition_id, '本轮已终止',
+                                               '请修正配置后重新开始检测')
+        self.waveforms.cancelled_stations.update(station_ids)
+        for row, column, station, condition, _, _ in self.waveforms.targets:
+            if station in station_ids:
+                self._grid.set_condition_state(row, column, condition, '本轮已终止',
                                                '请修正配置后重新开始检测')
         self._batches.clear()
 

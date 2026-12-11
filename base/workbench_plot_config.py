@@ -23,7 +23,7 @@ DEFAULT_STYLE = {
 }
 CELL_FIELDS = {
     "title", "analysis_item_name", "analysis_type", "chart_type", "channel_display",
-    "plot_style", "condition_display", "x_axis", "y_axis", "display_downsampling", "spectrogram", "value_unit", "data_source",
+    "plot_style", "condition_display", "x_axis", "y_axis", "display_downsampling", "spectrogram", "value_unit", "data_source", "show_rms",
 }
 
 
@@ -175,10 +175,10 @@ def _downsampling(data, field):
 
 def _cell(data, style, conditions, field):
     _object(data, field, CELL_FIELDS,
-            CELL_FIELDS - {"plot_style", "condition_display", "display_downsampling", "spectrogram", "value_unit", "data_source"})
+            CELL_FIELDS - {"plot_style", "condition_display", "display_downsampling", "spectrogram", "value_unit", "data_source", "show_rms"})
     for key in ("title", "analysis_item_name"):
         _text(data[key], f"{field}.{key}")
-    _choice(data["analysis_type"], ("SPL", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "Spec", "VIBRATION_RMS"), f"{field}.analysis_type")
+    _choice(data["analysis_type"], ("SPL", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "Spec", "VIBRATION_RMS", "VIBRATION_WAVEFORM"), f"{field}.analysis_type")
     _choice(data["chart_type"], ("heatmap",) if data['analysis_type'] == 'Spec' else ("line",), f"{field}.chart_type")
     if data['analysis_type'] == 'VIBRATION_RMS':
         _choice(data.get('value_unit'), ('m/s²', 'g'), f'{field}.value_unit')
@@ -208,12 +208,23 @@ def _cell(data, style, conditions, field):
             data["analysis_type"] == "FFT" or data["x_axis"]["scale"] != "linear"):
         raise ValueError(f"{field}.condition_display.x_axis_mode: 累计时间仅用于线性时间轴")
     source = data.get('data_source', 'analysis_result')
-    _choice(source, ('analysis_result', 'simulated'), f'{field}.data_source')
+    _choice(source, ('analysis_result', 'simulated', 'recording_waveform'), f'{field}.data_source')
+    waveform = source == "recording_waveform"
+    if waveform != (data["analysis_type"] == "VIBRATION_WAVEFORM"):
+        raise ValueError(f"{field}: recording_waveform requires VIBRATION_WAVEFORM")
+    if waveform:
+        _bool(data.get("show_rms", False), f"{field}.show_rms")
+        if any(data[axis]["scale"] != "linear" for axis in ("x_axis", "y_axis")):
+            raise ValueError("振动时域波形需要线性坐标轴")
+    elif "show_rms" in data:
+        raise ValueError("show_rms 仅用于振动时域波形")
     if source == 'simulated' and (data['analysis_type'] != 'VIBRATION_RMS'
                                  or channels['show_all_analyzed_channels']):
         raise ValueError(f'{field}.data_source: 模拟数据仅用于振动 RMS，且必须指定展示通道')
     settings = {key: data[key] for key in ("chart_type", "channel_display", "x_axis", "y_axis")}
     settings['data_source'] = source
+    if waveform:
+        settings['show_rms'] = data.get('show_rms', False)
     if 'value_unit' in data:
         settings['value_unit'] = data['value_unit']
     if data['analysis_type'] == 'Spec':

@@ -43,6 +43,8 @@ from base.soundcard_calibration_manager import (
     MicCalibrationIOError,
     clear_mic_channel_calibrations,
     load_mic_channel_v2pa_factors,
+    load_soundcard_vibration_channels,
+    save_soundcard_vibration_channel,
     save_mic_channel_calibration,
     save_mic_channel_factor,
 )
@@ -62,13 +64,14 @@ from ui.dialog_enter_policy import install_dialog_enter_policy
 class CalibrationWindow(ConfigDialogBase):
 
     def __init__(self, input_device=None, input_channels=None, *, recording_bridge=None,
-                 ve_profile_store=None, ve_calibration_store=None, test_full_scale_peak_volts=None):
+                 ve_profile_store=None, ve_calibration_store=None, test_full_scale_peak_volts=None, vibration_inputs=()):
         super().__init__()
         self.recording_bridge = recording_bridge
         self.ve_profile_store = ve_profile_store
         self.ve_calibration_store = ve_calibration_store
         self.test_full_scale_peak_volts = test_full_scale_peak_volts
         self.input_device = input_device
+        self.vibration_inputs = vibration_inputs
         self.input_channels = list(input_channels or [])
         self.init_ui()
         install_dialog_enter_policy(self, None)
@@ -98,6 +101,7 @@ class CalibrationWindow(ConfigDialogBase):
             ve_profile_store=self.ve_profile_store,
             ve_calibration_store=self.ve_calibration_store,
             test_full_scale_peak_volts=self.test_full_scale_peak_volts,
+            vibration_inputs=self.vibration_inputs,
         )
         input_panel = QGroupBox(self)
         input_panel.setObjectName("calibrationPanel")
@@ -132,6 +136,9 @@ class CalibrationWindow(ConfigDialogBase):
                 color: {ui_style_const.COLOR_PRIMARY};
             }}
             QGroupBox#calibrationPanel {{ border: none; padding: 0; background: transparent; }}
+            QPushButton#calibrate, QPushButton#resetCalibration {{
+                min-width: 5em; max-width: 5em;
+            }}
             QLabel#calibrationTime {{ color: {ui_style_const.COLOR_PRIMARY}; }}
             QPushButton#calibrate:enabled {{
                 color: white; background: {ui_style_const.COLOR_PRIMARY};
@@ -149,9 +156,9 @@ class CalibrationWindow(ConfigDialogBase):
         Spacers are used to adjust the spacing between the buttons in the layout.
         """
         btn_layout = QHBoxLayout()
-        self.cal_btn = QPushButton(" 校  准 ")
+        self.cal_btn = QPushButton("开始校准")
         self.cal_btn.clicked.connect(self.clicked_calibration_button)
-        self.reset_btn = QPushButton(" 重  置 ")
+        self.reset_btn = QPushButton("重置")
         self.reset_btn.clicked.connect(self.clicked_reset_button)
         cancel_btn = QPushButton(" 退  出 ")
         cancel_btn.clicked.connect(self.clicked_close_button)
@@ -159,9 +166,10 @@ class CalibrationWindow(ConfigDialogBase):
                                (cancel_btn, "exit")):
             self.input_cal_wnd.coefficient_editor.register_action(button, action)
         self.cal_btn.setObjectName("calibrate")
-        btn_layout.addWidget(self.reset_btn)
-        btn_layout.addStretch()
+        self.reset_btn.setObjectName("resetCalibration")
         btn_layout.addWidget(cancel_btn)
+        btn_layout.addStretch()
+        btn_layout.addWidget(self.reset_btn)
         btn_layout.addWidget(self.cal_btn)
         return btn_layout
 
@@ -198,8 +206,10 @@ class CalibrationWindow(ConfigDialogBase):
 
     def _sync_calibration_button_state(self, _index=None):
         enabled = self._input_calibration_controls_available()
+        panel = self.input_cal_wnd
         self.cal_btn.setEnabled(enabled)
         self.reset_btn.setEnabled(enabled)
+        panel.sensitivity_box.setEnabled(enabled and panel.vibration_readable)
         if self.input_cal_wnd._ve_input:
             self.input_cal_wnd.channel_combo_box.setEnabled(enabled)
             self.input_cal_wnd.standard_spl_i.setEnabled(enabled)
@@ -249,8 +259,9 @@ class InputCalibration(QWidget):
     calibration_availability_changed = pyqtSignal()
 
     def __init__(self, input_device=None, input_channels=None, *, recording_bridge=None,
-                 ve_profile_store=None, ve_calibration_store=None, test_full_scale_peak_volts=None):
+                 ve_profile_store=None, ve_calibration_store=None, test_full_scale_peak_volts=None, vibration_inputs=()):
         super().__init__()
+        self.vibration_inputs = frozenset(vibration_inputs)
         self.recording_bridge = recording_bridge
         self.ve_profile_store = ve_profile_store
         self.ve_calibration_store = ve_calibration_store
@@ -413,7 +424,7 @@ class InputCalibration(QWidget):
         if self._ve_input:
             self._ve_calibration_records[self.current_channel] = record
         self.saved_v2pa_factors[self.current_channel] = factor
-        self._refresh_channel_display()
+        self._refresh_channel_display(refresh_sensitivity=False)
         self.calibration_state_changed.emit(True)
         return True
 
@@ -553,6 +564,8 @@ class InputCalibration(QWidget):
         self.channel_combo_box.blockSignals(False)
         self.channel_combo_box.setEnabled(False)
         self.channel_status_label.setText(message)
+        self.sensitivity_edit.clear()
+        self.vibration_readable = False
         self._display_coefficient_context = None
         self.coefficient_editor.show_value(None, None)
         self.coefficient_editor.set_editable(False)
@@ -616,7 +629,7 @@ class InputCalibration(QWidget):
         if refresh_display:
             self._refresh_channel_display()
 
-    def _refresh_channel_display(self):
+    def _refresh_channel_display(self, *, refresh_sensitivity=True):
         if self._recording_closed:
             self._refresh_full_scale_spl_display()
             return
@@ -626,6 +639,9 @@ class InputCalibration(QWidget):
         self.coefficient_editor.show_value(self._display_coefficient_context, factor)
         self.coefficient_editor.set_editable(self._coefficient_available())
         self._refresh_full_scale_spl_display()
+        if refresh_sensitivity:
+            self._refresh_vibration_fields()
+        self.calibration_availability_changed.emit()
         if self._ve_input:
             record = self._ve_calibration_records.get(self.current_channel)
             status = record["status"] if record is not None else "none"
@@ -657,7 +673,7 @@ class InputCalibration(QWidget):
             (
                 channel
                 for channel in search_order
-                if channel not in self.saved_v2pa_factors
+                if channel not in self.saved_v2pa_factors and channel not in self.vibration_inputs
             ),
             None,
         )
@@ -694,7 +710,66 @@ class InputCalibration(QWidget):
             reminder = QLabel("更换麦克风后请清除该通道旧校准并重新校准")
             reminder.setWordWrap(True)
             layout.addWidget(reminder)
+
+        self.sensitivity_box = QGroupBox("振动标称灵敏度（选填）")
+        fields = QHBoxLayout(self.sensitivity_box)
+        self.sensitivity_edit = QLineEdit()
+        self.sensitivity_edit.setPlaceholderText("可留空")
+        self.sensitivity_unit = QComboBox()
+        self.sensitivity_unit.addItems(["mV/g", "mV/(m/s²)"])
+        self.save_sensitivity_btn = QPushButton("保存")
+        self.save_sensitivity_btn.clicked.connect(self.save_vibration_parameters)
+        fields.addWidget(self.sensitivity_edit, 1)
+        fields.addWidget(self.sensitivity_unit)
+        fields.addWidget(self.save_sensitivity_btn)
+        layout.addWidget(self.sensitivity_box)
         layout.addStretch()
+        self.vibration_readable = False
+
+    def _refresh_vibration_fields(self):
+        if not self._display_context_is_current():
+            self.sensitivity_edit.clear()
+            self.vibration_readable = False
+            return
+        try:
+            if self._ve_input:
+                record = self.ve_calibration_store.vibration_sensitivities(self.input_device).get(self.current_channel)
+            else:
+                settings = load_soundcard_vibration_channels(self.input_device).get(self.current_channel, {})
+                record = settings.get("sensitivity")
+        except (VEStoreIOError, MicCalibrationIOError, MicCalibrationFormatError, ValueError) as exc:
+            self.sensitivity_edit.clear()
+            self.sensitivity_edit.setPlaceholderText("读取失败")
+            self.sensitivity_box.setToolTip(str(exc))
+            self.vibration_readable = False
+            return
+        self.sensitivity_edit.setText(str(record["value"]) if record else "")
+        self.sensitivity_unit.setCurrentText(record["unit"] if record else "mV/g")
+        self.sensitivity_edit.setPlaceholderText("可留空")
+        self.sensitivity_box.setToolTip("")
+        self.vibration_readable = True
+
+    def save_vibration_parameters(self):
+        if not self.vibration_readable:
+            return
+        if not self._coefficient_available() or not self._display_context_is_current():
+            return
+        try:
+            value = self.sensitivity_edit.text().strip()
+            record = None
+            if value:
+                record = {"source": "nominal", "unit": self.sensitivity_unit.currentText(),
+                          "value": float(value)}
+            if self._ve_input:
+                self.ve_calibration_store.set_vibration_sensitivity(self._current_ve_device(), self.current_channel, record)
+            else:
+                settings = {"sensitivity": record}
+                save_soundcard_vibration_channel(self.input_device, self.current_channel, settings)
+        except (ValueError, VEStoreIOError, MicCalibrationFormatError, MicCalibrationIOError) as exc:
+            self.calibration_popup(False, f"振动灵敏度保存失败：{exc}")
+            return
+        self._refresh_vibration_fields()
+        self.calibration_state_changed.emit(True)
 
     def create_input_device_box(self):
         input_device_box = QGroupBox("校准输入")
@@ -1324,7 +1399,7 @@ class InputCalibration(QWidget):
         try:
             changed = clear_mic_channel_calibrations(
                 self.input_device,
-                self.input_channels,
+                [ch for ch in self.input_channels if ch == self.current_channel or ch not in self.vibration_inputs],
             )
         except (
             ValueError,

@@ -1,6 +1,6 @@
 """Independent, versioned VE profiles and channel calibrations.
 
-Profiles use schema v1; calibrations read v1/v2 and write v2.
+Profiles use v1. Microphone-only updates retain v2; nominal vibration settings use v3.
 Both documents have ``devices`` keyed by MachineId.
 Profile entries are closed input_config objects; calibration entries contain
 ``channels`` keyed by decimal physical indices, never by sampling rate.
@@ -34,6 +34,7 @@ import re
 import tempfile
 from threading import RLock
 
+from base.core_algorithm.vibration.acceleration import validate_sensitivity
 from base.vkinging_input import (
     calibration_applicability_key,
     calibration_fingerprint,
@@ -290,7 +291,7 @@ class VECalibrationStore(_JsonStore):
     """One current calibration record per MachineId and physical channel."""
 
     schema_version = VE_CALIBRATION_SCHEMA_VERSION
-    supported_versions = (1, VE_CALIBRATION_SCHEMA_VERSION)
+    supported_versions = (1, VE_CALIBRATION_SCHEMA_VERSION, 3)
 
     def __init__(self, path=None):
         if path is None:
@@ -301,15 +302,58 @@ class VECalibrationStore(_JsonStore):
         self._pending_invalidations = set()
 
     def _validate_entry(self, machine_id, entry, schema_version):
-        _fields(entry, ("channels",), "device calibration")
+        vibration = {}
+        if schema_version == 3 and isinstance(entry, Mapping) and "vibration_sensitivity" in entry:
+            _fields(entry, ("channels", "vibration_sensitivity"), "device calibration")
+            values = entry["vibration_sensitivity"]
+            if not isinstance(values, Mapping):
+                raise ValueError("vibration_sensitivity must be an object")
+            for key, record in values.items():
+                if not isinstance(key, str) or not re.fullmatch(r"0|[1-9][0-9]*", key):
+                    raise ValueError("invalid physical channel for vibration sensitivity")
+                vibration[key] = validate_sensitivity(record)
+        else:
+            _fields(entry, ("channels",), "device calibration")
         if not isinstance(entry["channels"], Mapping):
             raise ValueError("channels must be an object")
         channels = {}
         for key, record in entry["channels"].items():
             if not isinstance(key, str) or re.fullmatch(r"0|[1-9][0-9]*", key) is None:
                 raise ValueError("channel keys must be canonical nonnegative physical indices")
-            channels[key] = _validated_record(record, machine_id, int(key), schema_version)
-        return {"channels": channels}
+            channels[key] = _validated_record(record, machine_id, int(key), min(schema_version, 2))
+        result = {"channels": channels}
+        if vibration:
+            result["vibration_sensitivity"] = vibration
+        return result
+
+    def vibration_sensitivities(self, device):
+        machine_id = normalize_machine_id(device["machine_id"])
+        with self._lock:
+            entry = self._read()["devices"].get(machine_id, {})
+            return {int(key): record for key, record in entry.get("vibration_sensitivity", {}).items()}
+
+    def set_vibration_sensitivity(self, device, physical_channel, record):
+        """Update the nominal sensor parameters without changing microphone calibration."""
+        machine_id = normalize_machine_id(device["machine_id"])
+        key = str(validate_physical_channel(physical_channel))
+        record = validate_sensitivity(record) if record is not None else None
+        with self._lock:
+            registry = self._read()
+            devices = registry["devices"]
+            entry = devices.setdefault(machine_id, {"channels": {}})
+            values = entry.setdefault("vibration_sensitivity", {})
+            if record is None:
+                if key not in values:
+                    return
+                del values[key]
+            else:
+                values[key] = record
+            if not values:
+                del entry["vibration_sensitivity"]
+                if not entry["channels"]:
+                    del devices[machine_id]
+            registry["schema_version"] = 3
+            self._write(registry)
 
     def _write(self, registry, *, recalibrated_channel=None):
         """Commit all observed invalidations with this registry mutation.
@@ -324,7 +368,7 @@ class VECalibrationStore(_JsonStore):
             record = channels.get(str(channel))
             if record is not None:
                 record["status"] = "invalidated"
-        _atomic_write_json(self.path, {**registry, "schema_version": self.schema_version})
+        _atomic_write_json(self.path, {**registry, "schema_version": max(self.schema_version, registry["schema_version"])})
         self._pending_invalidations.clear()
 
     def observe(self, device):
@@ -428,7 +472,7 @@ class VECalibrationStore(_JsonStore):
             channels = registry["devices"].get(identity["machine_id"], {"channels": {}})["channels"]
             if channels.pop(str(physical_channel), None) is None:
                 return False
-            if not channels:
+            if not channels and not registry["devices"][identity["machine_id"]].get("vibration_sensitivity"):
                 del registry["devices"][identity["machine_id"]]
             self._write(registry)
             return True

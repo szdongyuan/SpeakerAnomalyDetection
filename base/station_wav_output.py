@@ -10,6 +10,7 @@ from base.recording_process_protocol import FrozenConfig
 from base.recording_quality_accumulator import RecordingQualityAccumulator
 from base.streaming_file_writer import StreamingWavWriter
 from base.workbench_recording_protocol import StationWav
+from consts.wav_format_consts import WAV_PCM24_SUBTYPE
 
 
 @dataclass
@@ -18,6 +19,7 @@ class _StationFile:
     columns: tuple[int, ...]
     quality: RecordingQualityAccumulator
     metadata: FrozenConfig | None
+    scaled_columns: tuple[int, ...]
     writer: StreamingWavWriter | None = None
 
     @property
@@ -29,6 +31,7 @@ class StationWavOutput:
     def __init__(self, request, range_max):
         self.directory = request.path
         self.sample_rate = request.sample_rate
+        self.range_max = range_max
         column_by_physical = {physical: column for column, physical in enumerate(request.channels)}
         self.files = tuple(
             _StationFile(
@@ -36,6 +39,9 @@ class StationWavOutput:
                 tuple(column_by_physical[physical] for physical in plan.physical_channels),
                 RecordingQualityAccumulator(len(plan.channels), range_max),
                 plan.calibration_metadata,
+                tuple(ch.wav_channel_index for ch in plan.channels if ch.signal_type == "acceleration")
+                if range_max is not None and plan.calibration_metadata is not None
+                and plan.calibration_metadata.get("storage_type") == WAV_PCM24_SUBTYPE else (),
             )
             for plan in request.station_group.stations
         )
@@ -71,6 +77,11 @@ class StationWavOutput:
     def write_chunk(self, block):
         for station in self.files:
             selected = block[:, station.columns]
+            for column in station.scaled_columns:
+                volts = selected[:, column]
+                if np.any(np.abs(volts) > self.range_max):
+                    raise ValueError(f"{station.label}振动电压超过录制量程 ±{self.range_max:g} V")
+                volts /= self.range_max
             try:
                 saved = station.writer.write_chunk(selected)
             except Exception as exc:
@@ -80,6 +91,11 @@ class StationWavOutput:
             if (not isinstance(saved, np.ndarray) or saved.dtype != np.float32
                     or saved.shape != selected.shape):
                 raise ValueError(f"{station.label}writer must return saved float32 samples with the retained shape")
+            if station.scaled_columns:
+                # The quality gate expects volts and applies its own range conversion.
+                saved = saved.copy()
+                for column in station.scaled_columns:
+                    saved[:, column] *= self.range_max
             station.quality.append(saved)
 
     def finalize(self, close_writer):

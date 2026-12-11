@@ -15,6 +15,7 @@ from base.vkinging_wav_metadata import (
     resolve_ve_wav_channel_v2pa_factor, validate_ve_wav_metadata,
 )
 from consts.vkinging_consts import VE_BACKEND
+from base.core_algorithm.vibration.acceleration import soundcard_vibration_parameters
 
 
 RIFF_ID = b"RIFF"
@@ -205,6 +206,8 @@ def resolve_wav_channel_v2pa_factor(
     for channel in normalized["recorded_channels"]:
         if channel["wav_channel_index"] != selected_index:
             continue
+        if channel.get("signal_type") == "acceleration":
+            raise ValueError("Cannot resolve acoustic calibration for an acceleration channel")
         if channel["calibrated"]:
             return WavCalibrationResolution(channel["v2pa_factor"], True, True)
         break
@@ -243,9 +246,9 @@ def append_owned_recording_calibration_metadata_result(
 ) -> WavCalibrationMetadataAppendResult:
     """Append without audio copying to a caller-owned, unpublished new recording.
 
-    The caller must own the path exclusively and have closed its WAV/PCM24 writer.
+    The caller must own the path exclusively and have closed its WAV writer.
     If provided, expected_file_identity identifies the writer's actual open file.
-    Only its 16-byte integer PCM24 fmt header is eligible for this fast path.
+    PCM24 is the default; legacy VK FLOAT waveforms require an IEEE FLOAT32 header.
     Existing/imported WAV editing must use append_wav_calibration_metadata_result.
     No file is deleted here. Uncertain rollback or close requires the owner to
     retire this recording, even when calibration metadata is otherwise optional.
@@ -278,7 +281,9 @@ def append_owned_recording_calibration_metadata_result(
             original_size = wav_file.tell()
             wav_file.seek(0)
             original_header = wav_file.read(RIFF_HEADER_SIZE)
-            _validate_owned_recording_metadata(wav_file, original_size, None, logger)
+            float_waveform = normalized.get("backend") == VE_BACKEND and normalized.get("storage_type") == "FLOAT"
+            format_options = {"voltage_float": True} if float_waveform else {}
+            _validate_owned_recording_metadata(wav_file, original_size, None, logger, **format_options)
             new_size = original_size + len(list_chunk)
             if new_size - 8 > MAX_RIFF_SIZE:
                 raise ValueError("RIFF size exceeds 32-bit limit")
@@ -289,7 +294,7 @@ def append_owned_recording_calibration_metadata_result(
                 _write_all(wav_file, struct.pack("<I", new_size - 8))
                 wav_file.flush()
                 os.fsync(wav_file.fileno())
-                _validate_owned_recording_metadata(wav_file, new_size, normalized, logger)
+                _validate_owned_recording_metadata(wav_file, new_size, normalized, logger, **format_options)
             except Exception as exc:
                 # File transaction boundary: arbitrary file wrappers/validation
                 # may fail after a partial write. Restore only the bytes changed
@@ -305,7 +310,7 @@ def append_owned_recording_calibration_metadata_result(
                     wav_file.seek(0)
                     if wav_file.read(RIFF_HEADER_SIZE) != original_header:
                         raise OSError("restored WAV header did not match original")
-                    _validate_owned_recording_metadata(wav_file, original_size, None, logger)
+                    _validate_owned_recording_metadata(wav_file, original_size, None, logger, **format_options)
                     rollback_succeeded = True
                 except Exception as rollback_error:
                     # Recovery is itself a file boundary. Never claim a durable
@@ -334,7 +339,7 @@ def append_owned_recording_calibration_metadata_result(
     )
 
 
-def _validate_owned_recording_metadata(wav_file, expected_size, expected_metadata, logger):
+def _validate_owned_recording_metadata(wav_file, expected_size, expected_metadata, logger, *, voltage_float=False):
     """Check exact RIFF/INFO boundaries and metadata without reading audio data."""
     if not _is_riff_wave_file(wav_file):
         raise ValueError("owned recording is not a RIFF/WAVE file")
@@ -360,13 +365,14 @@ def _validate_owned_recording_metadata(wav_file, expected_size, expected_metadat
         chunk_id, chunk_size = struct.unpack("<4sI", wav_file.read(CHUNK_HEADER_SIZE))
         chunk_end = wav_file.tell() + chunk_size + chunk_size % 2
         if chunk_id == b"fmt ":
-            if chunk_size != 16:
+            if chunk_size not in ((16, 18) if voltage_float else (16,)):
                 raise ValueError("owned recording requires the capture WAV/PCM24 fmt header")
             format_tag, channels, rate, byte_rate, block_align, bits = struct.unpack(
                 "<HHIIHH", wav_file.read(16),
             )
-            if (format_tag != 1 or bits != 24 or not channels or not rate
-                    or block_align != channels * 3
+            expected_tag, expected_bits = (3, 32) if voltage_float else (1, 24)
+            if (format_tag != expected_tag or bits != expected_bits or not channels or not rate
+                    or block_align != channels * (expected_bits // 8)
                     or byte_rate != rate * block_align):
                 raise ValueError("invalid owned recording audio format")
         elif chunk_id == b"data":
@@ -608,6 +614,15 @@ def _normalize_channel(channel: Any) -> Optional[dict]:
     }
     if physical_input_channel is not None:
         normalized[PHYSICAL_INPUT_CHANNEL_FIELD] = physical_input_channel
+    if channel.get("signal_type") == "acceleration":
+        if calibrated or physical_input_channel is None or "soundcard_vibration" not in channel:
+            return None
+        record = channel["soundcard_vibration"]
+        try:
+            normalized.update(signal_type="acceleration", soundcard_vibration=(
+                soundcard_vibration_parameters(record) if record is not None else None))
+        except ValueError:
+            return None
     return normalized
 
 

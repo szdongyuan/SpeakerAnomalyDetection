@@ -271,44 +271,40 @@ class AnalysisModelSelect(ConfigDialogBase):
                     persisted = json.load(stream)
             except FileNotFoundError:
                 persisted = None
-            if payload == persisted:
-                if explicit or target_path in self._pending_registration:
-                    self._pending_registration.add(target_path)
-                    self._register_saved_queue(target_path, activate_default=activate_default)
-                self.last_persisted_payload = copy.deepcopy(payload)
-                self.dirty = False
-                return "unchanged"
-            drafts = self.parent_draft_provider() if self.parent_draft_provider else ()
-            result = self.reference_scanner.find_references(target_path, drafts=drafts)
-            if (any(seq.get("analysis_channel_basis") == "wav"
-                    for group in payload for seq in group.values())
-                    and any(issue.blocks_deletion for issue in result.issues)):
-                raise ValueError("无法完整检查产品引用，请先处理损坏或旧格式产品配置")
-            if drafts or result.references:
-                manager = ProductTestProjectConfigManager(self.reference_scanner.product_dir,
-                    self.reference_scanner.product_registry_path, self.reference_scanner.queue_registry_path)
-                missing_by_product = {}
-                problems = validate_queue_save(payload, target_path, manager, drafts,
-                                               missing_by_product=missing_by_product)
-                if any(missing_by_product.values()):
-                    self.default_logger.error("Failed to save queue %s: %s", target_path, "\n".join(problems))
-                    if explicit:
-                        self._show_missing_queue_channels(missing_by_product, result.references)
-                    return "failed"
-                if problems:
-                    raise ValueError("\n".join(problems))
-            if len(result.references) >= 2 or result.issues:
-                if not explicit:
-                    return "deferred"
-                if not self.confirm_shared_save(target_path, result):
-                    return "cancelled"
-            if not LoadUiConfig.save_sequence_config_to_json(payload, target_path):
+            changed = payload != persisted
+            if changed or explicit:
+                drafts = self.parent_draft_provider() if self.parent_draft_provider else ()
+                result = self.reference_scanner.find_references(target_path, drafts=drafts)
+                if (changed and any(seq.get("analysis_channel_basis") == "wav"
+                        for group in payload for seq in group.values())
+                        and any(issue.blocks_deletion for issue in result.issues)):
+                    raise ValueError("无法完整检查产品引用，请先处理损坏或旧格式产品配置")
+                if drafts or result.references:
+                    manager = ProductTestProjectConfigManager(self.reference_scanner.product_dir,
+                        self.reference_scanner.product_registry_path, self.reference_scanner.queue_registry_path)
+                    missing_by_product = {}
+                    problems = validate_queue_save(payload, target_path, manager, drafts,
+                                                   missing_by_product=missing_by_product)
+                    if any(missing_by_product.values()):
+                        self.default_logger.error("Failed to save queue %s: %s", target_path, "\n".join(problems))
+                        if explicit:
+                            self._show_missing_queue_channels(missing_by_product, result.references)
+                        return "failed"
+                    if problems:
+                        raise ValueError("\n".join(problems))
+                if changed and (len(result.references) >= 2 or result.issues):
+                    if not explicit:
+                        return "deferred"
+                    if not self.confirm_shared_save(target_path, result):
+                        return "cancelled"
+            if changed and not LoadUiConfig.save_sequence_config_to_json(payload, target_path):
                 raise OSError("保存配置文件失败")
-            self._pending_registration.add(target_path)
-            self._register_saved_queue(target_path, activate_default=activate_default)
+            if changed or explicit or target_path in self._pending_registration:
+                self._pending_registration.add(target_path)
+                self._register_saved_queue(target_path, activate_default=activate_default)
             self.last_persisted_payload = copy.deepcopy(payload)
             self.dirty = False
-            return "saved"
+            return "saved" if changed else "unchanged"
         except (OSError, UnicodeError, ValueError, TypeError) as error:
             # File/serialization boundary; retain draft and never report success.
             self.default_logger.error(f"Failed to save queue {target_path}: {error}")

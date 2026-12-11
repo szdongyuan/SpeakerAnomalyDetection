@@ -126,6 +126,15 @@ def test_soundcard_opening_preserves_original_kwargs_and_success_refresh(opening
         "recording_bridge": opening.host.recording_bridge,
     }
 
+def test_opens_with_roles_for_selected_device(opening):
+    controller = mock.Mock()
+    controller.vibration_only_inputs.return_value = {1}
+    opening.host.workbench_controller = controller
+    opening.open()
+    controller.vibration_only_inputs.assert_called_once_with(opening.host.mic)
+    assert opening.opened[0].kwargs["vibration_inputs"] == {1}
+
+
 @pytest.mark.parametrize("blocked", ["busy", "unavailable"])
 def test_existing_admission_blocks_dialog_creation(opening, blocked):
     if blocked == "busy":

@@ -63,6 +63,8 @@ def _curve_type(header):
     if "频率" in x and ("幅值" in y or "FFT" in y):
         return "FFT"
     if "时间" in x:
+        if re.fullmatch(r"CH[1-9][0-9]*_(?:振动加速度 m/s²|振动电压 V|数字幅值 FS)", y):
+            return "VIBRATION_WAVEFORM"
         for token, kind in (("声压级", "SPL"), ("SPL", "SPL"), ("响度", "LOUD"),
                             ("尖锐度", "SHRP"), ("粗糙度", "ROUGH"), ("波动度", "FLUC")):
             if token in y:
@@ -126,7 +128,7 @@ def _number(value, *, row, column):
 
 
 def _unit(text):
-    match = re.search(r"(dB\([ABCDZ]\)|dB[ABCDZ]|dB|sone|phon|acum|asper|vacil)$", text)
+    match = re.search(r"(dB\([ABCDZ]\)|dB[ABCDZ]|dB|sone|phon|acum|asper|vacil|m/s²|\bFS|\bV)$", text)
     if not match:
         return ""
     unit = match[1]

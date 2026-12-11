@@ -15,12 +15,13 @@ from base.recording_calibration_snapshot import build_recording_wav_calibration_
 from base.recording_process_protocol import RecordingRequest
 from base.recording_device_state import RecordingDeviceState, legacy_soundcard_name
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
-from base.soundcard_calibration_manager import MicCalibrationError
+from base.soundcard_calibration_manager import MicCalibrationError, load_soundcard_vibration_channels
 from base.vkinging_input import validate_sample_rate, voltage_limits_for_range
 from base.workbench_recording_protocol import (
     StationRecordingGroup, StationRecordingPlan, StationWavChannel, StationWavName, validate_station_wav_length,
 )
 from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
+from consts.wav_format_consts import PCM24_SCALE, WAV_PCM24_SUBTYPE
 
 
 class WorkbenchRecordingRequestError(ValueError):
@@ -268,6 +269,14 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
         by_physical = {} if metadata is None else {
             entry["physical_input_channel"]: entry for entry in metadata["recorded_channels"]
         }
+        sensitivities = {}
+        if any(ch.signal_type == "acceleration" for _, channels in mappings for ch in channels):
+            if device.get("backend") == VE_BACKEND:
+                sensitivities = ve_calibration_store.vibration_sensitivities(device)
+            else:
+                if metadata is None:
+                    raise ValueError("无法读取振动通道的录制参数")
+                sensitivities = load_soundcard_vibration_channels(device)
         plans = []
         for (station, channels), (filename, candidate) in zip(mappings, names, strict=True):
             station_metadata = None if metadata is None else {
@@ -277,6 +286,19 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
                     for channel in channels
                 ],
             }
+            if device.get("backend") == VE_BACKEND and any(ch.signal_type == "acceleration" for ch in channels):
+                station_metadata.update(schema_version=3, storage_type=WAV_PCM24_SUBTYPE)
+                for column, ch in zip(station_metadata["recorded_channels"], channels, strict=True):
+                    column.update(signal_type=ch.signal_type, sensitivity=None)
+                    if ch.signal_type == "acceleration":
+                        column["volts_per_count"] = station_metadata["acquisition"]["range_max"] / PCM24_SCALE
+                        column.update(sensitivity=sensitivities.get(ch.physical_channel_index),
+                                      factor_source="none", calibrated=False, v2pa_factor=None, calibration=None)
+            elif station_metadata is not None:
+                for column, ch in zip(station_metadata["recorded_channels"], channels, strict=True):
+                    if ch.signal_type == "acceleration":
+                        column.update(signal_type="acceleration", soundcard_vibration=sensitivities.get(ch.physical_channel_index),
+                                      calibrated=False, v2pa_factor=None, standard_spl=None)
             plans.append(StationRecordingPlan(station.station_id, filename,
                                              channels, station_metadata, wav_name=candidate))
         group = StationRecordingGroup(
@@ -292,7 +314,7 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
             thresholds, station_group=group,
             report_capture_timing=report_capture_timing, **preview_options,
         )
-    except (ValueError, OverflowError, OSError) as exc:
+    except (ValueError, OverflowError, OSError, MicCalibrationError) as exc:
         reason = exc.user_message if isinstance(exc, WorkbenchRecordingRequestError) else (
             f"{exc}\n请检查当前产品的录制设置后重试。"
         )

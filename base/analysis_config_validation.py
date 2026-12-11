@@ -3,6 +3,13 @@
 from consts.acoustic_analysis.common_consts import SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS
 
 
+ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
+
+
+def acoustic_channel_mismatch(analysis_type, signal_type):
+    return analysis_type in ACOUSTIC_ANALYSIS_TYPES and signal_type != "sound_pressure"
+
+
 def sharpness_execution_issue(config):
     """Do not silently reinterpret a saved segmented or differently sampled result."""
     advanced = config.get("advanced") or {}

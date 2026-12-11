@@ -9,6 +9,7 @@ import numpy as np
 import sounddevice as sd
 
 from base.sound_device_manager import SoundDeviceManager
+from base.core_algorithm.vibration.acceleration import soundcard_vibration_parameters
 from consts import model_consts
 
 
@@ -184,7 +185,7 @@ def _validated_mic_input_registry(payload):
     if not isinstance(payload, dict) or set(payload) != {"version", "devices"}:
         raise MicCalibrationFormatError("The microphone calibration root is invalid")
     version = payload["version"]
-    if isinstance(version, bool) or not isinstance(version, int) or version not in (2, 3):
+    if isinstance(version, bool) or not isinstance(version, int) or version not in (2, 3, 4):
         raise MicCalibrationFormatError("Unsupported microphone calibration version")
     if not isinstance(payload["devices"], list):
         raise MicCalibrationFormatError("devices must be a list")
@@ -192,7 +193,8 @@ def _validated_mic_input_registry(payload):
     canonical_devices = []
     seen_identities = set()
     for device in payload["devices"]:
-        if not isinstance(device, dict) or set(device) != {"input", "channels"}:
+        if not isinstance(device, dict) or (set(device) != {"input", "channels"}
+                and not (version == 4 and set(device) == {"input", "channels", "vibration_channels"})):
             raise MicCalibrationFormatError("A device calibration has an invalid structure")
         identity = device["input"]
         if not isinstance(identity, dict) or set(identity) != {"api_name", "device_name"}:
@@ -227,12 +229,24 @@ def _validated_mic_input_registry(payload):
             canonical_channels[channel_key] = _validated_record(
                 record,
                 MicCalibrationFormatError,
-                allow_missing_measurement=version == 3,
+                allow_missing_measurement=version >= 3,
             )
         canonical_devices.append({
             "input": canonical_identity,
             "channels": canonical_channels,
         })
+        if "vibration_channels" in device:
+            vibration = device["vibration_channels"]
+            if not isinstance(vibration, dict):
+                raise MicCalibrationFormatError("振动通道参数格式无效")
+            try:
+                for key, record in vibration.items():
+                    if not isinstance(key, str) or not key.isascii() or not key.isdecimal() or (len(key) > 1 and key[0] == "0"):
+                        raise ValueError("振动通道编号无效")
+                    soundcard_vibration_parameters(record)
+            except ValueError as exc:
+                raise MicCalibrationFormatError(str(exc)) from exc
+            canonical_devices[-1]["vibration_channels"] = vibration
 
     return {"version": version, "devices": canonical_devices}
 
@@ -392,7 +406,7 @@ def _save_mic_channel_record(record, input_device, input_channel, calibration_pa
             device = {"input": identity, "channels": {}}
             registry["devices"].append(device)
         device["channels"][_channel_index_to_decimal_key(channel_index)] = record
-        registry["version"] = MIC_INPUT_CALIBRATION_VERSION
+        registry["version"] = max(registry["version"], MIC_INPUT_CALIBRATION_VERSION)
         _atomic_write_json(path, _validated_mic_input_registry(registry))
 
 
@@ -422,11 +436,54 @@ def clear_mic_channel_calibrations(
                 changed = True
         if not changed:
             return False
-        if not device["channels"]:
+        if not device["channels"] and not device.get("vibration_channels"):
             registry["devices"].remove(device)
-        registry["version"] = MIC_INPUT_CALIBRATION_VERSION
+        registry["version"] = max(registry["version"], MIC_INPUT_CALIBRATION_VERSION)
         _atomic_write_json(path, _validated_mic_input_registry(registry))
         return True
+
+
+def load_soundcard_vibration_channels(input_device, calibration_path=None):
+    identity = build_mic_input_identity(input_device)
+    if identity is None:
+        return {}
+    device = _device_entry(load_mic_input_calibration(calibration_path), identity) or {}
+    return {_decimal_channel_key_to_index(k): v for k, v in device.get("vibration_channels", {}).items()}
+
+
+def save_soundcard_vibration_channel(input_device, channel, record, calibration_path=None):
+    """Save channel settings, preserving the recorded voltage scale on sensitivity-only edits."""
+    identity = build_mic_input_identity(input_device)
+    if identity is None:
+        raise ValueError("无法识别输入设备")
+    key = _channel_index_to_decimal_key(_validated_channel_index(channel))
+    path = calibration_path or MIC_INPUT_CALIBRATION_PATH
+    with _mic_input_calibration_io_lock:
+        registry = _load_mic_input_calibration_unlocked(path)
+        device = _device_entry(registry, identity)
+        if isinstance(record, dict) and record.keys() == {"sensitivity"}:
+            channels = device.get("vibration_channels", {}) if device else {}
+            peak = channels.get(key, {}).get("full_scale_peak_volts")
+            if record["sensitivity"] is None and peak is None:
+                record = None
+            else:
+                record = {**record, "full_scale_peak_volts": peak}
+        if record is None:
+            if device is None or key not in device.get("vibration_channels", {}):
+                return
+            del device["vibration_channels"][key]
+            if not device["vibration_channels"]:
+                del device["vibration_channels"]
+                if not device["channels"]:
+                    registry["devices"].remove(device)
+        else:
+            if device is None:
+                device = {"input": identity, "channels": {}}
+                registry["devices"].append(device)
+            channels = device.setdefault("vibration_channels", {})
+            channels[key] = soundcard_vibration_parameters(record)
+        registry["version"] = 4 if any(d.get("vibration_channels") for d in registry["devices"]) else MIC_INPUT_CALIBRATION_VERSION
+        _atomic_write_json(path, _validated_mic_input_registry(registry))
 
 
 def load_mic_channel_calibrations(input_device, calibration_path=None):

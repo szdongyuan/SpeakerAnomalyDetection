@@ -5,11 +5,13 @@ from threading import Thread
 
 from PyQt5.QtCore import QObject, Qt, pyqtSignal, pyqtSlot
 
+from base.vibration_recording import save_vibration_csv
 from base.workbench_recording_archive import WorkbenchRecordingArchiveError
 
 
 class WorkbenchRecordingArchiveBridge(QObject):
     idle = pyqtSignal()
+    csv_failed = pyqtSignal(str)
     _finished = pyqtSignal(str, object)
 
     def __init__(self, archive, parent=None):
@@ -42,6 +44,13 @@ class WorkbenchRecordingArchiveBridge(QObject):
     def _write(self, completion, product_name, recorded_on):
         failure = None
         try:
+            for station in completion.stations:
+                try:
+                    save_vibration_csv(station)
+                except Exception as error:
+                    # A result-export failure must not prevent registration of published WAVs.
+                    logging.getLogger("core").exception("Failed to save vibration CSV for %s", station.path)
+                    self.csv_failed.emit(f"工位 {station.station_id} 振动 CSV 保存失败：{error}")
             self._archive.save(completion, product_name, recorded_on)
         except WorkbenchRecordingArchiveError as error:
             failure = error
