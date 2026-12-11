@@ -99,7 +99,7 @@ def test_new_draft_instance_identity_and_renamed_display_names(files):
 
 def test_alias_relative_absolute_and_catalog_relocation(files):
     scanner, product_dir, _, registry, target = files
-    stale = target.parent.parent / "old_install" / target.name
+    stale = target.parent.parent / "old_install/ui/ui_config/analysis_sequence_config" / target.name
     write_json(registry, {"alias": str(stale), "relative": "./sub/../Q.json"})
     write_json(product_dir / "one.json", project("alias", "relative", str(target), "Q.json"))
     result = scanner.find_references(target)

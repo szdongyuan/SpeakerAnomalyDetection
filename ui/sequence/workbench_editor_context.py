@@ -9,6 +9,7 @@ from base.recording_channel_selection import (
     RecordingChannelSelectionError, canonicalize_recording_input_channels,
 )
 from base.sequence_queue_references import queue_path_key
+from base.test_queue_catalog import resolve_queue_path
 from base.vkinging_recording_config import resolve_ve_recording_device
 from consts import error_code
 
@@ -75,7 +76,7 @@ class WorkbenchEditorContext:
     def load(cls, logger):
         registry_dir = os.path.dirname(load_config.SEQUENCE_CONFIG_REGISTRY_PATH)
         registry = {
-            name: os.path.normpath(os.path.join(registry_dir, path))
+            name: resolve_queue_path(path, registry_dir)
             if isinstance(path, str) and path else path
             for name, path in LoadUiConfig._load_sequence_config_registry().items()
         }
