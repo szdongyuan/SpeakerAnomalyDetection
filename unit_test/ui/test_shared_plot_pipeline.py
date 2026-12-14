@@ -131,6 +131,11 @@ def test_v2_does_not_accept_second_threshold_style_source(location):
 @pytest.mark.parametrize('kind,unit,metric', [
     ('SPL', 'dB(A)', 'overall_spl'), ('LOUD', 'sone', 'steady_state_average'),
     ('LOUD', 'phon', 'max_transient'),
+    ('SHRP', 'acum', 's_max_acum'), ('SHRP', 'acum', 's_mean_acum'),
+    ('SHRP', 'acum', 's_stationary_acum'),
+    ('ROUGH', 'asper', 'r_mean_asper'), ('ROUGH', 'asper', 'r_max_asper'),
+    ('FLUC', 'vacil', 'f90_vacil_hms'), ('FLUC', 'vacil', 'f_mean_vacil_hms'),
+    ('FLUC', 'vacil', 'f_max_vacil_hms'),
 ])
 @pytest.mark.parametrize('judgement', ['OK', 'NG'])
 def test_scalar_limits_use_backend_values_without_peak_rejudgement(kind, unit, metric, judgement):
@@ -148,8 +153,10 @@ def test_scalar_limits_use_backend_values_without_peak_rejudgement(kind, unit, m
     assert not result.status
     assert [s['role'] for s in result.series] == ['curve', 'upper', 'lower']
     np.testing.assert_array_equal(result.series[0]['y'], [20, 80, 20])
-    np.testing.assert_array_equal(result.series[1]['y'], [40, 40, 40])
-    np.testing.assert_array_equal(result.series[2]['y'], [0, 0, 0])
+    np.testing.assert_array_equal(result.series[1]['x'], [0, 2])
+    np.testing.assert_array_equal(result.series[2]['x'], [0, 2])
+    np.testing.assert_array_equal(result.series[1]['y'], [40, 40])
+    np.testing.assert_array_equal(result.series[2]['y'], [0, 0])
     assert result.series[1]['limit_scope'] == 'scalar'
     assert item == before
 

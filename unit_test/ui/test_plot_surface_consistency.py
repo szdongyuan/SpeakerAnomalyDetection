@@ -118,17 +118,22 @@ def test_fixed_viewport_should_clip_line_segments_not_remove_them(qt_app):
 
 
 @pytest.mark.parametrize('judgement', ['OK', 'NG'])
-def test_control_overall_limits_do_not_rejudge_instantaneous_peaks(judgement):
+@pytest.mark.parametrize('x,y,endpoints', [
+    ([0., .5, 1.], [20., 80., 20.], [0., 1.]),
+    ([.5], [80.], [.5]),
+])
+def test_control_overall_limits_do_not_rejudge_instantaneous_peaks(judgement, x, y, endpoints):
     item = dict(config_key='item', analysis_type='SPL', channel_index=0,
                 execution_status='分析完成', judgement_status='completed', judgement=judgement,
                 metrics={'unit': 'dB(Z)', 'overall_upper_limit': 40., 'overall_lower_limit': 0.},
-                display_payload={'kind': 'curve', 'x': [0., .5, 1.], 'y': [20., 80., 20.],
+                display_payload={'kind': 'curve', 'x': x, 'y': y,
                                  'upper': [], 'lower': [], 'x_unit': 's', 'y_unit': 'dB'},
                 violations=[{'x_start': None, 'x_end': None}])
     result = adapt('SPL', 'dB(Z)', item)
     assert [s['role'] for s in result.series] == ['curve', 'upper', 'lower']
-    np.testing.assert_equal(result.series[1]['y'], [40., 40., 40.])
-    np.testing.assert_equal(result.series[2]['y'], [0., 0., 0.])
+    for series, level in zip(result.series[1:], (40., 0.)):
+        np.testing.assert_equal(series['x'], endpoints)
+        np.testing.assert_equal(series['y'], [level] * len(endpoints))
 
 
 def test_control_fft_overlay_keeps_baseline():
