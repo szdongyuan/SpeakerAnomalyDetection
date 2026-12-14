@@ -105,6 +105,9 @@ def calculation_payload(instance, calculation, start_time):
 def plain_data(value):
     """Keep missing numerical points as null, never fabricated zero readings."""
     if isinstance(value, np.ndarray):
+        if type(value) is np.ndarray and value.dtype.type in (np.float32, np.float64):
+            if np.isfinite(value).all():
+                return value.tolist()
         return plain_data(value.tolist())
     if isinstance(value, np.generic):
         return plain_data(value.item())

@@ -21,7 +21,6 @@ from base.sound_quality_analysis_adapter import (
 from base.analysis_curve_style import resolve_curve_colors
 from base.analysis_limit_evaluation import (
     compare_with_limits as _compare_with_limits,
-    interpolate_limit_side as _interpolate_limit_side,
     interpolate_spl_limit_curves as _interpolate_spl_limit_curves,
     resolve_limit_source as _resolve_limit_source,
     resolve_limits as _resolve_limits,
@@ -66,7 +65,6 @@ def _finite_or_none(value):
 
 
 def _calculate_spl(signal, sample_rate, config, v2pa_factor, **_context):
-    from base.analysis_display_payload import min_max_envelope
     from base.core_algorithm.harmonic_distortion.weighted import (
         apply_weighting_filter,
     )
@@ -164,19 +162,6 @@ def _calculate_spl(signal, sample_rate, config, v2pa_factor, **_context):
         judgement = "OK" if is_ok else "NG"
 
     unit = resolve_spl_unit(weighting)
-    plot_x_list, plot_y_list = min_max_envelope(time_axis, signal_spl)
-    plot_x = np.asarray(plot_x_list, dtype=np.float64)
-    plot_y = np.asarray(plot_y_list, dtype=np.float64)
-    plot_upper = (
-        _interpolate_limit_side(plot_x, time_axis, upper_limits)
-        if upper_limits.size == time_axis.size
-        else np.array([], dtype=np.float64)
-    )
-    plot_lower = (
-        _interpolate_limit_side(plot_x, time_axis, lower_limits)
-        if lower_limits.size == time_axis.size
-        else np.array([], dtype=np.float64)
-    )
     return {
         "judgement": judgement,
         "metrics": {
@@ -190,21 +175,6 @@ def _calculate_spl(signal, sample_rate, config, v2pa_factor, **_context):
             "y": signal_spl,
             "lower": lower_limits,
             "upper": upper_limits,
-        },
-        "plot": {
-            "kind": "curve",
-            "x": plot_x,
-            "y": plot_y,
-            "lower": plot_lower,
-            "upper": plot_upper,
-            "x_label": "Time (s)",
-            "y_label": f"SPL ({unit})",
-            "title": (
-                f"总体声压级：{overall_spl:.2f} {unit}"
-                if config.get("show_overall_spl") and np.isfinite(overall_spl)
-                else ""
-            ),
-            "colors": resolve_curve_colors(config),
         },
     }
 

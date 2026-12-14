@@ -365,9 +365,8 @@ def test_overall_spl_limits_are_scalar_reference_lines_without_point_rejudgement
     np.testing.assert_array_equal(curve['y'], payload['y'])
     assert np.any(curve['y'] > channel.metrics['overall_upper_limit'])
     assert reference['limit_scope'] == 'scalar'
-    np.testing.assert_array_equal(reference['x'], payload['x'])
-    np.testing.assert_array_equal(reference['y'], np.full(
-        len(payload['x']), channel.metrics['overall_upper_limit']))
+    np.testing.assert_array_equal(reference['x'], [min(payload['x']), max(payload['x'])])
+    np.testing.assert_array_equal(reference['y'], [channel.metrics['overall_upper_limit']] * 2)
     assert result == before
 
 

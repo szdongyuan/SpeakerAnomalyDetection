@@ -41,7 +41,7 @@ def test_spl_adapter_keeps_non_threshold_item_non_judging():
     assert result["judgement"] is None
     assert np.isfinite(result["metrics"]["overall_spl"])
     assert len(result["curve"]["x"]) == len(result["curve"]["y"])
-    assert render_analysis_png(result["plot"]).startswith(b"\x89PNG")
+    assert "plot" not in result
 
 
 def test_spl_adapter_uses_independent_overall_limits():

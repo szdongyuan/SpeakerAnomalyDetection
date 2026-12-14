@@ -104,7 +104,7 @@ def build_condition_result(binding, segment, result):
             issues.append(f'{label}：{error}')
             continue
         # Preserve original WAV-relative time/frequency and all valid points.
-        series.append(dict(raw, wav_channel=channel, role='curve'))
+        series.append(dict(name=label, x=curve['x'], y=curve['y'], wav_channel=channel, role='curve'))
         if (payload.get('baseline') is not None
                 and (instance.get('metrics') or {}).get('display_mode') != 'delta'):
             baseline = dict(name=label, x=payload['x'], y=payload['baseline'])
@@ -126,11 +126,14 @@ def build_condition_result(binding, segment, result):
             issues.append(f'{label}：总体阈值单位与当前坐标轴不一致')
             scalar_limits = False
         for side in ('upper', 'lower'):
+            limit_x = presentation['x']
             values = presentation.get(side, [])
             scalar_value = metrics.get(f'overall_{side}_limit') if scalar_limits else None
             if scalar_value is not None:
-                values = np.full(curve['x'].size, scalar_value, dtype=float)
-            limit = dict(name=label, x=presentation['x'], y=values)
+                x = curve['x']
+                limit_x = [x.min(), x.max()] if x.size > 1 else x
+                values = np.full(len(limit_x), scalar_value, dtype=float)
+            limit = dict(name=label, x=limit_x, y=values)
             try:
                 if isinstance(values, (list, tuple, np.ndarray)) and len(values) == 0:
                     continue

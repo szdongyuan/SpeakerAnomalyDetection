@@ -6,12 +6,24 @@ from threading import Event
 import gc
 import weakref
 
+import numpy as np
 import pytest
 
 from base.analysis import executor, storage
 from base.analysis.contracts import AnalysisInstance
+from base.analysis.results import plain_data
 from base.audio_label_policy import judgement_summary, required_judgements
 from unit_test.base.analysis.test_executor import task
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_plain_data_preserves_finite_values_and_missing_points(dtype):
+    matrix = np.array([[0.125, -2.5], [1.5, 3.0]], dtype=dtype)
+    mixed = np.array([np.nan, 0.0, np.inf, -np.inf], dtype=dtype)
+    assert plain_data({"matrix": matrix.T, "mixed": mixed}) == {
+        "matrix": [[0.125, 1.5], [-2.5, 3.0]],
+        "mixed": [None, 0.0, None, None],
+    }
 
 
 def judged_task(task):
