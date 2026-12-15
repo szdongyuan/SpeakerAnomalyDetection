@@ -4,12 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from base.audio_label_repository import AudioLabelUpdate
+from base.audio_label_repository import AudioLabelUpdate, PendingClassification
 from base.audio_analysis_result_source import discover_recording_results
 from base.audio_record_delete import delete_audio_recordings, deletion_wav_path, plan_audio_record_deletion
 from base.audio_record_package import collect_audio_package_files
 from base.recording_management import RecordingManager
-from base.workbench_recording_relocation import RelocationError, WavRelocation, WorkbenchRecordingRelocation
+from base.workbench_recording_relocation import (
+    ClassificationRolledBack, RelocationError, WavRelocation, WorkbenchRecordingRelocation,
+    checked_recording_path, relocation_journal,
+)
 
 
 @pytest.fixture
@@ -265,3 +268,95 @@ def test_crash_after_rename_is_recovered_without_second_row(archive, monkeypatch
     assert restarted._row(job) == (job.new_db_path, "NG")
     assert (csv.parents[1] / "NG" / "A" / "fft.csv").read_text() == "data"
     assert not csv.exists()
+
+
+@pytest.mark.parametrize("commit_first", [False, True])
+def test_interrupted_classification_reconciles_files_and_verdict(archive, monkeypatch, commit_first):
+    repo, old = archive
+    update = PendingClassification(old.record.audio_data_id, old.record.file_path, "NG")
+    job = WavRelocation.from_label(update)
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("UPDATE audio_data_table SET labels='not_labeled'")
+    csv = job.source.parents[2] / "csv" / "not_labeled" / job.source.stem / "fft.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_bytes(b"spectrum")
+
+    class Interrupted(BaseException):
+        pass
+
+    commit = repo._commit
+
+    def interrupt(job):
+        if commit_first:
+            commit(job)
+        raise Interrupted()
+
+    monkeypatch.setattr(repo, "_commit", interrupt)
+    with pytest.raises(Interrupted):
+        repo.relocate(job)
+    restarted = WorkbenchRecordingRelocation(repo.database_path)
+    [pending], _ = restarted.discover()
+    if commit_first:
+        restarted.relocate(pending)
+        assert repo._row(job) == (job.new_db_path, "NG")
+        assert job.target.is_file() and not job.source.exists()
+        assert (csv.parents[2] / "NG" / job.source.stem / csv.name).read_bytes() == b"spectrum"
+    else:
+        with pytest.raises(RelocationError, match="按未标记"):
+            restarted.relocate(pending)
+        assert repo._row(job) == (job.record.file_path, "not_labeled")
+        assert job.source.is_file() and not job.target.exists()
+        assert csv.read_bytes() == b"spectrum"
+    assert restarted.discover() == ([], [])
+
+
+@pytest.mark.parametrize("with_csv", [True, False])
+def test_rollback_with_leftover_journal_allows_safe_access_and_restart(archive, monkeypatch, with_csv):
+    repo, old = archive
+    job = WavRelocation.from_label(PendingClassification("stable-id", old.record.file_path, "NG"))
+    journal = relocation_journal(job.source.parents[1], "stable-id")
+    csv = job.source.parents[2] / "csv" / "not_labeled" / "A" / "fft.csv"
+    if with_csv:
+        csv.parent.mkdir(parents=True)
+        csv.write_bytes(b"analysis")
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("UPDATE audio_data_table SET labels='not_labeled'")
+
+    unlink = Path.unlink
+
+    def deny_cleanup(path, *args, **kwargs):
+        if path == journal:
+            raise PermissionError("cleanup failed")
+        return unlink(path, *args, **kwargs)
+
+    def fail_commit(job):
+        raise sqlite3.OperationalError("write failed")
+
+    path = job.record.file_path
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", deny_cleanup)
+        patch.setattr(repo, "_commit", fail_commit)
+        with pytest.raises(ClassificationRolledBack):
+            repo.relocate(job)
+        assert journal.exists()
+        assert checked_recording_path("stable-id", path, repo.database_path) == path
+        assert deletion_wav_path("stable-id", path, repo.database_path) == path
+
+    # A foreign target or missing companion must still block destructive actions.
+    job.target.write_bytes(b"unrelated")
+    with pytest.raises(ValueError, match="路径尚未同步"):
+        deletion_wav_path("stable-id", path, repo.database_path)
+    job.target.unlink()
+    if with_csv:
+        csv.parent.rename(csv.parent.with_name("held"))
+        with pytest.raises(ValueError, match="路径尚未同步"):
+            deletion_wav_path("stable-id", path, repo.database_path)
+        csv.parent.with_name("held").rename(csv.parent)
+
+    restarted = WorkbenchRecordingRelocation(repo.database_path)
+    [pending], _ = restarted.discover()
+    assert restarted.relocate(pending) is None
+    assert not journal.exists() and not job.target.exists()
+    assert job.source.read_bytes() == b"test recording"
+    assert restarted._row(job) == (path, "not_labeled")
+    assert restarted.discover() == ([], [])

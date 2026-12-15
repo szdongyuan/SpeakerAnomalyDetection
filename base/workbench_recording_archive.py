@@ -35,7 +35,8 @@ class RecordingRegistration:
 
 
 class WorkbenchRecordingArchive:
-    def __init__(self, database_path, *, timeout=5.0):
+    def __init__(self, database_path, *, timeout=5.0, writer=None):
+        self._writer = writer
         self._database_path = database_path
         self._timeout = timeout
 
@@ -45,6 +46,11 @@ class WorkbenchRecordingArchive:
         self.register(RecordingRegistration.from_completion(completion, product_name, recorded_on))
 
     def register(self, job):
+        if self._writer is not None:
+            return self._writer.submit(self._register, job).result()
+        return self._register(job)
+
+    def _register(self, job):
         metadata = (job.product_name, job.sample_rate, job.record_date)
         try:
             with closing(sqlite3.connect(self._database_path, timeout=self._timeout)) as database, database:

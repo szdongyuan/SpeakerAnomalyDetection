@@ -1,7 +1,11 @@
 """Operator-facing recording guidance; technical diagnostics stay in the log."""
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QTextEdit, QVBoxLayout
+from PyQt5.QtGui import QTextCursor
+from PyQt5.QtWidgets import (
+    QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+    QStyle, QTextEdit, QVBoxLayout,
+)
 
 from base.workbench_recording_request import WorkbenchRecordingRequestError
 from consts import ui_style_const
@@ -55,6 +59,60 @@ def confirm_plot_warning(parent, message):
         return dialog.exec_() == QDialog.Accepted
     finally:
         dialog.deleteLater()
+
+
+class RecordingMoveNotice(QDialog):
+    """Keep simultaneous archive failures in one non-modal workbench warning."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("recordingMoveNotice")
+        self.setWindowTitle("录音归档提示")
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        icon = QLabel(self)
+        size = self.style().pixelMetric(QStyle.PM_MessageBoxIconSize)
+        icon.setPixmap(self.style().standardIcon(QStyle.SP_MessageBoxWarning).pixmap(size))
+        heading = QLabel("录音归档失败", self)
+        self.details = QTextEdit(self)
+        self.details.setReadOnly(True)
+        self.details.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.details.document().setDocumentMargin(0)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok, self)
+        confirm = buttons.button(QDialogButtonBox.Ok)
+        confirm.setText("确定")
+        confirm.setDefault(True)
+        buttons.accepted.connect(self.accept)
+
+        layout = QGridLayout(self)
+        layout.setHorizontalSpacing(14)
+        layout.setVerticalSpacing(10)
+        layout.addWidget(icon, 0, 0, 2, 1, Qt.AlignTop)
+        layout.addWidget(heading, 0, 1)
+        layout.addWidget(self.details, 1, 1)
+        layout.addWidget(buttons, 2, 0, 1, 2)
+
+    def append_failure(self, message):
+        self.ensurePolished()
+        document = self.details.document()
+        cursor = QTextCursor(document)
+        cursor.movePosition(QTextCursor.End)
+        if not document.isEmpty():
+            cursor.insertText("\n\n")
+        cursor.insertText(message)
+
+        # Fit short notices to the text. A long batch scrolls within the same window.
+        metrics = self.details.fontMetrics()
+        width = max((metrics.horizontalAdvance(line) for line in message.splitlines()), default=0)
+        width = min(_message_width_limit(self), max(self.details.minimumWidth(), width + 4))
+        self.details.setFixedWidth(width)
+        document.setTextWidth(width)
+        height_limit = self.screen().availableGeometry().height() // 2
+        height = int(document.size().height()) + 4
+        if height > height_limit:
+            document.setTextWidth(width - self.details.verticalScrollBar().sizeHint().width())
+        self.details.setFixedHeight(min(height, height_limit))
+        self.adjustSize()
+        self.details.setTextCursor(cursor)
 
 
 def recording_error_dialog(parent, error):

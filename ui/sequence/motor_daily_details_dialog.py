@@ -93,7 +93,7 @@ class MotorDailyDetailsDialog(QDialog):
         choices.setSpacing(12)
         self._filter_groups = []
         for name, text, combo in (("station", "工位", self.station_combo),
-                                  ("result", "结果", self.result_combo)):
+                                  ("result", "检测结果", self.result_combo)):
             label = QLabel(text, self)
             label.setProperty("secondary", True)
             label.setBuddy(combo)
@@ -119,7 +119,7 @@ class MotorDailyDetailsDialog(QDialog):
         scrollbar.style().unpolish(scrollbar)
         scrollbar.style().polish(scrollbar)
         self.table.setHorizontalHeaderLabels([
-            "开始时间", "工位", "文件名称", "工况", "结果", "操作",
+            "开始时间", "工位", "文件名称", "工况", "检测结果", "操作",
         ])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)

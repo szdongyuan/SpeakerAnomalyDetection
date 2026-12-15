@@ -54,7 +54,7 @@ def test_empty_dialog_is_native_application_modal_and_has_six_columns(make_dialo
     assert not dialog.testAttribute(Qt.WA_DeleteOnClose)
     assert dialog.table.columnCount() == 6
     assert [dialog.table.horizontalHeaderItem(i).text() for i in range(6)] == [
-        "开始时间", "工位", "文件名称", "工况", "结果", "操作",
+        "开始时间", "工位", "文件名称", "工况", "检测结果", "操作",
     ]
     assert dialog.table.rowCount() == 0
     assert dialog.empty_label.text() == "没有符合条件的记录"
@@ -105,7 +105,7 @@ def test_incomplete_rows_use_three_summary_categories_and_keep_detail_status(mak
 def test_search_has_reference_width_and_sits_at_right_of_filter_row(make_dialog):
     dialog, _, _ = make_dialog()
     for label, combo, text in ((dialog.station_label, dialog.station_combo, "工位"),
-                               (dialog.result_label, dialog.result_combo, "结果")):
+                               (dialog.result_label, dialog.result_combo, "检测结果")):
         assert label.text() == text
         assert label.isVisible()
         assert label.buddy() is combo

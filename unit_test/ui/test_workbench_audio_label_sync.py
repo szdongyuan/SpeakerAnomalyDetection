@@ -17,7 +17,7 @@ from PyQt5.QtTest import QTest
 
 import main_window
 from base.audio_label_repository import (
-    AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate,
+    AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate, WorkbenchAudioLabelRepository,
 )
 from base.audio_label_sync import AudioLabelJob, AudioLabelSyncService
 from base.db_manager import DataSave
@@ -27,6 +27,7 @@ from base.workbench_recording_archive import WorkbenchRecordingArchive
 from base.workbench_recording_protocol import (
     StationWav, StationWavChannel, WorkbenchRecordingCompletion,
 )
+from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 from base.workbench_summary_store import WorkbenchSummaryStateError, WorkbenchSummaryStore
 from base.workbench_wav_details_store import WorkbenchWavDetailsStore
 from ui.audio_label_sync_bridge import AudioLabelSyncBridge
@@ -315,14 +316,14 @@ def test_real_wav_analysis_workers_route_genuine_ok_ng_to_committed_archive_rows
 @pytest.mark.parametrize("launcher", [False, True])
 def test_entrypoints_bind_one_label_bridge_to_the_archive_database(
         startup, monkeypatch, launcher):
-    repository_factory = Mock(wraps=AudioLabelRepository)
+    repository_factory = Mock(wraps=WorkbenchAudioLabelRepository)
     bridge_factory = Mock(wraps=AudioLabelSyncBridge)
-    monkeypatch.setattr(main_window, "AudioLabelRepository", repository_factory, raising=False)
+    monkeypatch.setattr(main_window, "WorkbenchAudioLabelRepository", repository_factory, raising=False)
     monkeypatch.setattr(main_window, "AudioLabelSyncBridge", bridge_factory, raising=False)
     window = startup.launch(lambda _: (None, None), launcher=launcher)
     try:
         window._init_analysis_runtime()
-        repository_factory.assert_called_once_with(str(startup.database_path))
+        repository_factory.assert_called_once_with(str(startup.database_path), writer=window._audio_db_writer)
         bridge_factory.assert_called_once_with(
             window.audio_label_sync_bridge._service._repository, window,
             archive=window.audio_label_sync_bridge._service._archive)
@@ -343,7 +344,7 @@ def label_runtime(startup, paired_recording_workbench, monkeypatch):
     monkeypatch.setattr(main_window, "MotorWorkbenchConfigRepository", lambda: configuration)
     repository = Mock()
     repository.update.side_effect = lambda path, label, **kwargs: AudioLabelUpdate(path, path, label)
-    monkeypatch.setattr(main_window, "AudioLabelRepository", lambda _: repository, raising=False)
+    monkeypatch.setattr(main_window, "WorkbenchAudioLabelRepository", lambda _, **kwargs: repository, raising=False)
     window = startup.launch(lambda _: (None, None))
     window.workbench_controller.bind_recording(recording.controller._recording)
     window._activate_analysis_runtime()
@@ -397,8 +398,7 @@ def test_exit_waits_for_recording_before_starting_shutdown(label_runtime, paired
 
 
 @pytest.mark.parametrize("label", ["NG", "OK"])
-def test_busy_label_is_logged_and_retried_until_commit_then_archive_moves(startup, tmp_path, monkeypatch, label, caplog):
-    monkeypatch.setattr(main_window, "AudioLabelRepository", lambda db: AudioLabelRepository(db, timeout=0))
+def test_locked_classification_rolls_back_once_and_stays_unlabelled(startup, tmp_path, label):
     window = startup.launch(lambda _: ("Engineer", "test"))
     bridge = window.audio_label_sync_bridge
     wav = tmp_path / "product" / "audio" / "not_labeled" / "A.wav"
@@ -408,6 +408,7 @@ def test_busy_label_is_logged_and_retried_until_commit_then_archive_moves(startu
     csv.parent.mkdir(parents=True)
     csv.write_text("FFT")
     job = AudioLabelJob("label-test", str(wav), label)
+    summary_before = home_summary_labels(window)
     moves = []
     window.wav_relocation.moved.connect(moves.append)
     with closing(sqlite3.connect(startup.database_path)) as db:
@@ -418,22 +419,32 @@ def test_busy_label_is_logged_and_retried_until_commit_then_archive_moves(startu
         db.execute("BEGIN IMMEDIATE")
         try:
             bridge.submit(job)
-            wait_until(lambda: any("数据库暂忙" in msg and str(wav) in msg for msg in caplog.messages))
-            assert bridge.is_saving(wav)
-            assert not hasattr(window, "audio_label_retry_notice")
-            assert bridge.pending == 1 and not moves and wav.exists()
-            assert db.execute("SELECT labels FROM audio_data_table").fetchone() == ("not_labeled",)
+            wait_until(lambda: getattr(window, "_recording_move_notice", None))
+            assert wav.is_file() and csv.is_file() and not moves
+            assert db.execute("SELECT labels,file_path FROM audio_data_table").fetchone() == (
+                "not_labeled", wav.as_posix())
+            assert window._recording_move_notice.details.toPlainText() == (
+                f"检测结果为 {label}，音频标签保留为未标记。\n文件名：{wav.name}"
+            )
         finally:
             db.rollback()
+        assert WorkbenchRecordingRelocation(startup.database_path).discover()[0] == []
+        other = wav.with_name("B.wav")
+        other.write_bytes(b"other recording")
+        db.execute("INSERT INTO audio_data_table "
+                   "(audio_data_id,file_path,labels,product_model,sample_rate,record_date) "
+                   "VALUES ('second',?,'not_labeled','test',48000,'2026-12-01')", (other.as_posix(),))
+        db.commit()
+        bridge.submit(AudioLabelJob("next-station", str(other), "OK"))
+        wait_until(lambda: bool(moves))
+        assert window._recording_move_notice.isVisible()
+        assert [entry.record.audio_data_id for entry in moves] == ["second"]
+        assert db.execute("SELECT labels,file_path FROM audio_data_table ORDER BY audio_data_id").fetchall() == [
+            ("not_labeled", wav.as_posix()), ("OK", (wav.parents[1] / "OK" / other.name).as_posix())]
+        assert home_summary_labels(window) == summary_before
+        window._recording_move_notice.accept()
         window.close()
-        assert window._recording_exit_dialog.isVisible()
         wait_until(lambda: getattr(window, "_exit_cleanup_complete", False))
-        assert moves
-        assert not Path(str(startup.database_path) + ".pending-labels.db").exists()
-        target = wav.parents[1] / label / wav.name
-        assert db.execute("SELECT labels,file_path FROM audio_data_table").fetchone() == (label, target.as_posix())
-        assert target.exists() and not wav.exists()
-        assert (csv.parents[2] / label / wav.stem / csv.name).is_file()
 
 
 @pytest.mark.parametrize("during_exit", [False, True])
@@ -472,7 +483,7 @@ def test_move_failure_notifies_immediately_and_allows_exit(startup, tmp_path, mo
     wait_until(lambda: bridge._closing)
     assert not getattr(window, "_exit_cleanup_complete", False)
     button, = notice.findChildren(main_window.QPushButton)
-    assert button.text() == "OK" and button.isEnabled()
+    assert button.text() == "确定" and button.isEnabled()
     button.click()
     wait_until(lambda: getattr(window, "_exit_cleanup_complete", False))
     assert len(attempts) == 1 and wav.read_bytes() == b"audio"
@@ -837,7 +848,7 @@ def test_real_service_event_cap_keeps_polling_until_service_closed_is_consumed(
     monkeypatch.setattr(main_window, "MotorWorkbenchConfigRepository", lambda: configuration)
     repository = Mock()
     repository.update.return_value = AudioLabelUpdate("cap-record", "cap.wav", "OK")
-    monkeypatch.setattr(main_window, "AudioLabelRepository", lambda _: repository)
+    monkeypatch.setattr(main_window, "WorkbenchAudioLabelRepository", lambda _, **kwargs: repository)
     window = startup.launch(lambda _: (None, None), analysis_service=service)
     bridge = window.audio_label_sync_bridge
     bridge.submit(AudioLabelJob("cap-job", "cap.wav", "OK"))

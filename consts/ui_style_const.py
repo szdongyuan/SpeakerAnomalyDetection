@@ -1070,10 +1070,18 @@ qmainwindow_style = _style("""
 """)
 
 workbench_message_box_font_style = _style("""
-            QMessageBox QLabel, QMessageBox QPushButton {
+            QMessageBox QLabel, QMessageBox QPushButton,
+            QDialog#recordingMoveNotice QLabel, QDialog#recordingMoveNotice QPushButton,
+            QDialog#recordingMoveNotice QTextEdit {
                 font-family: $UI_FONT_FAMILY;
                 font-size: 16px;
                 font-weight: normal;
+            }
+            QDialog#recordingMoveNotice QTextEdit {
+                background: transparent;
+                color: $COLOR_TEXT;
+                border: none;
+                padding: 0;
             }
 """)
 
