@@ -15,6 +15,8 @@ class TcpServiceDialog(QDialog):
         self.server = QTcpServer(self)
         self._clients = {}
         self._start_button = None
+        self._plc_controller = None
+        self._plc_owner = None
         self.server.newConnection.connect(self._accept)
         self.host = QLineEdit('127.0.0.1')
         self.port = QSpinBox()
@@ -68,6 +70,9 @@ class TcpServiceDialog(QDialog):
     def set_start_button(self, button):
         self._start_button = button
 
+    def set_plc_controller(self, controller):
+        self._plc_controller = controller
+
     def publish_result(self, result):
         message = (json.dumps(result, ensure_ascii=False) + '\n').encode('utf-8')
         for client in list(self._clients):
@@ -82,6 +87,9 @@ class TcpServiceDialog(QDialog):
             client.disconnected.connect(lambda c=client: self._disconnect(c))
 
     def _disconnect(self, client):
+        if client is self._plc_owner:
+            self._plc_owner = None
+            self._plc_controller.plc_abort()
         self._clients.pop(client, None)
         self._station_sn_by_client.pop(client, None)
         client.deleteLater()
@@ -102,6 +110,38 @@ class TcpServiceDialog(QDialog):
                     message = json.loads(line.decode('utf-8'))
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     message = None
+                if isinstance(message, dict) and message.get('type') in ('initialize', 'start_forward', 'start_reverse', 'abort'):
+                    kind, request_id = message['type'], message.get('request_id')
+                    ok, error = False, 'PLC 接口未就绪或请求无效'
+                    if (self._plc_controller is not None and isinstance(request_id, str) and request_id
+                            and self._plc_owner in (None, client)):
+                        if kind == 'initialize':
+                            ok, error = self._plc_controller.plc_initialize()
+                            if ok:
+                                self._plc_owner = client
+                        elif kind == 'abort':
+                            self._plc_controller.plc_abort()
+                            ok, error = True, ''
+                        elif client is self._plc_owner:
+                            codes = message.get('sn_codes')
+                            count = self._plc_controller.plc_station_count()
+                            if kind == 'start_forward' and (not isinstance(codes, list) or len(codes) != 4
+                                    or not all(isinstance(x, str) for x in codes)
+                                    or not all(codes[:count]) or any(codes[count:])):
+                                error = f'前 {count} 个配置工位需要 SN，未配置工位必须为空'
+                            else:
+                                self.active_station_sn_codes = tuple(codes) if kind == 'start_forward' else None
+                                try:
+                                    ok, error = self._plc_controller.plc_start(
+                                        'forward' if kind == 'start_forward' else 'reverse', request_id)
+                                finally:
+                                    self.active_station_sn_codes = None
+                    reply = {'type': 'plc_ack', 'command': kind, 'request_id': request_id,
+                             'success': ok, 'message': error}
+                    if kind == 'initialize' and ok:
+                        reply['station_count'] = self._plc_controller.plc_station_count()
+                    client.write((json.dumps(reply, ensure_ascii=False) + '\n').encode('utf-8'))
+                    continue
                 if isinstance(message, dict) and message.get('type') == 'station_sn_codes':
                     codes = message.get('sn_codes')
                     if isinstance(codes, list) and len(codes) == 4 and all(isinstance(code, str) for code in codes):

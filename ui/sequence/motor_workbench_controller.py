@@ -195,6 +195,9 @@ class MotorWorkbenchController:
         self._activated_round_ids: set[str] = set()
         self._result_state = WorkbenchResultState()
         self.tcp_result_callback = None
+        self._plc_phase = 'idle'
+        self._plc_request_id = None
+        self._plc_round_id = None
         self._tcp_spl_values = {}
         self._tcp_failed = set()
         self._tcp_result_sent = False
@@ -215,7 +218,9 @@ class MotorWorkbenchController:
     @property
     def recording_busy(self) -> bool:
         """Capture and archive ownership remain in flight until completion."""
-        return self._in_flight is not None or bool(self._recording_requests) or self.automatic_execution_busy
+        return (self._in_flight is not None or bool(self._recording_requests)
+                or self.automatic_execution_busy
+                or getattr(self, '_plc_phase', 'idle') in ('forward_running', 'waiting_reverse', 'reverse_running', 'waiting_results'))
 
     @property
     def automatic_execution_busy(self) -> bool:
@@ -731,9 +736,10 @@ class MotorWorkbenchController:
         self._tcp_result_sent = True
         directions = tuple(context['condition_ids'])
         messages = []
-        if (len(directions) != 2 or {item[0] for item in stations.values()} != {1, 2, 3, 4}
+        ordinals = {item[0] for item in stations.values()}
+        if (len(directions) != 2 or not 1 <= len(ordinals) <= 4 or ordinals != set(range(1, len(ordinals) + 1))
                 or any(tuple(expected) != directions for _, expected, _ in stations.values())):
-            error = 'PLC 回传需要四个工位及两个完整工况'
+            error = 'PLC 回传需要一至四个连续工位及两个完整工况'
         else:
             error = ''
             for station_id, (ordinal, _, snapshot) in sorted(stations.items(), key=lambda item: item[1][0]):
@@ -747,9 +753,19 @@ class MotorWorkbenchController:
                                  'forward': snapshot.forward, 'reverse': snapshot.reverse, 'result': snapshot.result,
                                  'forward_spl': values[0], 'reverse_spl': values[1]})
         if error:
+            if (getattr(self, '_plc_phase', 'idle') != 'idle'
+                    and context['round_id'] == self._plc_round_id):
+                self.tcp_result_callback({'type': 'plc_error', 'request_id': self._plc_request_id,
+                                          'message': error})
+                self._plc_phase = 'aborted'
             self.tcp_result_callback({'type': 'analysis_failed', 'success': False,
                                       'round_id': context['round_id'], 'message': error})
             return
+        if (getattr(self, '_plc_phase', 'idle') == 'waiting_results'
+                and context['round_id'] == self._plc_round_id):
+            self.tcp_result_callback({'type': 'plc_results', 'request_id': self._plc_request_id,
+                                      'round_id': context['round_id'], 'stations': messages})
+            self._plc_phase = 'idle'
         for message in messages:
             self.tcp_result_callback(message)
 
@@ -849,6 +865,12 @@ class MotorWorkbenchController:
             if self._full_cycle.round_context.round_id == context.round_id:
                 self.stop_automatic_execution()
                 return
+        if (getattr(self, '_plc_phase', 'idle') not in ('idle', 'aborted')
+                and context.round_id == self._plc_round_id):
+            self._plc_phase = 'aborted'
+            if self.tcp_result_callback:
+                self.tcp_result_callback({'type': 'plc_error', 'request_id': self._plc_request_id,
+                                          'message': '分析任务未能提交，本轮已取消'})
         cancelled = self._result_state.cancel_round(context.round_id)
         if self._round_counter is not None:
             self._update_round_counter(self._round_counter.cancel_round,
@@ -1035,7 +1057,8 @@ class MotorWorkbenchController:
 
     def start_recording(self, *, from_plc=False) -> None:
         """Manual and PLC starts share admission; only the operator can confirm a plot warning."""
-        if self._recording is None or self.recording_busy or self._confirming_plot_warning:
+        if (self._recording is None or self.recording_busy or self._confirming_plot_warning
+                or self._plc_phase != 'idle'):
             return
         if not from_plc and not self._confirm_plot_start():
             return
@@ -1051,6 +1074,62 @@ class MotorWorkbenchController:
             self._condition_index = 0
             self._full_cycle = _FullCycle(config, self._recording.read_wav_identity(), snapshot)
         self._start_current_condition()
+
+    def plc_station_count(self):
+        return len(self._applied_config.analysis.context.stations) if self._applied_config else 0
+
+    def plc_initialize(self):
+        if self._recording is None:
+            return False, '录制服务尚未就绪'
+        if self._analysis_service is None or self._analysis_closing:
+            return False, '分析服务尚未就绪'
+        if self._plc_phase not in ('idle', 'aborted') or self.recording_busy:
+            return False, '测试或收尾尚未完成'
+        config = self._applied_config
+        if (config is None or len(config.recording.context.conditions) != 2
+                or not 1 <= len(config.analysis.context.stations) <= 4):
+            return False, 'PLC 模式需要一至四个工位和两个工况（正转、反转）'
+        self._condition_index = 0
+        snapshot, detail = self._recording_admission()
+        if snapshot is None:
+            return False, detail
+        self._plc_phase, self._plc_request_id, self._plc_round_id = 'idle', None, None
+        return True, ''
+
+    def plc_start(self, direction, request_id):
+        if direction not in ('forward', 'reverse') or not isinstance(request_id, str) or not request_id:
+            return False, '无效指令'
+        expected = 'idle' if direction == 'forward' else 'waiting_reverse'
+        if self._plc_phase != expected or (direction == 'reverse' and request_id != self._plc_request_id):
+            return False, '阶段或轮次不匹配'
+        if self._in_flight is not None or self._recording_requests or self.automatic_execution_busy:
+            return False, '录制或归档尚未完成'
+        self._condition_index = 0 if direction == 'forward' else 1
+        snapshot, detail = self._recording_admission()
+        if snapshot is None:
+            return False, detail
+        if direction == 'forward':
+            self._plc_request_id = request_id
+        self._plc_phase = direction + '_running'
+        self._start_current_condition()
+        if self._in_flight is None:
+            self._plc_phase = 'aborted'
+            return False, '录制请求未被接收'
+        self._plc_round_id = self._in_flight.round_context.round_id
+        return True, ''
+
+    def plc_abort(self):
+        if self._plc_phase in ('idle', 'aborted'):
+            return
+        self._plc_phase = 'aborted'
+        attempt = self._in_flight
+        context = self._recording_round
+        if attempt is not None and not attempt.archiving:
+            self._recording.bridge.service.cancel(attempt.request_id)
+        if context is not None and context.round_id == self._plc_round_id:
+            self._cancel_rejected_round(context)
+        self._condition_index = 0
+        self.refresh_recording_state()
 
     def _start_current_condition(self, *, target_started_at=None) -> None:
         """Submit one frozen condition, with admission reserved before service calls."""
@@ -1328,9 +1407,18 @@ class MotorWorkbenchController:
                 f"工况「{attempt.condition_name}」音频已保存，入库失败：{reason}"
             )
         item = WorkbenchAnalysisInput(attempt.analysis_context, result)
+        if (self._plc_phase == 'reverse_running' and attempt.condition_index == 1
+                and attempt.round_context.round_id == self._plc_round_id):
+            self._plc_phase = 'waiting_results'
         if self._analysis_service is not None and not self._analysis_closing:
             # Submit before outward completion callbacks can start another round.
             self._submit_saved_recording(item, attempt.round_context)
+        if (self._plc_phase == 'forward_running' and attempt.condition_index == 0
+                and attempt.round_context.round_id == self._plc_round_id):
+            self._plc_phase = 'waiting_reverse'
+            if self.tcp_result_callback:
+                self.tcp_result_callback({'type': 'forward_complete', 'request_id': self._plc_request_id,
+                                          'round_id': self._plc_round_id})
         run = self._full_cycle
         if run is not None and attempt.execution_token == run.token:
             run.pending.discard(request_id)
@@ -1352,6 +1440,11 @@ class MotorWorkbenchController:
     def _recording_failed(self, session, failure):
         attempt = self._take_recording_terminal(session, failure)
         if attempt is not None:
+            if self._plc_phase in ('forward_running', 'reverse_running'):
+                self._plc_phase = 'aborted'
+                if self.tcp_result_callback:
+                    self.tcp_result_callback({'type': 'plc_error', 'request_id': self._plc_request_id,
+                                              'message': failure.message})
             self._plot_presenter.recording_state(attempt.analysis_context, '采集失败', failure.message)
             self.refresh_recording_state()
             self._report_recording_error(
