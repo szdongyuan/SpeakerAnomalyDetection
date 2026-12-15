@@ -55,8 +55,7 @@ class ConditionPlotCell(StationPlotCell):
             self.condition_labels[key].setAttribute(Qt.WA_TransparentForMouseEvents, False)
             self.overall_labels[key] = self._label('')
             self.overall_labels[key].setAlignment(Qt.AlignHCenter | Qt.AlignTop)
-            self.empty_labels[key] = self._label('配置不匹配' if condition.warning else '', muted=not condition.warning)
-            self.empty_labels[key].setToolTip(condition.warning)
+            self.empty_labels[key] = self._label('', muted=condition.missing_analysis or not condition.warning)
         self._axis_breaks = []
         for _ in list(self.conditions)[1:]:
             label = self._label('')
@@ -74,12 +73,13 @@ class ConditionPlotCell(StationPlotCell):
         self._no_conditions.setVisible(not self.conditions)
         settings = self._settings
         first = next(iter(self.conditions.values()), None)
+        axis_unit = display.unit or next((c.y_unit for c in self.conditions.values() if not c.warning), '')
         self.configure_plot(
             kind='heatmap' if settings['chart_type'] == 'heatmap' else 'curve', title=display.title, right_text=display.warning,
             right_text_detail=display.warning_detail,
             x_label=settings['x_axis']['label'], x_unit=('kHz' if first.x_unit == 'Hz' else first.x_unit) if first else '',
             # The chart title names the quantity; the ordinate shows only its unit.
-            y_label=first.y_unit if first else '', y_unit='',
+            y_label=axis_unit, y_unit='',
             x_range=(0, 1), y_range=self._fixed_range(settings['y_axis']),
         )
         self.subheader.hide()
@@ -485,13 +485,13 @@ class ConditionPlotCell(StationPlotCell):
                 self.separators.append(line)
         self._position_labels()
 
-    def _condition_heading(self, key):
-        status, _ = self._condition_states.get(key, ('', ''))
-        lines = [self.conditions[key].name + (f' · {status}' if self._has_condition_data(key) and status else '')]
-        return lines
-
     def _empty_condition_text(self, key, status):
-        return '配置不匹配' if self.conditions[key].warning else status
+        condition = self.conditions[key]
+        if condition.missing_analysis:
+            return '未配置该分析项'
+        if condition.heading_suffix and condition.warning:
+            return condition.warning
+        return '配置不匹配' if condition.warning else status
 
     def _channel_summary_text(self, summary):
         metrics = summary['metrics']
@@ -523,9 +523,18 @@ class ConditionPlotCell(StationPlotCell):
             status, detail = self._condition_states.get(key, ('', ''))
             has_data = self._has_condition_data(key)
             summaries = self._visible_channels_data(self._condition_summaries.get(key, ()))
-            label.setText('\n'.join(self._condition_heading(key)))
+            show_names = self._settings['condition_display']['show_condition_names']
+            condition = self.conditions[key]
+            suffix = condition.heading_suffix
+            title = condition.name + (f' · {suffix}' if suffix else '')
+            heading = title if show_names else suffix
+            if show_names and has_data and status:
+                heading += f' · {status}'
+            if suffix and label.fontMetrics().horizontalAdvance(heading) > width:
+                heading = label.fontMetrics().elidedText(title if show_names else suffix, Qt.ElideLeft, width)
+            label.setText(heading)
             label.setGeometry(int(left), rect.top() - self._heading_height - 2, width, 20)
-            label.setVisible(self._settings['condition_display']['show_condition_names'] and width > 0)
+            label.setVisible(bool(heading) and width > 0)
             values = [text for _, text in self._overall_spl_values(key)]
             overall = self.overall_labels[key]
             if self._channel_key:
@@ -540,7 +549,7 @@ class ConditionPlotCell(StationPlotCell):
             overall.setGeometry(int(left), label.geometry().bottom() + 13, width, height)
             overall.setVisible(bool(values) and width > 0)
             summary_text = [self._channel_summary_text(summary) for summary in summaries]
-            label.setToolTip('\n'.join([self.conditions[key].name, *summary_text, detail]).strip())
+            label.setToolTip('\n'.join([title, *summary_text, detail]).strip())
             empty = self.empty_labels[key]
             empty.setText(self._empty_condition_text(key, status))
             if (self.channel_selector is not None and not self.conditions[key].warning and

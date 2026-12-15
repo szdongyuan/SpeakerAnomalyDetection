@@ -384,15 +384,55 @@ def test_auto_time_axis_uses_recording_duration_and_more_than_two_conditions(gri
     assert cell.plot_widget.getViewBox().viewRange()[0] == pytest.approx([0, 10])
 
 
-@pytest.mark.parametrize(('change', 'expected'), [
-    ('channel', '未配置'), ('item', '缺少分析项'), ('type', '类型不符'),
-])
+@pytest.mark.parametrize('missing', [0, 1])
+def test_missing_fft_is_local_to_one_condition(grid, configuration, qt_app, missing):
+    data = template_layout()
+    data['default_condition_display']['x_axis_mode'] = 'condition_local'
+    data['plot_templates']['spl'].update(analysis_type='FFT', analysis_item_name='频谱')
+    queues = dict(configuration.analysis.test_queues)
+    key = configuration.analysis.context.conditions[missing].test_queue
+    analysis = dict(queues[key].analysis_config)
+    analysis['display_sequence'] = ['声压级']
+    del analysis['频谱']
+    queues[key] = replace(queues[key], analysis_config=analysis)
+    config = replace(configuration, ui=replace(configuration.ui, layout=parse_plot_templates(data)),
+                     analysis=replace(configuration.analysis, test_queues=queues))
+    projection = show(grid, config, qt_app)
+    cell = grid._cells[0, 0]
+    assert not cell.display.warning
+    assert projection.bindings[0][0][missing] is None
+    absent = tuple(cell.conditions)[missing]
+    bound = projection.bindings[0][0][1 - missing]
+    cell.set_condition_curve_data(bound.condition_id, [curve(bound.wav_channels[0])])
+    cell.open_detail()
+    qt_app.processEvents()
+    for target in (cell, cell._detail_dialog.cell):
+        label = target.empty_labels[absent]
+        assert label.isVisible() and label.text() == '未配置该分析项'
+        assert label.palette().color(label.foregroundRole()).name() == '#8896a6'
+        assert target.plot_widget.getAxis('left').labelText == 'dB(Z)'
+        assert len(target.plot_widget.listDataItems()) == 1
+    cell.clear_plot()
+    assert cell.empty_labels[absent].text() == '未配置该分析项'
+    cell.close_detail()
+
+
+def test_missing_item_in_all_queues_keeps_placeholders(grid, configuration, qt_app):
+    data = template_layout()
+    data['plot_templates']['spl']['analysis_item_name'] = '不存在的项目'
+    config = replace(configuration, ui=replace(configuration.ui, layout=parse_plot_templates(data)))
+    projection = show(grid, config, qt_app)
+    cell = grid._cells[0, 0]
+    assert not cell.display.warning
+    assert projection.bindings[0][0] == (None, None)
+    assert all(label.text() == '未配置该分析项' for label in cell.empty_labels.values())
+
+
+@pytest.mark.parametrize(('change', 'expected'), [('channel', '未配置'), ('type', '类型不符')])
 def test_mismatches_have_short_labels_and_detailed_tooltips(grid, configuration, qt_app, change, expected):
     data = template_layout()
     if change == 'channel':
         data['plot_templates']['spl']['channel_display'] = {'show_all_analyzed_channels': False, 'display_wav_channels': [9]}
-    elif change == 'item':
-        data['plot_templates']['spl']['analysis_item_name'] = '不存在的项目'
     else:
         data['plot_templates']['spl']['analysis_type'] = 'FFT'
         data['default_condition_display']['x_axis_mode'] = 'condition_local'
@@ -522,18 +562,33 @@ def test_reconfiguration_returns_to_legacy_layout(grid, configuration, qt_app):
     assert not grid._cells
 
 
-def test_different_units_cannot_be_plotted_on_one_ordinate(grid, configuration, qt_app):
+@pytest.mark.parametrize('kind', ['SPL', 'FFT'])
+def test_mixed_weightings_keep_both_curves_and_label_each_condition(grid, configuration, qt_app, kind):
+    data = template_layout()
+    data['default_condition_display']['x_axis_mode'] = 'condition_local'
+    data['plot_templates']['spl'].update(analysis_type=kind, title=kind)
     queues = dict(configuration.analysis.test_queues)
-    queue = queues['测试队列B']
-    analysis_config = dict(queue.analysis_config)
-    analysis_config['声压级'] = {**analysis_config['声压级'], 'weighting': 'C'}
-    queues['测试队列B'] = replace(queue, analysis_config=analysis_config)
-    configuration = replace(configuration, analysis=replace(configuration.analysis, test_queues=queues))
-    projection = show(grid, configuration, qt_app)
-    assert '单位不一致' in projection.cells[0][0].warning_detail
-    assert all(binding is None for binding in projection.bindings[0][0])
-    with pytest.raises(ValueError, match='单位不一致'):
-        grid.set_condition_curve_data(0, 0, 'c1', [curve(1)])
+    for condition, weight in zip(configuration.analysis.context.conditions, ('A', 'Z')):
+        queue = queues[condition.test_queue]
+        analysis = dict(queue.analysis_config)
+        analysis['声压级'] = dict(type=kind, weighting=weight, analysis_channels=[0])
+        queues[condition.test_queue] = replace(queue, analysis_config=analysis)
+    config = replace(configuration, analysis=replace(configuration.analysis, test_queues=queues),
+                     ui=replace(configuration.ui, layout=parse_plot_templates(data)))
+    projection = show(grid, config, qt_app)
+    cell = grid._cells[0, 0]
+    assert not cell.display.warning and not cell.display.start_warning
+    assert [c.y_unit for c in cell.conditions.values()] == ['dB(A)', 'dB(Z)']
+    for binding in projection.bindings[0][0]:
+        cell.set_condition_curve_data(binding.condition_id, [curve()])
+    cell.open_detail()
+    qt_app.processEvents()
+    for target in (cell, cell._detail_dialog.cell):
+        assert target.plot_widget.getAxis('left').labelText == 'dB'
+        assert len(target.plot_widget.listDataItems()) == 2
+        for key, segment in target.conditions.items():
+            assert segment.y_unit in target.condition_labels[key].text()
+    cell.close_detail()
 
 
 def test_main_window_styles_do_not_enlarge_condition_or_empty_labels(grid, configuration, qt_app):

@@ -44,7 +44,7 @@ from ui.sequence.sequence_widget import SequenceWindow
 from ui.sequence.workbench_editor_context import WorkbenchEditorContext
 from ui.vkinging_presentation import device_display_name, ve_failure_text
 from ui.workbench_recording_archive_bridge import WorkbenchRecordingArchiveBridge
-from ui.workbench_recording_error_dialog import recording_error_dialog
+from ui.workbench_recording_error_dialog import confirm_plot_warning, recording_error_dialog
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
 from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 
@@ -460,9 +460,12 @@ class MainWindow(QMainWindow):
             is_closing=lambda: getattr(self, "_closing", False),
             ve_calibration_store=self.ve_calibration_store,
             read_station_sn_codes=lambda: sequence.toolsbar.tcp_dialog.active_station_sn_codes,
+            confirm_plot_warning=lambda message: confirm_plot_warning(self, message),
         ))
         controller.bind_analysis_input(self.workbench_analysis_input_ready.emit)
-        sequence.player_btn.clicked.connect(controller.start_recording)
+        sequence.player_btn.clicked.connect(
+            lambda: controller.start_recording(from_plc=sequence.toolsbar.tcp_dialog.triggering_start)
+        )
         device.changed.connect(controller.refresh_recording_state)
 
     def _schedule_execution(self, seconds, callback):

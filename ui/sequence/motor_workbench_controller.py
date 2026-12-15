@@ -75,6 +75,7 @@ class WorkbenchRecordingPorts:
     is_closing: Callable[[], bool] = lambda: False
     ve_calibration_store: object = None
     read_station_sn_codes: Callable[[], object] = lambda: None
+    confirm_plot_warning: Callable[[str], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,9 @@ class MotorWorkbenchController:
         self._product_selection: WorkbenchProductSelectionPorts | None = None
         self._product_catalog: tuple[tuple[str, str], ...] = ()
         self._plot_bindings: tuple[tuple[_PlotBindings, ...], ...] = ()
+        self._plot_warning = ""
+        self._plot_warning_accepted = False
+        self._confirming_plot_warning = False
         self._recording: WorkbenchRecordingPorts | None = None
         self._configuration_valid = False
         self._analysis_version = None
@@ -914,6 +918,16 @@ class MotorWorkbenchController:
             if analysis else (),
         )
         self._plot_grid.show_workbench_layout(names, cells)
+        # Repeated station columns often describe the same conflict.
+        warning = "\n\n".join(dict.fromkeys(
+            cell.start_warning for row in cells for cell in row if cell.start_warning
+        ))
+        if warning != self._plot_warning or source_identity != self._applied_source_identity or (
+                analysis and previous and analysis.context != previous.context):
+            self._plot_warning_accepted = False
+            self._plot_warning = warning
+            if warning:
+                logging.getLogger("core").warning("工作台绘图配置提示：%s", warning)
         self._plot_columns = {
             station.station_id: column
             for column, station in enumerate(analysis.context.stations if analysis else ())
@@ -948,6 +962,8 @@ class MotorWorkbenchController:
         ports = self._recording
         if ports.is_closing():
             return None, "应用正在退出。"
+        if self._confirming_plot_warning:
+            return None, "正在确认绘图配置。"
         attempt = self._in_flight
         if attempt is not None:
             if attempt.archiving:
@@ -997,9 +1013,31 @@ class MotorWorkbenchController:
                 snapshot = None
             self._recording.set_button_state(snapshot is not None, detail, self.recording_busy)
 
-    def start_recording(self) -> None:
-        """Unified start intent; its origin does not affect execution rules."""
-        if self._recording is None or self.recording_busy:
+    def _confirm_plot_start(self):
+        confirm = self._recording.confirm_plot_warning
+        if not self._plot_warning or self._plot_warning_accepted or confirm is None:
+            return True
+        if self._recording_admission()[0] is None:
+            return False
+        revision = self._display_revision
+        self._confirming_plot_warning = True
+        try:
+            self.refresh_recording_state()
+            accepted = confirm(self._plot_warning)
+        finally:
+            self._confirming_plot_warning = False
+            self.refresh_recording_state()
+        # A modal dialog processes Qt events, including configuration refreshes.
+        if not accepted or revision != self._display_revision:
+            return False
+        self._plot_warning_accepted = True
+        return True
+
+    def start_recording(self, *, from_plc=False) -> None:
+        """Manual and PLC starts share admission; only the operator can confirm a plot warning."""
+        if self._recording is None or self.recording_busy or self._confirming_plot_warning:
+            return
+        if not from_plc and not self._confirm_plot_start():
             return
         config = self._applied_config
         if config is not None and config.recording.context.execution.mode == "full_cycle":
