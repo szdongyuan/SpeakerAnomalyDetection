@@ -8,6 +8,7 @@ PRB 使用固定谐波范围 (2阶-35阶) 结合 SoundCheck/Listen (SC) 心理�
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QVBoxLayout
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.ui_analysis_config.common_widgets import GoldenSampleWidget, SemanticAnalysisConfigDialogBase
 from ui.ui_analysis_config.threshold_config_widget import ThresholdConfigWidget
@@ -43,10 +44,10 @@ class PerceptualRbConfigWindow(SemanticAnalysisConfigDialogBase):
         group.setObjectName("prb_group_box")
         group_layout = QVBoxLayout()
 
-        self.sc_metric_desc = Label("选择输出结果：")
+        self.sc_metric_desc = Label(translate("选择输出结果："))
         self.sc_metric_desc.setAlignment(Qt.AlignLeft)
         self.sc_metric_combo = ComboBox()
-        self.sc_metric_combo.addItem("感知失真指数", "totalnl_x_ehs")
+        self.sc_metric_combo.addItem(translate("感知失真指数"), "totalnl_x_ehs")
         # self.sc_metric_combo.addItem("感知失真响度", "totalnl")  # 功能尚未完善，暂时禁用
 
         saved_masking = self.load_config.get("masking_config", {})

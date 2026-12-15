@@ -1,5 +1,6 @@
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import (
     GroupBox,
@@ -36,7 +37,7 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # advanced mode: always hidden when entering PD config
         self.advanced_visible = False
-        self.btn_toggle_advanced = PushButton("高级模式 >>>")
+        self.btn_toggle_advanced = PushButton(translate("高级模式 >>>"))
         self.btn_toggle_advanced.clicked.connect(self.on_toggle_advanced_mode)
         left_layout.addWidget(self.btn_toggle_advanced)
 
@@ -61,25 +62,25 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         self.adjustSize()
 
     def create_preprocess_group(self):
-        group_box = GroupBox("预处理选项")
+        group_box = GroupBox(translate("预处理选项"))
         vbox = QVBoxLayout()
 
         # filter (two rows: main parameters + order)
         row_filter_main = QHBoxLayout()
-        self.chk_filter = CheckBox("滤波")
+        self.chk_filter = CheckBox(translate("滤波"))
         self.chk_filter.setChecked(self.load_config.get("filter_enabled", False))
         self.chk_filter.stateChanged.connect(self.get_default_config)
         row_filter_main.addWidget(self.chk_filter)
         row_filter_main.addStretch()
-        row_filter_main.addWidget(Label("范围(Hz):"))
+        row_filter_main.addWidget(Label(translate("范围(Hz):")))
         self.edit_filter_ranges = LineEdit()
         self.edit_filter_ranges.setPlaceholderText("0,300; 700,1000;")
         self.edit_filter_ranges.setText(self.load_config.get("filter_ranges", ""))
         self.edit_filter_ranges.textChanged.connect(lambda _: self.get_default_config())
         row_filter_main.addWidget(self.edit_filter_ranges)
-        row_filter_main.addWidget(Label("类型:"))
+        row_filter_main.addWidget(Label(translate("类型:")))
         self.combo_filter_type = ComboBox()
-        self.combo_filter_type.addItems(["带通", "带阻"])
+        self.combo_filter_type.addItems([translate("带通"), translate("带阻")])
         self.combo_filter_type.setCurrentIndex(
             0 if self.load_config.get("filter_type", "bandpass") == "bandpass" else 1
         )
@@ -88,7 +89,7 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         row_filter_order = QHBoxLayout()
         row_filter_order.addStretch()
-        row_filter_order.addWidget(Label("阶数"))
+        row_filter_order.addWidget(Label(translate("阶数")))
         self.spin_filter_order = SpinBox()
         self.spin_filter_order.setRange(1, 20)
         self.spin_filter_order.setValue(int(self.load_config.get("filter_order", 4)))
@@ -109,11 +110,11 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # SPL calculation window length (no check box, default enabled; support time/grid point number)
         row_splwin = QHBoxLayout()
-        row_splwin.addWidget(Label("SPL计算窗长"))
+        row_splwin.addWidget(Label(translate("SPL计算窗长")))
         row_splwin.addStretch()
-        row_splwin.addWidget(Label("单位:"))
+        row_splwin.addWidget(Label(translate("单位:")))
         self.combo_spl_window_unit = ComboBox()
-        self.combo_spl_window_unit.addItems(["时间(秒)", "格点数"])
+        self.combo_spl_window_unit.addItems([translate("时间(秒)"), translate("格点数")])
         self.combo_spl_window_unit.setCurrentIndex(
             0 if self.load_config.get("spl_window_unit", "time") == "time" else 1
         )
@@ -147,17 +148,17 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         return group_box
 
     def create_detect_group(self):
-        group_box = GroupBox("峰值提取参数")
+        group_box = GroupBox(translate("峰值提取参数"))
         vbox = QVBoxLayout()
 
         # peak count
         row_count = QHBoxLayout()
-        self.chk_peak_count = CheckBox("峰值个数")
+        self.chk_peak_count = CheckBox(translate("峰值个数"))
         self.chk_peak_count.setChecked(self.load_config.get("peak_count_enabled", True))
         self.chk_peak_count.stateChanged.connect(self.get_default_config)
         row_count.addWidget(self.chk_peak_count)
         row_count.addStretch()
-        row_count.addWidget(Label("最大峰数目:"))
+        row_count.addWidget(Label(translate("最大峰数目:")))
         self.spin_peak_count = SpinBox()
         self.spin_peak_count.setRange(1, 9999)
         self.spin_peak_count.setValue(int(self.load_config.get("peak_count", 3)))
@@ -167,12 +168,12 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # peak size
         row_size = QHBoxLayout()
-        self.chk_peak_size = CheckBox("峰值大小")
+        self.chk_peak_size = CheckBox(translate("峰值大小"))
         self.chk_peak_size.setChecked(self.load_config.get("peak_size_enabled", True))
         self.chk_peak_size.stateChanged.connect(self.get_default_config)
         row_size.addWidget(self.chk_peak_size)
         row_size.addStretch()
-        row_size.addWidget(Label("单位:"))
+        row_size.addWidget(Label(translate("单位:")))
         self.combo_peak_size_unit = ComboBox()
         self.combo_peak_size_unit.addItems(["rmsV", "dBL"])
         peak_size_unit_saved = self.load_config.get("peak_size_unit", "db")
@@ -191,12 +192,12 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # peak slope
         row_slope = QHBoxLayout()
-        self.chk_peak_slope = CheckBox("峰凸起度")
+        self.chk_peak_slope = CheckBox(translate("峰凸起度"))
         self.chk_peak_slope.setChecked(self.load_config.get("peak_slope_enabled", False))
         self.chk_peak_slope.stateChanged.connect(self.get_default_config)
         row_slope.addWidget(self.chk_peak_slope)
         row_slope.addStretch()
-        row_slope.addWidget(Label("单位:"))
+        row_slope.addWidget(Label(translate("单位:")))
         self.combo_peak_slope_unit = ComboBox()
         self.combo_peak_slope_unit.addItems(["rmsV", "dBL"])
         peak_slope_unit_saved = self.load_config.get("peak_slope_unit", "db")
@@ -215,14 +216,14 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # minimum peak distance (support time/grid point number)
         row_nms = QHBoxLayout()
-        self.chk_nms = CheckBox("最小峰间距")
+        self.chk_nms = CheckBox(translate("最小峰间距"))
         self.chk_nms.setChecked(self.load_config.get("nms_enabled", False))
         self.chk_nms.stateChanged.connect(self.get_default_config)
         row_nms.addWidget(self.chk_nms)
         row_nms.addStretch()
-        row_nms.addWidget(Label("单位:"))
+        row_nms.addWidget(Label(translate("单位:")))
         self.combo_nms_unit = ComboBox()
-        self.combo_nms_unit.addItems(["时间(秒)", "格点数"])
+        self.combo_nms_unit.addItems([translate("时间(秒)"), translate("格点数")])
         self.combo_nms_unit.setCurrentIndex(0 if self.load_config.get("nms_unit", "time") == "time" else 1)
         self.combo_nms_unit.currentIndexChanged.connect(
             lambda _: (self._update_nms_unit_enabled(), self.get_default_config())
@@ -243,12 +244,12 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # duration
         row_duration = QHBoxLayout()
-        self.chk_duration = CheckBox("峰持续时间")
+        self.chk_duration = CheckBox(translate("峰持续时间"))
         self.chk_duration.setChecked(self.load_config.get("duration_enabled", False))
         self.chk_duration.stateChanged.connect(self.get_default_config)
         row_duration.addWidget(self.chk_duration)
         row_duration.addStretch()
-        row_duration.addWidget(Label("最短"))
+        row_duration.addWidget(Label(translate("最短")))
         self.spin_duration_min = DoubleSpinBox()
         self.spin_duration_min.setRange(0.0, 1000.0)
         self.spin_duration_min.setDecimals(3)
@@ -256,7 +257,7 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         self.spin_duration_min.setValue(float(self.load_config.get("duration_min", 0.0)))
         self.spin_duration_min.valueChanged.connect(lambda _: self.get_default_config())
         row_duration.addWidget(self.spin_duration_min)
-        row_duration.addWidget(Label("最长"))
+        row_duration.addWidget(Label(translate("最长")))
         self.spin_duration_max = DoubleSpinBox()
         self.spin_duration_max.setRange(0.0, 1000.0)
         self.spin_duration_max.setDecimals(3)
@@ -279,11 +280,11 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         return group_box
 
     def create_test_group(self):
-        group_box = GroupBox("测试选项")
+        group_box = GroupBox(translate("测试选项"))
         vbox = QVBoxLayout()
 
         row_peak_condition = QHBoxLayout()
-        row_peak_condition.addWidget(Label("峰值点数目"))
+        row_peak_condition.addWidget(Label(translate("峰值点数目")))
         row_peak_condition.addStretch()
         self.combo_test_peak_op = ComboBox()
         self.combo_test_peak_op.addItems([">", "<", "=", "≥", "≤"])
@@ -308,16 +309,16 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         return group_box
 
     def create_advanced_group(self):
-        adv_group = GroupBox("高级选项")
+        adv_group = GroupBox(translate("高级选项"))
         adv_layout = QVBoxLayout()
         adv_layout.addWidget(self.create_preprocess_group())
 
         row_convex_len = QHBoxLayout()
-        row_convex_len.addWidget(Label("峰凸起度计算窗口"))
+        row_convex_len.addWidget(Label(translate("峰凸起度计算窗口")))
         row_convex_len.addStretch(1)
-        row_convex_len.addWidget(Label("单位:"))
+        row_convex_len.addWidget(Label(translate("单位:")))
         self.combo_convex_unit = ComboBox()
-        self.combo_convex_unit.addItems(["音频长度", "格点数", "时长(秒)"])
+        self.combo_convex_unit.addItems([translate("音频长度"), translate("格点数"), translate("时长(秒)")])
         self.combo_convex_unit.setCurrentIndex(
             {"audio": 0, "points": 1, "time": 2}.get(self.load_config.get("convex_unit", "audio"), 0)
         )
@@ -347,9 +348,9 @@ class PDConfigWindow(AnalysisConfigDialogBase):
 
         # 峰持续时间参考点（始终启用）
         row_dmode = QHBoxLayout()
-        row_dmode.addWidget(Label("峰持续时间参考点"))
+        row_dmode.addWidget(Label(translate("峰持续时间参考点")))
         row_dmode.addStretch(1)
-        row_dmode.addWidget(Label("单位:"))
+        row_dmode.addWidget(Label(translate("单位:")))
 
         ref_unit_saved = self.load_config.get("duration_ref_unit", "peak")
         ref_value_saved = float(self.load_config.get("duration_ref_value", 0.50 if ref_unit_saved == "peak" else 100.0))
@@ -386,7 +387,7 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         # switch only affects the display, not the configuration selection semantics
         self.advanced_visible = not getattr(self, "advanced_visible", False)
         self.advanced_panel.setVisible(self.advanced_visible)
-        self.btn_toggle_advanced.setText("高级模式 <<<" if self.advanced_visible else "高级模式 >>>")
+        self.btn_toggle_advanced.setText(translate("高级模式 <<<") if self.advanced_visible else translate("高级模式 >>>"))
         if self.advanced_visible:
             self.setMinimumWidth(940)
         else:

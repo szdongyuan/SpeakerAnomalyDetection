@@ -7,6 +7,7 @@ from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QDialog, QHBoxLayout, QToolTip, QVBoxLayout, QApplication, QFileDialog
 import pyqtgraph as pg
 
+from base.language_manager import translate
 from base.file_ops import FileOps
 from base.save_data import save_audio_simple
 from consts.running_consts import DEFAULT_DIR
@@ -59,12 +60,12 @@ class AudioClipExtractionDialog(QDialog):
 
     def create_open_file_layout(self):
         layout = QHBoxLayout()
-        open_file_btn = PushButton("加载音频")
+        open_file_btn = PushButton(translate("加载音频"))
         open_file_btn.clicked.connect(self.open_audio_file)
 
         self.file_path_edit = LineEdit()
         self.file_path_edit.setReadOnly(True)
-        self.file_path_edit.setPlaceholderText("请上传源音频文件...")
+        self.file_path_edit.setPlaceholderText(translate("请上传源音频文件..."))
         layout.addWidget(open_file_btn)
         layout.addWidget(self.file_path_edit)
         return layout
@@ -95,7 +96,7 @@ class AudioClipExtractionDialog(QDialog):
         return plot_widget
 
     def create_option_layout(self):
-        self.fixed_len_checkbox = CheckBox("固定片段时长")
+        self.fixed_len_checkbox = CheckBox(translate("固定片段时长"))
         self.clip_len_spinbox = DoubleSpinBox()
         self.clip_len_spinbox.setRange(0.01, 10)
         self.clip_len_spinbox.setDecimals(3)
@@ -115,14 +116,14 @@ class AudioClipExtractionDialog(QDialog):
 
     def create_btn_layout(self):
         layout = QHBoxLayout()
-        ok_btn = PushButton(" 确  认 ")
+        ok_btn = PushButton(translate(" 确  认 "))
         ok_btn.clicked.connect(self.on_click_ok_btn)
         layout.addStretch()
         layout.addWidget(ok_btn)
         return layout
 
     def open_audio_file(self):
-        file_path, _ = QFileDialog.getOpenFileName(self, "选择音频文件", "", "音频文件 (*.wav)")
+        file_path, _ = QFileDialog.getOpenFileName(self, translate("选择音频文件"), "", translate("音频文件 (*.wav)"))
         if file_path:
             self.source_file = file_path
             self.file_path_edit.setText(file_path)
@@ -142,7 +143,7 @@ class AudioClipExtractionDialog(QDialog):
             self.region.setBounds([0, len(audio_data) / sample_rate])
             self.plot_widget.setActive(True)
         except Exception as e:
-            MessageBox.critical(self, "错误", f"加载音频文件失败:\n{e}")
+            MessageBox.critical(self, translate("错误"), translate("加载音频文件失败:\n{0}").format(e))
             self.audio_data, self.sample_rate = None, None
             self.plot_curve.clear()
             self.plot_widget.setActive(False)
@@ -152,7 +153,7 @@ class AudioClipExtractionDialog(QDialog):
         duration = abs(end_time - start_time)
         if self.region.isVisible() and duration > 1e-9:
             self.selected_region_time = tuple(sorted((start_time, end_time)))
-            tooltip_text = f"时长: {duration:.3f}s"
+            tooltip_text = translate("时长: {0:.3f}s").format(duration)
             QToolTip.showText(QCursor.pos(), tooltip_text, self.plot_widget.viewport())
         else:
             self.selected_region_time = (None, None)
@@ -186,7 +187,7 @@ class AudioClipExtractionDialog(QDialog):
             relative_path = self.save_clip_path
             if self.save_clip:
                 if not self.save_clip_path:
-                    self.save_clip_path, _ = QFileDialog.getSaveFileName(self, "保存片段", "", "WAV 文件 (*.wav)")
+                    self.save_clip_path, _ = QFileDialog.getSaveFileName(self, translate("保存片段"), "", translate("WAV 文件 (*.wav)"))
 
                 relative_path = FileOps.get_relative_path(self.save_clip_path, DEFAULT_DIR)
                 save_audio_simple(self.save_clip_path, clip_data, self.sample_rate)
@@ -195,7 +196,7 @@ class AudioClipExtractionDialog(QDialog):
             self.return_value = (clip_data, relative_path, len(clip_data))
             self.close()
         else:
-            MessageBox.warning(self, "提示", "请选择音频片段")
+            MessageBox.warning(self, translate("提示"), translate("请选择音频片段"))
 
     def on_exec(self):
         self.exec()

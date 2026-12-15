@@ -4,6 +4,7 @@ from PyQt5.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QParallelAnim
 from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
+from base.language_manager import translate
 from ui.custom_ui_widget.widgets import ToolButton, Label
 
 
@@ -49,13 +50,13 @@ class TrayPopupPanel(QFrame):
 
         in_device_layout = QHBoxLayout()
         in_device_layout.setSpacing(8)
-        in_device_layout.addWidget(Label("输入设备："))
+        in_device_layout.addWidget(Label(translate("输入设备：")))
         in_device_layout.addWidget(self.in_device)
         in_device_layout.addStretch()
 
         out_device_layout = QHBoxLayout()
         out_device_layout.setSpacing(8)
-        out_device_layout.addWidget(Label("输出设备："))
+        out_device_layout.addWidget(Label(translate("输出设备：")))
         out_device_layout.addWidget(self.out_device)
         out_device_layout.addStretch()
 
@@ -81,7 +82,7 @@ class TrayPopupButton(ToolButton):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("TrayPopupButton")
-        self.setText("设备")
+        self.setText(translate("设备"))
         self.setToolButtonStyle(Qt.ToolButtonTextOnly)
 
         self._panel = TrayPopupPanel()
@@ -246,7 +247,7 @@ def main():
     app = QApplication(sys.argv)
 
     w = QWidget()
-    w.setWindowTitle("托盘弹出面板按钮 Demo")
+    w.setWindowTitle(translate("托盘弹出面板按钮 Demo"))
 
     layout = QVBoxLayout(w)
     layout.setContentsMargins(24, 24, 24, 24)

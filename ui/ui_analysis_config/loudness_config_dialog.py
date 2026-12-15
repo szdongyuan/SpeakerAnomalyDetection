@@ -3,6 +3,7 @@ from typing import List, Optional
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from base.language_manager import translate
 from base.core_algorithm.sound_quality.noise_reduction import (
     DEFAULT_SPECTRAL_SUBTRACTION_ALPHA,
     DEFAULT_SPECTRAL_SUBTRACTION_FLOOR,
@@ -112,15 +113,14 @@ class LoudnessConfigPanel(QWidget):
         advanced_cfg = self.load_config.get("advanced", {}) or {}
 
         method_layout = QHBoxLayout()
-        method_layout.addWidget(Label("计算模式:"))
+        method_layout.addWidget(Label(translate("计算模式:")))
         self.method_combo = ComboBox()
-        self.method_combo.addItems(list(self.METHOD_LABEL_TO_VALUE.keys()))
+        for code, label in self.METHOD_VALUE_TO_LABEL.items():
+            self.method_combo.addItem(translate(label), code)
         method_value = str(self.load_config.get("method", "time_varying_iso532_1") or "time_varying_iso532_1")
-        self.method_combo.setCurrentText(self.METHOD_VALUE_TO_LABEL.get(method_value, "时变响度"))
+        self.method_combo.setCurrentIndex(max(0, self.method_combo.findData(method_value)))
         self.method_combo.setToolTip(
-            "响度按 ISO 532-1 / Zwicker 方法计算。\n"
-            "分段响度：适合校准音、稳定噪声、电机稳定运行趋势。\n"
-            "时变响度：适合 chirp、step、启动/停止、冲击、调制等时间动态分析。"
+            translate("响度按 ISO 532-1 / Zwicker 方法计算。\n分段响度：适合校准音、稳定噪声、电机稳定运行趋势。\n时变响度：适合 chirp、step、启动/停止、冲击、调制等时间动态分析。")
         )
         self.method_combo.setMinimumWidth(220)
         self.method_combo.setMaximumWidth(300)
@@ -138,9 +138,9 @@ class LoudnessConfigPanel(QWidget):
 
         noise_layout = QVBoxLayout()
         noise_layout.setSpacing(8)
-        self.background_noise_enabled_box = CheckBox("启用背景噪音处理")
+        self.background_noise_enabled_box = CheckBox(translate("启用背景噪音处理"))
         self.background_noise_enabled_box.setToolTip(
-            "启用后先用背景噪声音频做保守谱减，再计算响度。"
+            translate("启用后先用背景噪声音频做保守谱减，再计算响度。")
         )
         self.background_noise_enabled_box.setChecked(
             bool(advanced_cfg.get("background_noise_processing_enabled", False))
@@ -150,7 +150,7 @@ class LoudnessConfigPanel(QWidget):
         self.background_noise_file_widget = QWidget(self)
         file_layout = QHBoxLayout(self.background_noise_file_widget)
         file_layout.setContentsMargins(18, 0, 0, 0)
-        file_layout.addWidget(Label("背景音频:"))
+        file_layout.addWidget(Label(translate("背景音频:")))
         self.background_noise_path_edit = LineEdit()
         self.background_noise_path_edit.setReadOnly(True)
         self.background_noise_path_edit.setText(
@@ -158,7 +158,7 @@ class LoudnessConfigPanel(QWidget):
         )
         icon = QIcon(":/ui/icon/folder-s.png")
         action = self.background_noise_path_edit.addAction(icon, LineEdit.TrailingPosition)
-        action.setToolTip("选择背景噪声音频")
+        action.setToolTip(translate("选择背景噪声音频"))
         action.triggered.connect(self._on_background_noise_file_clicked)
         file_layout.addWidget(self.background_noise_path_edit, 1)
         noise_layout.addWidget(self.background_noise_file_widget)
@@ -179,7 +179,7 @@ class LoudnessConfigPanel(QWidget):
         start_dir = DEFAULT_DIR
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择背景噪声音频文件",
+            translate("选择背景噪声音频文件"),
             start_dir,
             "Audio Files (*.wav *.WAV);;All Files (*)",
         )
@@ -196,32 +196,31 @@ class LoudnessConfigPanel(QWidget):
         display_cfg = self.load_config.get("display", {}) or {}
         advanced_cfg = self.load_config.get("advanced", {}) or {}
 
-        metric_group = GroupBox("指标")
+        metric_group = GroupBox(translate("指标"))
         metric_group.setMinimumHeight(220)
         metric_layout = QVBoxLayout()
         metric_layout.setSpacing(10)
         metric_layout.setContentsMargins(12, 20, 12, 12)
         if self.comparison_only:
             summary_metrics = display_cfg.get("summary_metrics", []) or []
-            self.show_mean_box = CheckBox("平均响度（跟随曲线纵轴单位）")
-            self.show_mean_box.setToolTip("勾选后在图标题显示平均响度；纵轴为 sone 时显示 sone，纵轴为 phon 时显示 phon。")
+            self.show_mean_box = CheckBox(translate("平均响度（跟随曲线纵轴单位）"))
+            self.show_mean_box.setToolTip(translate("勾选后在图标题显示平均响度；纵轴为 sone 时显示 sone，纵轴为 phon 时显示 phon。"))
             self.show_mean_box.setChecked(
                 any(key in summary_metrics for key in ("mean_loudness", "mean_sone", "mean_phon"))
             )
             metric_layout.addWidget(self.show_mean_box)
         else:
             summary_metrics = display_cfg.get("summary_metrics", []) or []
-            self.show_specific_exceedance_box = CheckBox("特征响度超限总量")
+            self.show_specific_exceedance_box = CheckBox(translate("特征响度超限总量"))
             self.show_specific_exceedance_box.setToolTip(
-                "对时间平均后的特征响度曲线 N'(z)，超出限值的部分沿 Bark 频段累加。\n"
-                "判定方式可选：固定限值 T（所有频段同一阈值），或参考曲线 Ref1-Ref4（随频段变化的 SSTS 限值曲线）。"
+                translate("对时间平均后的特征响度曲线 N'(z)，超出限值的部分沿 Bark 频段累加。\n判定方式可选：固定限值 T（所有频段同一阈值），或参考曲线 Ref1-Ref4（随频段变化的 SSTS 限值曲线）。")
             )
             self.show_specific_exceedance_box.setChecked(
                 "specific_loudness_summed_exceedance" in summary_metrics
                 or "specific_loudness_exceedance" in summary_metrics
             )
-            self.show_steady_avg_box = CheckBox("稳态平均响度")
-            self.show_steady_avg_box.setToolTip("响度曲线的时间平均值，单位跟随纵轴（sone 或 phon）。")
+            self.show_steady_avg_box = CheckBox(translate("稳态平均响度"))
+            self.show_steady_avg_box.setToolTip(translate("响度曲线的时间平均值，单位跟随纵轴（sone 或 phon）。"))
             self.show_steady_avg_box.setChecked(
                 "steady_state_average_sone" in summary_metrics
                 or "steady_state_average_phon" in summary_metrics
@@ -230,16 +229,16 @@ class LoudnessConfigPanel(QWidget):
                 or "mean_sone" in summary_metrics
                 or "mean_phon" in summary_metrics
             )
-            self.show_max_transient_box = CheckBox("最大瞬态响度")
-            self.show_max_transient_box.setToolTip("响度曲线的最大值，单位跟随纵轴（sone 或 phon）。")
+            self.show_max_transient_box = CheckBox(translate("最大瞬态响度"))
+            self.show_max_transient_box.setToolTip(translate("响度曲线的最大值，单位跟随纵轴（sone 或 phon）。"))
             self.show_max_transient_box.setChecked(
                 "max_transient_sone" in summary_metrics
                 or "max_transient_phon" in summary_metrics
                 or "max_transient_loudness" in summary_metrics
                 or "nmax_sone" in summary_metrics
             )
-            self.show_specific_sum_box = CheckBox("特征响度总贡献")
-            self.show_specific_sum_box.setToolTip("对当前特征响度曲线 N'(z) 沿 Bark 轴积分，单位 sone。")
+            self.show_specific_sum_box = CheckBox(translate("特征响度总贡献"))
+            self.show_specific_sum_box.setToolTip(translate("对当前特征响度曲线 N'(z) 沿 Bark 轴积分，单位 sone。"))
             self.show_specific_sum_box.setChecked("specific_loudness_sum_sone" in summary_metrics)
             self.specific_exceedance_threshold_widget = QWidget(self)
             exceedance_layout = QVBoxLayout()
@@ -248,18 +247,15 @@ class LoudnessConfigPanel(QWidget):
 
             mode_row = QHBoxLayout()
             mode_row.setContentsMargins(0, 0, 0, 0)
-            mode_row.addWidget(Label("判定方式:"))
+            mode_row.addWidget(Label(translate("判定方式:")))
             self.specific_exceedance_mode_combo = ComboBox()
-            self.specific_exceedance_mode_combo.addItems(
-                list(self.EXCEEDANCE_MODE_LABEL_TO_VALUE.keys())
-            )
+            for code, label in self.EXCEEDANCE_MODE_VALUE_TO_LABEL.items():
+                self.specific_exceedance_mode_combo.addItem(translate(label), code)
             saved_ref_line = str(
                 advanced_cfg.get("specific_loudness_exceedance_ref_line", "") or ""
             ).lower()
             saved_mode = "ref_line" if saved_ref_line in self.EXCEEDANCE_REF_VALUE_TO_LABEL else "threshold"
-            self.specific_exceedance_mode_combo.setCurrentText(
-                self.EXCEEDANCE_MODE_VALUE_TO_LABEL.get(saved_mode, "固定限值 T")
-            )
+            self.specific_exceedance_mode_combo.setCurrentIndex(self.specific_exceedance_mode_combo.findData(saved_mode))
             self.specific_exceedance_mode_combo.setMinimumWidth(140)
             self.specific_exceedance_mode_combo.setMaximumWidth(180)
             self.specific_exceedance_mode_combo.setMinimumHeight(30)
@@ -270,7 +266,7 @@ class LoudnessConfigPanel(QWidget):
             self.specific_exceedance_t_widget = QWidget(self)
             threshold_layout = QHBoxLayout()
             threshold_layout.setContentsMargins(0, 0, 0, 0)
-            threshold_layout.addWidget(Label("限值 T:"))
+            threshold_layout.addWidget(Label(translate("限值 T:")))
             self.specific_exceedance_threshold_spin = DoubleSpinBox()
             self.specific_exceedance_threshold_spin.setRange(0.0, 1000.0)
             self.specific_exceedance_threshold_spin.setDecimals(2)
@@ -290,7 +286,7 @@ class LoudnessConfigPanel(QWidget):
             self.specific_exceedance_ref_widget = QWidget(self)
             ref_layout = QHBoxLayout()
             ref_layout.setContentsMargins(0, 0, 0, 0)
-            ref_layout.addWidget(Label("参考曲线:"))
+            ref_layout.addWidget(Label(translate("参考曲线:")))
             self.specific_exceedance_ref_combo = ComboBox()
             self.specific_exceedance_ref_combo.addItems(
                 list(self.EXCEEDANCE_REF_LABEL_TO_VALUE.keys())
@@ -299,7 +295,7 @@ class LoudnessConfigPanel(QWidget):
                 self.EXCEEDANCE_REF_VALUE_TO_LABEL.get(saved_ref_line, "Ref 1")
             )
             self.specific_exceedance_ref_combo.setToolTip(
-                "SSTS 频率相关限值曲线，随 Bark 频段变化。Ref1-Ref4 为不同严格程度的预设曲线。"
+                translate("SSTS 频率相关限值曲线，随 Bark 频段变化。Ref1-Ref4 为不同严格程度的预设曲线。")
             )
             self.specific_exceedance_ref_combo.setMinimumWidth(95)
             self.specific_exceedance_ref_combo.setMaximumWidth(115)
@@ -328,23 +324,23 @@ class LoudnessConfigPanel(QWidget):
             metric_layout.addWidget(self.specific_exceedance_threshold_widget)
         metric_group.setLayout(metric_layout)
 
-        graph_group = GroupBox("图形")
+        graph_group = GroupBox(translate("图形"))
         graph_group.setMinimumHeight(230)
         graph_layout = QVBoxLayout()
         graph_layout.setSpacing(10)
         graph_layout.setContentsMargins(12, 20, 12, 12)
-        self.show_curve_box = CheckBox("响度时间曲线（N-t）")
-        self.show_curve_box.setToolTip("N-t：显示响度 N 随时间 t 变化的曲线。")
+        self.show_curve_box = CheckBox(translate("响度时间曲线（N-t）"))
+        self.show_curve_box.setToolTip(translate("N-t：显示响度 N 随时间 t 变化的曲线。"))
         self.show_curve_box.setChecked("loudness_time" in (display_cfg.get("curves", []) or []))
         self.curve_y_unit_widget = QWidget(self)
         curve_y_unit_layout = QHBoxLayout()
         curve_y_unit_layout.setContentsMargins(0, 0, 0, 0)
-        curve_y_unit_layout.addWidget(Label("纵轴:"))
+        curve_y_unit_layout.addWidget(Label(translate("纵轴:")))
         self.curve_y_unit_combo = ComboBox()
         self.curve_y_unit_combo.addItems(["sone", "phon"])
         curve_y_unit = str(advanced_cfg.get("curve_y_unit", "sone") or "sone").lower()
         self.curve_y_unit_combo.setCurrentText("phon" if curve_y_unit == "phon" else "sone")
-        self.curve_y_unit_combo.setToolTip("响度时间曲线的纵轴单位。sone 为响度 N，phon 为响度级 LN。")
+        self.curve_y_unit_combo.setToolTip(translate("响度时间曲线的纵轴单位。sone 为响度 N，phon 为响度级 LN。"))
         self.show_curve_box.toggled.connect(
             lambda checked: self._set_visible_and_refresh(self.curve_y_unit_widget, checked)
         )
@@ -354,26 +350,24 @@ class LoudnessConfigPanel(QWidget):
         curve_y_unit_layout.addStretch(1)
         self.curve_y_unit_widget.setLayout(curve_y_unit_layout)
         self.curve_y_unit_widget.setVisible(self.show_curve_box.isChecked())
-        self.show_specific_box = CheckBox("特征响度分布图")
+        self.show_specific_box = CheckBox(translate("特征响度分布图"))
         self.show_specific_box.setToolTip(
-            "特征响度（Specific Loudness, N'）：响度沿 Bark 临界频带的分布，"
-            "单位 sone/Bark；以热力图形式展示，主要用于研发分析。"
+            translate("特征响度（Specific Loudness, N'）：响度沿 Bark 临界频带的分布，单位 sone/Bark；以热力图形式展示，主要用于研发分析。")
         )
         self.show_specific_box.setChecked(bool(advanced_cfg.get("show_specific_loudness_heatmap", False)))
-        self.show_specific_profile_box = CheckBox("特征响度曲线 N'(z)")
-        self.show_specific_profile_box.setToolTip("显示一条 Bark 轴特征响度曲线，单位 sone/Bark。")
+        self.show_specific_profile_box = CheckBox(translate("特征响度曲线 N'(z)"))
+        self.show_specific_profile_box.setToolTip(translate("显示一条 Bark 轴特征响度曲线，单位 sone/Bark。"))
         self.show_specific_profile_box.setChecked("specific_loudness_profile" in (display_cfg.get("curves", []) or []))
         self.specific_profile_mode_widget = QWidget(self)
         profile_mode_layout = QHBoxLayout()
         profile_mode_layout.setContentsMargins(0, 0, 0, 0)
-        profile_mode_layout.addWidget(Label("曲线口径:"))
+        profile_mode_layout.addWidget(Label(translate("曲线口径:")))
         self.specific_profile_mode_combo = ComboBox()
-        self.specific_profile_mode_combo.addItems(list(self.SPECIFIC_PROFILE_LABEL_TO_VALUE.keys()))
+        for code, label in self.SPECIFIC_PROFILE_VALUE_TO_LABEL.items():
+            self.specific_profile_mode_combo.addItem(translate(label), code)
         profile_mode = str(advanced_cfg.get("specific_loudness_profile_mode", "steady_average") or "steady_average")
-        self.specific_profile_mode_combo.setCurrentText(
-            self.SPECIFIC_PROFILE_VALUE_TO_LABEL.get(profile_mode, "稳态平均")
-        )
-        self.specific_profile_mode_combo.setToolTip("稳态平均：对稳态段 N'(z,t) 求时间平均；最大响度时刻：取总响度最大帧的 N'(z)。")
+        self.specific_profile_mode_combo.setCurrentIndex(max(0, self.specific_profile_mode_combo.findData(profile_mode)))
+        self.specific_profile_mode_combo.setToolTip(translate("稳态平均：对稳态段 N'(z,t) 求时间平均；最大响度时刻：取总响度最大帧的 N'(z)。"))
         self.specific_profile_mode_combo.setMinimumWidth(145)
         self.specific_profile_mode_combo.setMaximumWidth(180)
         self.specific_profile_mode_combo.setMinimumHeight(30)
@@ -387,11 +381,11 @@ class LoudnessConfigPanel(QWidget):
         self.specific_colormap_widget = QWidget(self)
         specific_colormap_layout = QHBoxLayout()
         specific_colormap_layout.setContentsMargins(0, 0, 0, 0)
-        specific_colormap_layout.addWidget(Label("色图:"))
+        specific_colormap_layout.addWidget(Label(translate("色图:")))
         self.specific_colormap_combo = ComboBox()
         self.specific_colormap_combo.addItems(["viridis", "plasma", "magma", "inferno"])
         self.specific_colormap_combo.setCurrentText(advanced_cfg.get("specific_loudness_colormap", "viridis"))
-        self.specific_colormap_combo.setToolTip("特征响度分布图使用的颜色映射。")
+        self.specific_colormap_combo.setToolTip(translate("特征响度分布图使用的颜色映射。"))
         self.show_specific_box.toggled.connect(
             lambda checked: self._set_visible_and_refresh(self.specific_colormap_widget, checked)
         )
@@ -427,29 +421,27 @@ class LoudnessConfigPanel(QWidget):
         lower_enabled_key = "curve_lower_enabled"
         lower_value_key = "curve_lower_value"
 
-        self.limit_checked_box = CheckBox("启用响度 OK/NG 判定")
-        self.limit_checked_box.setToolTip("启用后，根据选定的判定指标对响度结果进行 OK/NG 判定。")
+        self.limit_checked_box = CheckBox(translate("启用响度 OK/NG 判定"))
+        self.limit_checked_box.setToolTip(translate("启用后，根据选定的判定指标对响度结果进行 OK/NG 判定。"))
         self.limit_checked_box.setChecked(bool(self.load_config.get("limit_checked", False)))
         layout.addWidget(self.limit_checked_box)
 
         metric_layout = QHBoxLayout()
-        metric_layout.addWidget(Label("判定指标:"))
+        metric_layout.addWidget(Label(translate("判定指标:")))
         self.limit_metric_combo = ComboBox()
         for value, label in (
             ("curve_y", "响度曲线逐点判定"),
             ("steady_state_average", "稳态平均响度"),
             ("max_transient", "最大瞬态响度"),
         ):
-            self.limit_metric_combo.addItem(label, value)
+            self.limit_metric_combo.addItem(translate(label), value)
         limit_metric_value = str(self.load_config.get("limit_metric", "curve_y") or "curve_y")
         limit_metric_index = self.limit_metric_combo.findData(limit_metric_value)
         if limit_metric_index < 0:
             limit_metric_index = self.limit_metric_combo.findData("curve_y")
         self.limit_metric_combo.setCurrentIndex(limit_metric_index if limit_metric_index >= 0 else 0)
         self.limit_metric_combo.setToolTip(
-            "响度曲线逐点判定：响度曲线每个时间点都不能超限。\n"
-            "稳态平均响度：时间平均响度不能超限。\n"
-            "最大瞬态响度：响度最大值不能超限。"
+            translate("响度曲线逐点判定：响度曲线每个时间点都不能超限。\n稳态平均响度：时间平均响度不能超限。\n最大瞬态响度：响度最大值不能超限。")
         )
         self.limit_metric_combo.setMinimumWidth(220)
         self.limit_metric_combo.setMaximumWidth(320)
@@ -459,7 +451,7 @@ class LoudnessConfigPanel(QWidget):
         layout.addLayout(metric_layout)
 
         upper_layout = QHBoxLayout()
-        self.upper_enabled_box = CheckBox("上限")
+        self.upper_enabled_box = CheckBox(translate("上限"))
         self.upper_enabled_box.setChecked(
             bool(
                 self.load_config.get(
@@ -488,7 +480,7 @@ class LoudnessConfigPanel(QWidget):
         layout.addLayout(upper_layout)
 
         lower_layout = QHBoxLayout()
-        self.lower_enabled_box = CheckBox("下限")
+        self.lower_enabled_box = CheckBox(translate("下限"))
         self.lower_enabled_box.setChecked(
             bool(
                 self.load_config.get(
@@ -529,9 +521,7 @@ class LoudnessConfigPanel(QWidget):
         self.lower_spin.setSuffix(suffix)
 
     def _refresh_exceedance_mode(self):
-        mode = self.EXCEEDANCE_MODE_LABEL_TO_VALUE.get(
-            self.specific_exceedance_mode_combo.currentText(), "threshold"
-        )
+        mode = self.specific_exceedance_mode_combo.currentData()
         is_ref = mode == "ref_line"
         self.specific_exceedance_t_widget.setVisible(not is_ref)
         self.specific_exceedance_ref_widget.setVisible(is_ref)
@@ -542,9 +532,7 @@ class LoudnessConfigPanel(QWidget):
     def _exceedance_ref_line_value(self, advanced_cfg):
         if self.comparison_only:
             return str(advanced_cfg.get("specific_loudness_exceedance_ref_line", "") or "")
-        mode = self.EXCEEDANCE_MODE_LABEL_TO_VALUE.get(
-            self.specific_exceedance_mode_combo.currentText(), "threshold"
-        )
+        mode = self.specific_exceedance_mode_combo.currentData()
         if mode != "ref_line":
             return ""
         return self.EXCEEDANCE_REF_LABEL_TO_VALUE.get(
@@ -613,7 +601,7 @@ class LoudnessConfigPanel(QWidget):
         return {
             "enabled": True,
             "field_type": "free",
-            "method": self.METHOD_LABEL_TO_VALUE.get(self.method_combo.currentText(), "time_varying_iso532_1"),
+            "method": self.method_combo.currentData(),
             "display": {
                 "summary_metrics": summary_metrics,
                 "curves": curves,
@@ -630,9 +618,7 @@ class LoudnessConfigPanel(QWidget):
                 "specific_loudness_colormap": self.specific_colormap_combo.currentText(),
                 "curve_y_unit": self.curve_y_unit_combo.currentText(),
                 "specific_loudness_profile_mode": (
-                    self.SPECIFIC_PROFILE_LABEL_TO_VALUE.get(
-                        self.specific_profile_mode_combo.currentText(), "steady_average"
-                    )
+                    self.specific_profile_mode_combo.currentData()
                     if not self.comparison_only
                     else str(advanced_cfg.get("specific_loudness_profile_mode", "steady_average") or "steady_average")
                 ),
@@ -724,7 +710,7 @@ class LoudnessConfigWindow(SemanticAnalysisConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("响度分析配置")
+        self.setWindowTitle(translate("响度分析配置"))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -736,12 +722,12 @@ class LoudnessConfigWindow(SemanticAnalysisConfigDialogBase):
     def _build_semantic_sections(self):
         if self.show_channel_selector:
             self.channel_selector = ChannelSelectorWidget(self.load_config, self.available_channels, self)
-            self.add_semantic_section("input", title="输入参数", widget=self.channel_selector)
+            self.add_semantic_section("input", title=translate("输入参数"), widget=self.channel_selector)
 
         self.panel = LoudnessConfigPanel(self.load_config, comparison_only=False, parent=self)
-        self.add_semantic_section("compute", title="算法参数", widget=self.panel.algorithm_group)
-        self.add_semantic_section("display", title="显示设置", widget=self.panel.output_group)
-        self.add_semantic_section("judgment", title="判定阈值", widget=self.panel.limit_group)
+        self.add_semantic_section("compute", title=translate("算法参数"), widget=self.panel.algorithm_group)
+        self.add_semantic_section("display", title=translate("显示设置"), widget=self.panel.output_group)
+        self.add_semantic_section("judgment", title=translate("判定阈值"), widget=self.panel.limit_group)
 
     def get_default_config(self):
         config = self.panel.get_default_config()

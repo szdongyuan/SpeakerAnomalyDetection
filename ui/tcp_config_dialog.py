@@ -3,6 +3,7 @@ import re
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QVBoxLayout, QHBoxLayout, QDialog
 
+from base.language_manager import translate
 from ui.custom_ui_widget.widgets import PushButton, LineEdit, CheckBox, GroupBox, MessageBox
 
 
@@ -22,8 +23,8 @@ class TcpConfigDialog(QDialog):
         self.ip_lineedit = LineEdit()
         self.port_lineedit = LineEdit()
         self.tcp_checkbox = CheckBox("TCP")
-        self.ok_btn = PushButton(" 确  定 ")
-        self.cancel_btn = PushButton(" 取  消 ")
+        self.ok_btn = PushButton(translate(" 确  定 "))
+        self.cancel_btn = PushButton(translate(" 取  消 "))
 
         self.set_member_connect()
         self.set_lineedit_text()
@@ -31,7 +32,7 @@ class TcpConfigDialog(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("TCP配置")
+        self.setWindowTitle(translate("TCP配置"))
         self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
         self.setMinimumSize(300, 200)
         self.resize(300, 250)
@@ -74,7 +75,7 @@ class TcpConfigDialog(QDialog):
         ip_layout = QHBoxLayout()
         ip_layout.addWidget(self.ip_lineedit)
 
-        ip_groupbox = GroupBox("网络地址")
+        ip_groupbox = GroupBox(translate("网络地址"))
         ip_groupbox.setLayout(ip_layout)
         return ip_groupbox
 
@@ -82,7 +83,7 @@ class TcpConfigDialog(QDialog):
         port_layout = QHBoxLayout()
         port_layout.addWidget(self.port_lineedit)
 
-        port_groupbox = GroupBox("监听端口 ")
+        port_groupbox = GroupBox(translate("监听端口 "))
         port_groupbox.setLayout(port_layout)
 
         return port_groupbox
@@ -120,7 +121,7 @@ class TcpConfigDialog(QDialog):
         ip = self.ip_lineedit.text()
         pattern = r"^((25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)$"
         if not re.match(pattern, ip):
-            MessageBox.warning(self, "警告", "无效IP格式。")
+            MessageBox.warning(self, translate("警告"), translate("无效IP格式。"))
             self.ip_lineedit.setFocus()
             self.ip_lineedit.setText(self.ip)
             self._editing_ip = False
@@ -137,14 +138,14 @@ class TcpConfigDialog(QDialog):
         self._editing_port = True
         port_text = self.port_lineedit.text()
         if not port_text.isdigit():
-            MessageBox.warning(self, "无效端口", "端口号必须是数字")
+            MessageBox.warning(self, translate("无效端口"), translate("端口号必须是数字"))
             self.port_lineedit.setFocus()
             self.port_lineedit.setText(str(self.port))
             self.port_format = False
             return
         port = int(port_text)
         if not (0 < port < 65536):
-            MessageBox.warning(self, "无效端口", "请输入 1 到 65535 之间的端口号")
+            MessageBox.warning(self, translate("无效端口"), translate("请输入 1 到 65535 之间的端口号"))
             self.port_lineedit.setFocus()
             self.port_lineedit.setText(str(self.port))
             self.port_format = False

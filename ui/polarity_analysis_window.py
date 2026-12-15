@@ -6,6 +6,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtWidgets import QWidget, QVBoxLayout
 
+from base.language_manager import translate
 from base.core_algorithm.polarity import compare_polarity, indeterminate
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.polarity_messages import STATUS_LABELS, reason_text
@@ -30,7 +31,7 @@ class PolarityAnalysisWindow(QWidget):
         self.plot = pg.PlotWidget()
         self.plot.setBackground("white")
         self.plot.addLegend()
-        self.plot.setLabel("bottom", "时间", units="s")
+        self.plot.setLabel("bottom", translate("时间"), units="s")
         layout.addWidget(self.plot)
 
     def calculate_polarity(self):
@@ -57,17 +58,17 @@ class PolarityAnalysisWindow(QWidget):
             # Downsample only the preview; preserve both signs and original levels.
             step = max(1, len(golden) // 5000)
             time = np.arange(len(golden))[::step] / self.data_struct.sample_rate
-            self.plot.plot(time, golden[::step], pen=pg.mkPen("#2274a5"), name="黄金波形")
+            self.plot.plot(time, golden[::step], pen=pg.mkPen("#2274a5"), name=translate("黄金波形"))
             offset = (self.result.get("delay_ms") or 0) / 1000
             self.plot.plot(np.arange(len(measured))[::step] / self.data_struct.sample_rate - offset,
-                           measured[::step], pen=pg.mkPen("#d95f02"), name="待测波形")
+                           measured[::step], pen=pg.mkPen("#d95f02"), name=translate("待测波形"))
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, OverflowError) as error:
             reason = "invalid_parameters" if isinstance(error, OverflowError) else str(error)
             self.result = indeterminate(reason if reason in ("invalid_parameters", "invalid_reference",
                 "reference_mismatch", "stimulus_mismatch", "reference_changed") else "reference_error")
-        status = STATUS_LABELS[self.result["status"]]
+        status = translate(STATUS_LABELS[self.result["status"]])
         rho = self.result["correlation"]
-        detail = reason_text(self.result["reason"]) if self.result["reason"] else ""
+        detail = translate(reason_text(self.result["reason"])) if self.result["reason"] else ""
         text = f"{status} | {'OK' if self.result['passed'] else 'NG'}"
         if rho is not None:
             text += f" | ρ = {rho:.4f} | {self.result['delay_ms']:.3f} ms"

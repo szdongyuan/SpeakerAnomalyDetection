@@ -3,6 +3,7 @@ from typing import List, Optional
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy
 
+from base.language_manager import translate
 from base.training_model_management import TrainingModelManagement
 from consts import error_code
 from ui.custom_ui_widget.popuputils import PopupUtils
@@ -40,12 +41,12 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def cheack_model_list(self):
         if self.analyse_model_combo_box.count() == 0:
-            MessageBox.warning(self, "设置警告", "没有可用的AI模型选型,请检查配置!")
+            MessageBox.warning(self, translate("设置警告"), translate("没有可用的AI模型选型,请检查配置!"))
 
     def create_model_layout(self):
-        model_box = GroupBox("模型")
+        model_box = GroupBox(translate("模型"))
         model_box.setMinimumSize(150, 150)
-        analyse_model_label = Label("分析模型:")
+        analyse_model_label = Label(translate("分析模型:"))
         self.analyse_model_combo_box = ComboBox(self)
         self.analyse_model_combo_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self.analyse_model_combo_box.setFixedHeight(30)

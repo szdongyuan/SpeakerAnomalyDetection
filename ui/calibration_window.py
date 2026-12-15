@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from base.language_manager import translate
 from base.audio_sample_rate import resolve_input_sample_rate
 from base.hardware_management import HardwareManagementError
 from base.input_calibration_preferences import load_input_calibration_mode, save_input_calibration_mode
@@ -68,7 +69,7 @@ class CalibrationWindow(QDialog):
         and creates tabs for output and input calibration.
         """
         self.setObjectName("CalibrationWindow")
-        self.setWindowTitle("校准窗口")
+        self.setWindowTitle(translate("校准窗口"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setMinimumSize(500, 550)
         self.setMaximumSize(600, 580)
@@ -80,8 +81,8 @@ class CalibrationWindow(QDialog):
         self.tabwidget = TabWidget()
         self.output_cal_wnd = OutputCalibration()
         self.input_cal_wnd = InputCalibration()
-        self.tabwidget.addTab(self.output_cal_wnd, "输出校准")
-        self.tabwidget.addTab(self.input_cal_wnd, "输入校准")
+        self.tabwidget.addTab(self.output_cal_wnd, translate("输出校准"))
+        self.tabwidget.addTab(self.input_cal_wnd, translate("输入校准"))
 
         btn_layout = self.create_btn_box()
 
@@ -119,11 +120,11 @@ class CalibrationWindow(QDialog):
         Spacers are used to adjust the spacing between the buttons in the layout.
         """
         btn_layout = QHBoxLayout()
-        self.cal_btn = PushButton(" 校  准 ")
+        self.cal_btn = PushButton(translate(" 校  准 "))
         self.cal_btn.clicked.connect(self.clicked_calibration_button)
-        reset_btn = PushButton(" 重  置 ")
+        reset_btn = PushButton(translate(" 重  置 "))
         reset_btn.clicked.connect(self.clicked_reset_button)
-        cancel_btn = PushButton(" 退  出 ")
+        cancel_btn = PushButton(translate(" 退  出 "))
         cancel_btn.clicked.connect(self.clicked_close_button)
         btn_layout.addWidget(self.cal_btn)
         btn_layout.addStretch()
@@ -201,7 +202,7 @@ class CalibrationWindow(QDialog):
             elif self.input_cal_wnd.pending_persistence_failure:
                 self.input_cal_wnd.pending_persistence_failure = False
             if self.input_cal_wnd.pending_persistence_failure:
-                MessageBox.warning(self, "提示", "输入通道校准结果保存失败，请重新校准或重置后再退出。")
+                MessageBox.warning(self, translate("提示"), translate("输入通道校准结果保存失败，请重新校准或重置后再退出。"))
                 return False
         if current_tab_index == 1 or self.input_cal_wnd.active_capture_channel is not None:
             self.input_cal_wnd.stop_active_streaming_capture()
@@ -280,10 +281,10 @@ class OutputCalibration(QWidget):
             Return:
                 the created calibration parameter box
         """
-        calibration_param_box = GroupBox("校准参数")
-        calibration_nums_label = Label("校准次数")
+        calibration_param_box = GroupBox(translate("校准参数"))
+        calibration_nums_label = Label(translate("校准次数"))
         self.calibration_nums_box = SpinBox()
-        self.calibration_nums_box.setSuffix(" 次")
+        self.calibration_nums_box.setSuffix(translate(" 次"))
         self.calibration_nums_box.setRange(1, 20)
         self.calibration_nums_box.setValue(1)
         self.calibration_nums_box.editingFinished.connect(self.get_calibration_param)
@@ -304,15 +305,13 @@ class OutputCalibration(QWidget):
         Return:
             the created output voltage group box
         """
-        output_box = GroupBox("输出电压")
+        output_box = GroupBox(translate("输出电压"))
         output_layout = QGridLayout()
-        self.play_label = Label(f"第 {self.current_count} 次 ")
-        self.play_btn = PushButton(" 播  放 ")
+        self.play_label = Label(translate("第 {0} 次 ").format(self.current_count))
+        self.play_btn = PushButton(translate(" 播  放 "))
         self.play_btn.clicked.connect(self.play_btn_clicked)
         self.countdown_label = Label(
-            f"<span style='color: black;'>倒计时：</span>"
-            f"<span style='color: red;'>{self.countdown} </span>"
-            f"<span style='color: black;'>s</span>"
+            translate("<span style='color: black;'>倒计时：</span><span style='color: red;'>{0} </span><span style='color: black;'>s</span>").format(self.countdown)
         )
 
         output_layout.addWidget(self.play_label, 0, 0)
@@ -321,12 +320,12 @@ class OutputCalibration(QWidget):
         output_layout.setColumnStretch(3, 1)
         output_layout.addWidget(self.play_btn, 0, 4)
 
-        output_voltage_label = Label("输出电压")
+        output_voltage_label = Label(translate("输出电压"))
         self.output_voltage_box = DoubleSpinBox()
         self.output_voltage_box.setSuffix(" V")
         self.output_voltage_box.setRange(0, 100)
         self.output_voltage_box.setSingleStep(0.1)
-        self.save_btn = PushButton(" 保  存 ")
+        self.save_btn = PushButton(translate(" 保  存 "))
         self.save_btn.clicked.connect(self.save_btn_clicked)
         self.save_btn.setDisabled(True)
         output_layout.addWidget(output_voltage_label, 1, 0)
@@ -349,12 +348,12 @@ class OutputCalibration(QWidget):
             Returns:
                 GroupBox: A GroupBox containing the test widgets and layout.
         """
-        test_box = GroupBox("测    试")
-        target_V_label = Label("目标电压")
+        test_box = GroupBox(translate("测    试"))
+        target_V_label = Label(translate("目标电压"))
         self.target_voltage_box = DoubleSpinBox()
         self.target_voltage_box.setMinimumWidth(134)
         self.target_voltage_box.setSuffix(" V")
-        test_btn = PushButton(" 测  试 ")
+        test_btn = PushButton(translate(" 测  试 "))
         test_btn.clicked.connect(self.test_calibration)
         test_layout = QHBoxLayout()
         test_layout.addWidget(target_V_label)
@@ -378,11 +377,9 @@ class OutputCalibration(QWidget):
         self.output_voltage_value.append(self.output_voltage_box.value())
         self.output_voltage_box.setValue(0)
         self.create_current_count()
-        self.play_label.setText(f"第 {self.current_count} 次 ")
+        self.play_label.setText(translate("第 {0} 次 ").format(self.current_count))
         self.countdown_label.setText(
-            f"<span style='color: black;'>倒计时：</span>"
-            f"<span style='color: red;'>{self.countdown} </span>"
-            f"<span style='color: black;'>s</span>"
+            translate("<span style='color: black;'>倒计时：</span><span style='color: red;'>{0} </span><span style='color: black;'>s</span>").format(self.countdown)
         )
 
     def update_countdown(self):
@@ -397,13 +394,11 @@ class OutputCalibration(QWidget):
         if self.countdown > 0:
             self.countdown -= 1
             self.countdown_label.setText(
-                f"<span style='color: black;'>倒计时：</span>"
-                f"<span style='color: red;'>{self.countdown} </span>"
-                f"<span style='color: black;'>s</span>"
+                translate("<span style='color: black;'>倒计时：</span><span style='color: red;'>{0} </span><span style='color: black;'>s</span>").format(self.countdown)
             )
         else:
             self.timer.stop()
-            self.play_btn.setText(" 停  止 ")
+            self.play_btn.setText(translate(" 停  止 "))
             self.play_btn.setEnabled(False)
             self.save_btn.setEnabled(True)
             self.play_flag = False
@@ -419,15 +414,15 @@ class OutputCalibration(QWidget):
         if self._selected_speaker_for_playback() is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         if self._selected_speaker_index_for_playback() is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "输出设备信息无效，请在硬件管理中重新选择设备。",
+                translate("提示"),
+                translate("输出设备信息无效，请在硬件管理中重新选择设备。"),
             )
             return
         stimulus_dict = self.create_signal()
@@ -438,9 +433,7 @@ class OutputCalibration(QWidget):
             self.play_btn.setDisabled(True)
             self.save_btn.setDisabled(True)
             self.countdown_label.setText(
-                f"<span style='color: black;'>倒计时：</span>"
-                f"<span style='color: red;'>{self.countdown} </span>"
-                f"<span style='color: black;'>s</span>"
+                translate("<span style='color: black;'>倒计时：</span><span style='color: red;'>{0} </span><span style='color: black;'>s</span>").format(self.countdown)
             )
             if self._uses_main_thread_output_playback():
                 stimulus_dict["blocking"] = False
@@ -458,7 +451,7 @@ class OutputCalibration(QWidget):
         else:
             self.play_flag = False
             self.timer.stop()
-            self.play_btn.setText(" 播  放 ")
+            self.play_btn.setText(translate(" 播  放 "))
             if self.current_count >= self.calibration_param["calibration_nums"]:
                 self.save_btn.setDisabled(True)
 
@@ -659,16 +652,14 @@ class OutputCalibration(QWidget):
         self.play_flag = False
         self.countdown = 10
         self.countdown_label.setText(
-            "<span style='color: black;'>倒计时：</span>"
-            "<span style='color: red;'>10 </span>"
-            "<span style='color: black;'>s</span>"
+            translate("<span style='color: black;'>倒计时：</span><span style='color: red;'>10 </span><span style='color: black;'>s</span>")
         )
         measurement_pending = len(self.output_voltage_value) < self.calibration_param["calibration_nums"]
         if measurement_pending:
-            self.play_btn.setText(" 播  放 ")
+            self.play_btn.setText(translate(" 播  放 "))
         self.play_btn.setEnabled(measurement_pending)
         self.save_btn.setDisabled(True)
-        MessageBox.warning(self, "播放失败", message)
+        MessageBox.warning(self, translate("播放失败"), message)
 
     def _play_stimulus_and_log_failure(self, audio_processor, stimulus_dict, attempt_id, playback_signals):
         result = audio_processor.sd_play(stimulus_dict)
@@ -695,12 +686,12 @@ class OutputCalibration(QWidget):
         updates the play button text to " 播  放 ", enables the play button, and disables the save button.
         """
         if self.current_count >= self.calibration_param["calibration_nums"]:
-            self.save_btn.setText(" 完  成 ")
+            self.save_btn.setText(translate(" 完  成 "))
             self.save_btn.setDisabled(True)
             self.play_btn.setDisabled(True)
         else:
             self.current_count += 1
-            self.play_btn.setText(" 播  放 ")
+            self.play_btn.setText(translate(" 播  放 "))
             self.play_btn.setEnabled(True)
             self.save_btn.setDisabled(True)
 
@@ -762,15 +753,15 @@ class OutputCalibration(QWidget):
         if self._selected_speaker_for_playback() is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         if self._selected_speaker_index_for_playback() is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "输出设备信息无效，请在硬件管理中重新选择设备。",
+                translate("提示"),
+                translate("输出设备信息无效，请在硬件管理中重新选择设备。"),
             )
             return
         target_voltage = self.target_voltage_box.value()
@@ -811,8 +802,8 @@ class OutputCalibration(QWidget):
         """
         test_msg = MessageBox(self)
         test_msg.setIcon(MessageBox.Warning)
-        test_msg.setText("目标电压过大，请重新输入!")
-        test_msg.setWindowTitle("测试失败")
+        test_msg.setText(translate("目标电压过大，请重新输入!"))
+        test_msg.setWindowTitle(translate("测试失败"))
         test_msg.setStandardButtons(MessageBox.Ok)
         button = test_msg.exec_()
         return button == MessageBox.Ok
@@ -832,14 +823,12 @@ class OutputCalibration(QWidget):
         self.timer.stop()
         self.current_count = 1
         self.countdown = 10
-        self.play_label.setText(f"第 {self.current_count} 次 ")
+        self.play_label.setText(translate("第 {0} 次 ").format(self.current_count))
         self.countdown_label.setText(
-            f"<span style='color: black;'>倒计时：</span>"
-            f"<span style='color: red;'>{self.countdown} </span>"
-            f"<span style='color: black;'>s</span>"
+            translate("<span style='color: black;'>倒计时：</span><span style='color: red;'>{0} </span><span style='color: black;'>s</span>").format(self.countdown)
         )
-        self.save_btn.setText(" 保  存 ")
-        self.play_btn.setText(" 播  放 ")
+        self.save_btn.setText(translate(" 保  存 "))
+        self.play_btn.setText(translate(" 播  放 "))
         self.play_flag = False
         self.play_btn.setEnabled(True)
         self.save_btn.setDisabled(True)
@@ -857,15 +846,15 @@ class OutputCalibration(QWidget):
         if self._selected_speaker_for_playback() is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         if self._selected_speaker_index_for_playback() is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "输出设备信息无效，请在硬件管理中重新选择设备。",
+                translate("提示"),
+                translate("输出设备信息无效，请在硬件管理中重新选择设备。"),
             )
             return
         scm = SoundcardCalibrationManager(speaker_hardware_id=self._selected_speaker_hardware_id())
@@ -901,12 +890,12 @@ class OutputCalibration(QWidget):
         cal_msg = MessageBox(self)
         if success_flag:
             cal_msg.setIcon(MessageBox.Information)
-            cal_msg.setText("校准成功\n输出校准已更新，请重新设置激励信号。")
-            cal_msg.setWindowTitle("校准成功")
+            cal_msg.setText(translate("校准成功\n输出校准已更新，请重新设置激励信号。"))
+            cal_msg.setWindowTitle(translate("校准成功"))
         else:
             cal_msg.setIcon(MessageBox.Critical)
-            cal_msg.setText("校准失败，请重试")
-            cal_msg.setWindowTitle("校准失败")
+            cal_msg.setText(translate("校准失败，请重试"))
+            cal_msg.setWindowTitle(translate("校准失败"))
         cal_msg.setStandardButtons(MessageBox.Ok)
         cal_msg.exec_()
 
@@ -1130,14 +1119,14 @@ class InputCalibration(QWidget):
         self._manual_edit_snapshot = self._capture_manual_edit_snapshot(factor)
 
         if self.current_channel is None:
-            self.channel_status_label.setText("未选择输入通道")
+            self.channel_status_label.setText(translate("未选择输入通道"))
             return
 
         if self.active_capture_channel == self.current_channel:
-            status = "录制中"
+            status = translate("录制中")
         else:
-            status = "已校准" if self.current_channel in self._known_calibrated_channels() else "未校准"
-        self.channel_status_label.setText(f"状态: {status}")
+            status = translate("已校准") if self.current_channel in self._known_calibrated_channels() else translate("未校准")
+        self.channel_status_label.setText(translate("状态: {0}").format(status))
 
     def _capture_manual_edit_snapshot(self, factor):
         channel = self.current_channel
@@ -1180,7 +1169,7 @@ class InputCalibration(QWidget):
 
     def _reject_manual_edit(self, message, snapshot):
         self._restore_manual_edit_snapshot(snapshot)
-        MessageBox.warning(self, "提示", message)
+        MessageBox.warning(self, translate("提示"), message)
 
     def _manual_factor_text_edited(self, _text):
         if self.calibration_mode == INPUT_CALIBRATION_MODE_MANUAL:
@@ -1197,22 +1186,22 @@ class InputCalibration(QWidget):
         try:
             factor = float(self.v2pa_factor_lineedit.text().strip())
         except (TypeError, ValueError):
-            self._reject_manual_edit("校准系数必须为有限正数。", snapshot)
+            self._reject_manual_edit(translate("校准系数必须为有限正数。"), snapshot)
             return
         if not np.isfinite(factor) or factor <= 0:
-            self._reject_manual_edit("校准系数必须为有限正数。", snapshot)
+            self._reject_manual_edit(translate("校准系数必须为有限正数。"), snapshot)
             return
 
         if self.selected_input_device is None:
-            self._reject_manual_edit("未选择输入设备，请先在硬件中设置麦克风设备！", snapshot)
+            self._reject_manual_edit(translate("未选择输入设备，请先在硬件中设置麦克风设备！"), snapshot)
             return
         channel = self.current_channel
         if channel is None or channel != snapshot["channel"]:
-            self._reject_manual_edit("未选择有效输入通道，请先在硬件中设置麦克风通道！", snapshot)
+            self._reject_manual_edit(translate("未选择有效输入通道，请先在硬件中设置麦克风通道！"), snapshot)
             return
         hardware_id = self._selected_mic_hardware_id()
         if not hardware_id:
-            self._reject_manual_edit("请先选择已注册的麦克风硬件后再保存输入校准。", snapshot)
+            self._reject_manual_edit(translate("请先选择已注册的麦克风硬件后再保存输入校准。"), snapshot)
             return
 
         if snapshot["factor"] is not None and factor == snapshot["factor"]:
@@ -1225,7 +1214,7 @@ class InputCalibration(QWidget):
             self.default_logger.error(
                 f"Failed to save manual input calibration for hardware {hardware_id}, channel {channel}: {exc}"
             )
-            self._reject_manual_edit("输入校准系数保存失败，请重试。", snapshot)
+            self._reject_manual_edit(translate("输入校准系数保存失败，请重试。"), snapshot)
             return
 
         self.session_channel_factors[channel] = factor
@@ -1348,9 +1337,9 @@ class InputCalibration(QWidget):
         self._apply_calibration_mode()
 
     def create_calibration_mode_box(self):
-        box = GroupBox("校准方式")
-        self.standard_spl_mode_radio = RadioButton("标准声压校准")
-        self.manual_mode_radio = RadioButton("手动输入")
+        box = GroupBox(translate("校准方式"))
+        self.standard_spl_mode_radio = RadioButton(translate("标准声压校准"))
+        self.manual_mode_radio = RadioButton(translate("手动输入"))
         self.standard_spl_mode_radio.clicked.connect(
             lambda: self._user_selected_calibration_mode(INPUT_CALIBRATION_MODE_STANDARD_SPL)
         )
@@ -1373,7 +1362,7 @@ class InputCalibration(QWidget):
         self.manual_mode_radio.setChecked(not is_standard)
         self.standard_spl_box.setVisible(is_standard)
         self.recorded_box.setVisible(is_standard)
-        self.v2pa_factor_box.setTitle("校准结果" if is_standard else "输入校准系数")
+        self.v2pa_factor_box.setTitle(translate("校准结果") if is_standard else translate("输入校准系数"))
         self.v2pa_factor_lineedit.setReadOnly(is_standard)
         style = self.v2pa_factor_lineedit.style()
         style.unpolish(self.v2pa_factor_lineedit)
@@ -1427,11 +1416,11 @@ class InputCalibration(QWidget):
         self.calibration_mode_box.setEnabled(enabled)
 
     def create_channel_selector_box(self):
-        channel_box = GroupBox("输入通道")
-        current_channel_label = Label("当前通道：")
+        channel_box = GroupBox(translate("输入通道"))
+        current_channel_label = Label(translate("当前通道："))
         self.channel_combo_box = ComboBox()
         self.channel_combo_box.currentIndexChanged.connect(self._channel_changed)
-        self.channel_status_label = Label("未选择输入通道")
+        self.channel_status_label = Label(translate("未选择输入通道"))
 
         channel_layout = QHBoxLayout()
         channel_layout.addWidget(current_channel_label)
@@ -1448,8 +1437,8 @@ class InputCalibration(QWidget):
         Returns:
             GroupBox: A GroupBox containing the sound pressure v2pa_factor label and line edit.
         """
-        v2pa_factor_box = GroupBox("校准结果")
-        v2pa_factor_label = Label("声压换算系数（Pa/归一化幅值）：")
+        v2pa_factor_box = GroupBox(translate("校准结果"))
+        v2pa_factor_label = Label(translate("声压换算系数（Pa/归一化幅值）："))
         self.v2pa_factor_lineedit = LineEdit()
         self.v2pa_factor_lineedit.setReadOnly(True)
         validator = QRegularExpressionValidator(
@@ -1465,12 +1454,12 @@ class InputCalibration(QWidget):
         standard_v2pa_factor_layout.addStretch()
         standard_v2pa_factor_layout.addWidget(self.v2pa_factor_lineedit)
 
-        self.full_scale_spl_label = Label("量程上限")
+        self.full_scale_spl_label = Label(translate("量程上限"))
         self.full_scale_spl_lineedit = LineEdit()
         self.full_scale_spl_lineedit.setReadOnly(True)
         self.full_scale_spl_lineedit.setText("—")
         self.full_scale_spl_unit_label = Label("dB SPL")
-        tooltip = "按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。"
+        tooltip = translate("按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。")
         self.full_scale_spl_label.setToolTip(tooltip)
         self.full_scale_spl_lineedit.setToolTip(tooltip)
         self.full_scale_spl_unit_label.setToolTip(tooltip)
@@ -1493,8 +1482,8 @@ class InputCalibration(QWidget):
         Returns:
             GroupBox: A GroupBox containing the recorded time information.
         """
-        recorded_box = GroupBox("录制音频")
-        recorded_label = Label("录制时间：")
+        recorded_box = GroupBox(translate("录制音频"))
+        recorded_label = Label(translate("录制时间："))
         self.recorded_label = Label()
         self.recorded_label.setMinimumWidth(70)
         self.recorded_label.resize(70, 30)
@@ -1523,7 +1512,7 @@ class InputCalibration(QWidget):
         Returns:
             GroupBox: Group box containing standard sound pressure options.
         """
-        standard_spl_box = GroupBox("标准声压")
+        standard_spl_box = GroupBox(translate("标准声压"))
 
         self.standard_spl_i = RadioButton("94  dB")
         self.standard_spl_ii = RadioButton("114 dB")
@@ -1562,18 +1551,18 @@ class InputCalibration(QWidget):
 
         self._reload_selected_input_hardware(preferred_channel=self.current_channel)
         if self.selected_input_device is None:
-            MessageBox.warning(self, "提示", "未选择输入设备，请先在硬件中设置麦克风设备！")
+            MessageBox.warning(self, translate("提示"), translate("未选择输入设备，请先在硬件中设置麦克风设备！"))
             return False
         if self.current_channel is None:
-            MessageBox.warning(self, "提示", "未选择输入通道，请先在硬件中设置麦克风通道！")
+            MessageBox.warning(self, translate("提示"), translate("未选择输入通道，请先在硬件中设置麦克风通道！"))
             return False
         if not self._selected_mic_hardware_id():
-            MessageBox.warning(self, "提示", "请先选择已注册的麦克风硬件后再进行输入校准。")
+            MessageBox.warning(self, translate("提示"), translate("请先选择已注册的麦克风硬件后再进行输入校准。"))
             return False
 
         sample_rate_result = resolve_input_sample_rate(self.selected_input_device)
         if not sample_rate_result.ok:
-            MessageBox.warning(self, "提示", sample_rate_result.message)
+            MessageBox.warning(self, translate("提示"), sample_rate_result.message)
             return False
         sample_rate = sample_rate_result.sample_rate
 
@@ -1615,7 +1604,7 @@ class InputCalibration(QWidget):
             self._set_calibration_mode_controls_enabled(True)
             self._refresh_channel_selector(preferred_channel=capture_channel)
             self._set_parent_calibration_button_enabled(True)
-            MessageBox.warning(self, "提示", "录音启动失败，请检查输入设备后重试。")
+            MessageBox.warning(self, translate("提示"), translate("录音启动失败，请检查输入设备后重试。"))
             return False
 
         self.streaming_poll_timer.start(50)
@@ -1742,12 +1731,12 @@ class InputCalibration(QWidget):
         cal_msg = MessageBox(self)
         if success_flag:
             cal_msg.setIcon(MessageBox.Information)
-            cal_msg.setText("校准成功")
-            cal_msg.setWindowTitle("校准成功")
+            cal_msg.setText(translate("校准成功"))
+            cal_msg.setWindowTitle(translate("校准成功"))
         else:
             cal_msg.setIcon(MessageBox.Critical)
-            cal_msg.setText("校准失败，请重试")
-            cal_msg.setWindowTitle("校准失败")
+            cal_msg.setText(translate("校准失败，请重试"))
+            cal_msg.setWindowTitle(translate("校准失败"))
         cal_msg.setStandardButtons(MessageBox.Ok)
         cal_msg.exec_()
 

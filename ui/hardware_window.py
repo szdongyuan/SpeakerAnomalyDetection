@@ -6,6 +6,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QStandardItemModel, QStandardItem
 from PyQt5.QtWidgets import QDialog, QHeaderView, QHBoxLayout, QVBoxLayout
 
+from base.language_manager import translate
 from base.hardware_management import (
     HardwareManagementError,
     HardwareManagementRepository,
@@ -211,7 +212,7 @@ class HardwareSelectionModel:
         if not self.repository.tables_exist():
             self.devices_by_api = {}
             self.state.api_name = None
-            raise MissingHardwareTablesError("硬件管理表不存在，请使用最新版数据库")
+            raise MissingHardwareTablesError(translate("硬件管理表不存在，请使用最新版数据库"))
 
         self.devices_by_api = self.repository.list_assets_for_selection() or {}
         if self.state.api_name not in self.devices_by_api:
@@ -265,13 +266,13 @@ class HardwareSelectionView(QDialog):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        self.setWindowTitle("硬件选择")
+        self.setWindowTitle(translate("硬件选择"))
         self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
 
         # 顶部：选择驱动
         top_layout = QHBoxLayout()
         top_layout.addStretch()
-        top_layout.addWidget(Label("选择驱动"))
+        top_layout.addWidget(Label(translate("选择驱动")))
         self.driver_combo = ComboBox()
         self.driver_combo.setMinimumWidth(220)
         top_layout.addWidget(self.driver_combo)
@@ -281,17 +282,17 @@ class HardwareSelectionView(QDialog):
         self.mic_device_table = SingleCheckTableView()
         self.mic_channel_table = MultiCheckTableView()
 
-        speaker_device_box = self._wrap_table_group("选择设备", self.speaker_device_table)
-        mic_device_box = self._wrap_table_group("选择设备", self.mic_device_table)
-        mic_channel_box = self._wrap_table_group("选择通道", self.mic_channel_table)
+        speaker_device_box = self._wrap_table_group(translate("选择设备"), self.speaker_device_table)
+        mic_device_box = self._wrap_table_group(translate("选择设备"), self.mic_device_table)
+        mic_channel_box = self._wrap_table_group(translate("选择通道"), self.mic_channel_table)
 
         # 左右两个大框
-        left_big = GroupBox("选择扬声器（可选）")
+        left_big = GroupBox(translate("选择扬声器（可选）"))
         left_layout = QVBoxLayout()
         left_layout.addWidget(speaker_device_box)
         left_big.setLayout(left_layout)
 
-        right_big = GroupBox("选择麦克风")
+        right_big = GroupBox(translate("选择麦克风"))
         right_layout = QVBoxLayout()
         right_layout.addWidget(mic_device_box)
         right_layout.addWidget(mic_channel_box)
@@ -303,7 +304,7 @@ class HardwareSelectionView(QDialog):
 
         # 底部按钮
         bottom_layout = QHBoxLayout()
-        self.ok_btn = PushButton(" 确  定 ")
+        self.ok_btn = PushButton(translate(" 确  定 "))
         bottom_layout.addStretch()
         bottom_layout.addWidget(self.ok_btn)
         bottom_layout.setContentsMargins(0, 0, 11, 0)
@@ -380,11 +381,11 @@ class HardwareSelectionController:
         try:
             self.model.refresh()
         except MissingHardwareTablesError:
-            MessageBox.warning(self.view, "提示", "硬件管理表不存在，请使用最新版数据库")
+            MessageBox.warning(self.view, translate("提示"), translate("硬件管理表不存在，请使用最新版数据库"))
             self._render_empty()
             return None
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as e:
-            MessageBox.warning(self.view, "提示", str(e))
+            MessageBox.warning(self.view, translate("提示"), str(e))
             self._render_empty()
             return None
 
@@ -475,14 +476,14 @@ class HardwareSelectionController:
         try:
             channels = self.model.channel_rows_for_device(self.model.state.mic_device, "mic")
         except MissingHardwareTablesError:
-            MessageBox.warning(self.view, "提示", "硬件管理表不存在，请使用最新版数据库")
+            MessageBox.warning(self.view, translate("提示"), translate("硬件管理表不存在，请使用最新版数据库"))
             channels = []
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as e:
-            MessageBox.warning(self.view, "提示", str(e))
+            MessageBox.warning(self.view, translate("提示"), str(e))
             channels = []
         channel_options = self._mic_channel_options(channels)
         if channel_options is None:
-            MessageBox.warning(self.view, "提示", "已注册麦克风通道数据无效，请检查硬件管理数据库。")
+            MessageBox.warning(self.view, translate("提示"), translate("已注册麦克风通道数据无效，请检查硬件管理数据库。"))
             channel_options = []
         self.view.mic_channel_table.set_options(channel_options)
 
@@ -520,7 +521,7 @@ class HardwareSelectionController:
         mic_channels = sorted(int(x) for x in self.view.mic_channel_table.checked_payloads())
 
         if not (mic and mic_channels):
-            MessageBox.warning(self.view, "提示", "请选择麦克风设备和麦克风通道！")
+            MessageBox.warning(self.view, translate("提示"), translate("请选择麦克风设备和麦克风通道！"))
             return None
 
         SoundDeviceManager.refresh_available_device()
@@ -528,35 +529,35 @@ class HardwareSelectionController:
         try:
             runtime_devices = SoundDeviceManager.get_device_info()
         except Exception as e:
-            MessageBox.warning(self.view, "提示", f"当前音频设备枚举失败，请检查设备连接或重试。\n{e}")
+            MessageBox.warning(self.view, translate("提示"), translate("当前音频设备枚举失败，请检查设备连接或重试。\n{0}").format(e))
             return None
 
         runtime_index = self._runtime_devices_by_api(runtime_devices)
         mic_match = self._match_registered_asset(mic, runtime_index)
         if mic_match[0] == "missing":
-            MessageBox.warning(self.view, "提示", "已注册硬件当前不可用，请检查设备连接后重试。")
+            MessageBox.warning(self.view, translate("提示"), translate("已注册硬件当前不可用，请检查设备连接后重试。"))
             return None
         if mic_match[0] == "ambiguous":
-            MessageBox.warning(self.view, "提示", "已注册硬件匹配到多个当前设备，无法安全应用。")
+            MessageBox.warning(self.view, translate("提示"), translate("已注册硬件匹配到多个当前设备，无法安全应用。"))
             return None
 
         runtime_mic = mic_match[1]
         if speaker is not None:
             speaker_match = self._match_registered_asset(speaker, runtime_index)
             if speaker_match[0] == "missing":
-                MessageBox.warning(self.view, "提示", "已注册硬件当前不可用，请检查设备连接后重试。")
+                MessageBox.warning(self.view, translate("提示"), translate("已注册硬件当前不可用，请检查设备连接后重试。"))
                 return None
             if speaker_match[0] == "ambiguous":
-                MessageBox.warning(self.view, "提示", "已注册硬件匹配到多个当前设备，无法安全应用。")
+                MessageBox.warning(self.view, translate("提示"), translate("已注册硬件匹配到多个当前设备，无法安全应用。"))
                 return None
             runtime_speaker = speaker_match[1]
 
         mic_max_input_channels = runtime_mic.get("max_input_channels")
         if not self._is_positive_int(mic_max_input_channels):
-            MessageBox.warning(self.view, "提示", "当前麦克风设备不支持输入通道，请检查设备连接或重新选择。")
+            MessageBox.warning(self.view, translate("提示"), translate("当前麦克风设备不支持输入通道，请检查设备连接或重新选择。"))
             return None
         if any(channel < 0 or channel >= mic_max_input_channels for channel in mic_channels):
-            MessageBox.warning(self.view, "提示", "当前麦克风设备不支持所选输入通道，请检查设备连接或重新选择。")
+            MessageBox.warning(self.view, translate("提示"), translate("当前麦克风设备不支持所选输入通道，请检查设备连接或重新选择。"))
             return None
 
         mic_idx = int(runtime_mic.get("index"))
@@ -564,7 +565,7 @@ class HardwareSelectionController:
         speaker_payload = None
         if speaker is not None:
             if not self._is_positive_int(runtime_speaker.get("max_output_channels")):
-                MessageBox.warning(self.view, "提示", "当前扬声器设备不支持输出通道，请检查设备连接或重新选择。")
+                MessageBox.warning(self.view, translate("提示"), translate("当前扬声器设备不支持输出通道，请检查设备连接或重新选择。"))
                 return None
             speaker_idx = int(runtime_speaker.get("index"))
             speaker_payload = self._augment_runtime_device(runtime_speaker, speaker)
@@ -572,7 +573,7 @@ class HardwareSelectionController:
         try:
             selected_devices_snapshot = self._snapshot_selected_devices_config()
         except OSError as e:
-            MessageBox.warning(self.view, "提示", f"硬件配置保存失败，请检查权限或重试。\n{e}")
+            MessageBox.warning(self.view, translate("提示"), translate("硬件配置保存失败，请检查权限或重试。\n{0}").format(e))
             return None
 
         try:
@@ -583,11 +584,11 @@ class HardwareSelectionController:
             except OSError as rollback_error:
                 MessageBox.warning(
                     self.view,
-                    "提示",
-                    f"硬件配置保存失败，且已保存配置回滚失败，请检查权限或重试。\n{e}\n{rollback_error}",
+                    translate("提示"),
+                    translate("硬件配置保存失败，且已保存配置回滚失败，请检查权限或重试。\n{0}\n{1}").format(e, rollback_error),
                 )
                 return None
-            MessageBox.warning(self.view, "提示", f"硬件配置保存失败，请检查权限或重试。\n{e}")
+            MessageBox.warning(self.view, translate("提示"), translate("硬件配置保存失败，请检查权限或重试。\n{0}").format(e))
             return None
 
         try:
@@ -601,11 +602,11 @@ class HardwareSelectionController:
             except OSError as rollback_error:
                 MessageBox.warning(
                     self.view,
-                    "提示",
-                    f"硬件配置应用失败，且已保存配置回滚失败，请检查权限或重试。\n{e}\n{rollback_error}",
+                    translate("提示"),
+                    translate("硬件配置应用失败，且已保存配置回滚失败，请检查权限或重试。\n{0}\n{1}").format(e, rollback_error),
                 )
                 return None
-            MessageBox.warning(self.view, "提示", f"硬件配置应用失败，请检查设备连接或重试。\n{e}")
+            MessageBox.warning(self.view, translate("提示"), translate("硬件配置应用失败，请检查设备连接或重试。\n{0}").format(e))
             return None
 
         self.model.state.speaker_device = speaker_payload

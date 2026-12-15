@@ -3,8 +3,10 @@ import importlib
 
 from PyQt5.QtCore import Qt, QObject, pyqtSignal, QRect
 from PyQt5.QtWidgets import QWidget, QProgressBar, QLabel
+from base.font_manager import ui_font
+from base.language_manager import english_active, translate
 from consts.running_consts import APP_DISPLAY_NAME, MODULES_LOAD
-from PyQt5.QtGui import QFont, QPixmap
+from PyQt5.QtGui import QPixmap
 from ui.ui_src import ui_resources
 
 
@@ -38,17 +40,18 @@ class Splash(QWidget):
         self.product_name_label = QLabel(self)
         self.product_name_label.setGeometry(QRect(20, 285, 591, 50))
         self.product_name_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        product_name_font = QFont("SimSun")
-        product_name_font.setPixelSize(22)
-        self.product_name_label.setFont(product_name_font)
+        self.product_name_label.setFont(ui_font(22, heading=True))
         self.product_name_label.setStyleSheet("background-color: #ffffff; color: #111111;")
-        self.product_name_label.setText(f"欢迎使用{APP_DISPLAY_NAME}系统")
+        self.product_name_label.setText(translate("欢迎使用{0}系统").format(translate(APP_DISPLAY_NAME)))
         self.product_name_label.setObjectName("productNameLabel")
 
         self.lab = QLabel(self)
-        self.lab.setGeometry(QRect(30, 340, 200, 16))
+        if english_active():
+            self.lab.setGeometry(QRect(30, 330, 570, 28))
+        else:
+            self.lab.setGeometry(QRect(30, 340, 200, 16))
         self.lab.setObjectName("lab")
-        self.lab.setText("正在初始化...0%")
+        self.lab.setText(translate("正在初始化...0%"))
 
         self.label.raise_()
         self.product_name_label.raise_()
@@ -86,12 +89,12 @@ class LoaderThread(QObject):
             total = len(self.modules_to_load)
             percent = 0
             for idx, (desc, module_path) in enumerate(self.modules_to_load):
-                self.progress.emit(desc, percent)
+                self.progress.emit(translate(desc), percent)
                 if module_path:
                     try:
                         importlib.import_module(module_path)
                     except Exception as mod_err:
-                        raise ImportError(f"模块{module_path}加载失败：{mod_err}")
+                        raise ImportError(translate("模块{0}加载失败：{1}").format(module_path, mod_err))
                 percent = int((idx + 1) / total * 100)
                 time.sleep(0.01)
             self.finished.emit()

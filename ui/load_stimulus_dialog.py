@@ -4,6 +4,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QStandardItem
 from PyQt5.QtWidgets import QApplication
 
+from base.language_manager import translate
 from base.log_manager import LogManager
 from base.stimulus_signal_management import StimulusSignalManagement
 from base.stimulus_signal.methods import normalize_stimulus_method
@@ -62,22 +63,22 @@ class LoadStimulusDialog(DataManageDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("加载激励信号")
+        self.setWindowTitle(translate("加载激励信号"))
         self.set_checkable_of_column([0])
         self.set_h_header(
             [
                 "",
-                "配置名称",
-                "信号模式",
-                "信号类型",
-                "重复次数",
-                "起始频率",
-                "截止频率",
-                "采样频率",
-                "信号时长",
-                "步进数量",
-                "电压类型",
-                "电压(V)",
+                translate("配置名称"),
+                translate("信号模式"),
+                translate("信号类型"),
+                translate("重复次数"),
+                translate("起始频率"),
+                translate("截止频率"),
+                translate("采样频率"),
+                translate("信号时长"),
+                translate("步进数量"),
+                translate("电压类型"),
+                translate("电压(V)"),
             ]
         )
         self.verticalHeader().setVisible(False)
@@ -92,9 +93,9 @@ class LoadStimulusDialog(DataManageDialog):
         self.layout().setContentsMargins(13, 20, 13, 13)
 
     def set_bottom_layout(self):
-        del_config_btn = PushButton("删除配置")
-        cancel_btn = PushButton(" 取  消 ")
-        ok_btn = PushButton(" 确  定 ")
+        del_config_btn = PushButton(translate("删除配置"))
+        cancel_btn = PushButton(translate(" 取  消 "))
+        ok_btn = PushButton(translate(" 确  定 "))
 
         del_config_btn.clicked.connect(self.del_config)
         ok_btn.clicked.connect(self.ok_btn_clicked)
@@ -190,12 +191,12 @@ class LoadStimulusDialog(DataManageDialog):
         # Create a copy to avoid mutating the original data
         selected = self.loaded_stimulus[self.select_stimulus_row]
         if selected.get("step_sc_row_state") == "invalid_metadata":
-            MessageBox.warning(self, "提示", "该 step(sc) 配置元数据无效，无法加载")
+            MessageBox.warning(self, translate("提示"), translate("该 step(sc) 配置元数据无效，无法加载"))
             return None
         if normalize_stimulus_method(selected.get("stimulus_method")) == "frequency_stepped":
             payload = selected.get("stimulus_payload")
             if not isinstance(payload, dict):
-                MessageBox.warning(self, "提示", "该 step(sc) 配置元数据无效，无法加载")
+                MessageBox.warning(self, translate("提示"), translate("该 step(sc) 配置元数据无效，无法加载"))
                 return None
             result = payload.copy()
         else:
@@ -257,7 +258,7 @@ class LoadStimulusDialog(DataManageDialog):
         if col == 1:
             new_name = str(new_text).strip()
             if new_name == "":
-                MessageBox.warning(self, "提示", "配置名称不能为空")
+                MessageBox.warning(self, translate("提示"), translate("配置名称不能为空"))
                 revert_to_previous()
                 return
             stimulus_id = self.loaded_stimulus[row].get("stimulus_id")
@@ -268,12 +269,12 @@ class LoadStimulusDialog(DataManageDialog):
                 self.logger.info(msg)
             else:
                 self.logger.error(msg)
-                MessageBox.warning(self, "重命名失败", msg)
+                MessageBox.warning(self, translate("重命名失败"), msg)
                 revert_to_previous()
             return
 
         if normalize_stimulus_method(self.loaded_stimulus[row].get("stimulus_method")) == "frequency_stepped":
-            MessageBox.warning(self, "提示", "step(sc) 配置不支持在列表中直接编辑参数")
+            MessageBox.warning(self, translate("提示"), translate("step(sc) 配置不支持在列表中直接编辑参数"))
             revert_to_previous()
             return
 
@@ -297,37 +298,37 @@ class LoadStimulusDialog(DataManageDialog):
                 # Integer fields
                 value = int(float(str(new_text).strip()))
                 if field == "repeat_times" and not (self.REPEAT_MIN <= value <= self.REPEAT_MAX):
-                    raise ValueError(f"重复次数需在 {self.REPEAT_MIN}-{self.REPEAT_MAX} 范围内")
+                    raise ValueError(translate("重复次数需在 {0}-{1} 范围内").format(self.REPEAT_MIN, self.REPEAT_MAX))
                 if field in ("start_freq", "stop_freq") and not (self.FREQ_MIN <= value <= self.FREQ_MAX):
-                    raise ValueError(f"频率需在 {self.FREQ_MIN}-{self.FREQ_MAX} Hz 范围内")
+                    raise ValueError(translate("频率需在 {0}-{1} Hz 范围内").format(self.FREQ_MIN, self.FREQ_MAX))
                 if field == "sample_rate" and value not in self.ALLOWED_SAMPLE_RATES:
-                    raise ValueError("采样频率仅支持 44100 或 48000")
+                    raise ValueError(translate("采样频率仅支持 44100 或 48000"))
                 if field == "num_steps" and not (self.STEPS_MIN <= value <= self.STEPS_MAX):
-                    raise ValueError(f"步进数量需在 {self.STEPS_MIN}-{self.STEPS_MAX} 范围内")
+                    raise ValueError(translate("步进数量需在 {0}-{1} 范围内").format(self.STEPS_MIN, self.STEPS_MAX))
             elif field == "total_time":
                 value = float(str(new_text).strip())
                 if not (self.TOTAL_TIME_MIN <= value <= self.TOTAL_TIME_MAX):
-                    raise ValueError(f"信号时长需在 {self.TOTAL_TIME_MIN}-{self.TOTAL_TIME_MAX} s 范围内")
+                    raise ValueError(translate("信号时长需在 {0}-{1} s 范围内").format(self.TOTAL_TIME_MIN, self.TOTAL_TIME_MAX))
                 # Normalize format to 1 decimal
                 value = round(value, 1)
             elif field == "voltage":
                 value = float(str(new_text).strip())
                 max_v = self._get_max_input_voltage()
                 if value < self.VOLTAGE_MIN:
-                    raise ValueError(f"电压需不小于 {self.VOLTAGE_MIN} V")
+                    raise ValueError(translate("电压需不小于 {0} V").format(self.VOLTAGE_MIN))
                 if max_v is not None and value > max_v:
-                    raise ValueError(f"电压不能超过标定上限 {max_v} V")
+                    raise ValueError(translate("电压不能超过标定上限 {0} V").format(max_v))
                 # Normalize to 2 decimals for display
                 value = round(value, 2)
             else:
                 return
         except ValueError as ve:
-            MessageBox.warning(self, "输入无效", str(ve))
+            MessageBox.warning(self, translate("输入无效"), str(ve))
             revert_to_previous()
             return
         except (TypeError, AttributeError) as e:
             self.logger.error(f"Unexpected error in on_data_changed: {e}")
-            MessageBox.warning(self, "输入无效", "请输入有效的数值")
+            MessageBox.warning(self, translate("输入无效"), translate("请输入有效的数值"))
             revert_to_previous()
             return
 
@@ -356,7 +357,7 @@ class LoadStimulusDialog(DataManageDialog):
         code, msg = StimulusSignalManagement().update_stimulus_params_to_db(stimulus_id, {field: value})
         if code != error_code.OK:
             self.logger.error(msg)
-            MessageBox.warning(self, "保存失败", msg)
+            MessageBox.warning(self, translate("保存失败"), msg)
             revert_to_previous()
             return
 
@@ -414,7 +415,7 @@ class LoadStimulusDialog(DataManageDialog):
 
     def ok_btn_clicked(self):
         if self.select_stimulus_row is None:
-            MessageBox.warning(self, "提示", "请选择要加载的激励信号配置")
+            MessageBox.warning(self, translate("提示"), translate("请选择要加载的激励信号配置"))
             return
         self.is_clicked_ok = True
         self.close()
@@ -428,9 +429,9 @@ class LoadStimulusDialog(DataManageDialog):
             if code != error_code.OK:
                 # Check for foreign key constraint (case-insensitive, supports Chinese and English)
                 if "FOREIGN KEY" in msg.upper() or "外键" in msg:
-                    MessageBox.warning(self, "提示", "请先删除该激励信号下的所有数据")
+                    MessageBox.warning(self, translate("提示"), translate("请先删除该激励信号下的所有数据"))
                 else:
-                    MessageBox.warning(self, "删除失败", msg)
+                    MessageBox.warning(self, translate("删除失败"), msg)
                     self.logger.error("delete stimulus config %s failed: %s" % (stimulus_name, msg))
                 return
 

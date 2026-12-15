@@ -4,6 +4,7 @@ HD (Harmonic Distortion / THD) 分析配置对话框
 
 from PyQt5.QtWidgets import QVBoxLayout
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.ui_analysis_config.common_widgets import (
     GoldenSampleWidget,
@@ -35,7 +36,7 @@ class HdConfigWindow(SemanticAnalysisConfigDialogBase):
         self._build_semantic_sections()
 
     def _build_semantic_sections(self):
-        harmonic_group_box = GroupBox("谐波失真")
+        harmonic_group_box = GroupBox(translate("谐波失真"))
         harmonic_slider_layout = QVBoxLayout()
         harmonic_slider_layout.setSpacing(12)
         self.detection_method_selector = HarmonicDetectionMethodSelectorWidget(self.load_config, parent=self)
@@ -90,7 +91,7 @@ class HdConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def on_click_ok_btn(self):
         if not self.harmonic_selector.selected_labels():
-            MessageBox.warning(self, "设置警告", "请选择谐波失真阶数")
+            MessageBox.warning(self, translate("设置警告"), translate("请选择谐波失真阶数"))
         else:
             if not self.validate_plot_view_config():
                 return

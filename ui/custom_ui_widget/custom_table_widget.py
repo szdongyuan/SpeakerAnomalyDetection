@@ -77,6 +77,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QStandardItemModel, QStandardItem
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QHeaderView
 
+from base.language_manager import translate
 from ui.custom_ui_widget.widgets import MessageBox, TableView, Label
 
 
@@ -205,7 +206,7 @@ class DataView(TableView):
                     if model.data(index, Qt.CheckStateRole) is not None:
                         model.setData(index, Qt.Checked if checked else Qt.Unchecked, Qt.CheckStateRole)
             else:
-                MessageBox.warning(self, "错误", "请选择可勾选列")
+                MessageBox.warning(self, translate("错误"), translate("请选择可勾选列"))
                 return
 
     def on_item_changed(self, item):

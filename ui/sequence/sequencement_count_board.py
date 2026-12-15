@@ -5,6 +5,7 @@ from PyQt5.QtCore import Qt, QSize, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QVBoxLayout, QHBoxLayout, QFrame, QWidget, QStackedWidget, QSizePolicy
 
+from base.language_manager import translate
 from base.save_data import ensure_test_result_file
 from consts import ui_style_const
 from consts.running_consts import DEFAULT_DIR
@@ -40,8 +41,8 @@ class SequenceCountBoard(QWidget):
         self._collapse_bar_width = ui_style_const.scale_size_px(36)
         self._splitter_gap_width = ui_style_const.scale_size_px(5)
 
-        self.test_btn = PushButton("测试")
-        self.mark_btn = PushButton("标记")
+        self.test_btn = PushButton(translate("测试"))
+        self.mark_btn = PushButton(translate("标记"))
         self.test_btn.setObjectName("TestBtn")
         self.mark_btn.setObjectName("MarkBtn")
         self.total_line_edit = LineEdit()
@@ -56,12 +57,12 @@ class SequenceCountBoard(QWidget):
         self.ng_btn = MarkPushButton(" NG ")
         self.ok_btn.setObjectName("OkBtn")
         self.ng_btn.setObjectName("NgBtn")
-        self.reset_btn = PushButton("重置统计")
+        self.reset_btn = PushButton(translate("重置统计"))
         self.reset_btn.setObjectName("ResrtBtn")
         self.collapse_toggle_btn = PushButton("<<")
         self.collapse_toggle_btn.setObjectName("CollapseToggleBtn")
         self.collapse_toggle_btn.setFixedWidth(self._collapse_bar_width)
-        self.collapse_toggle_btn.setToolTip("折叠计数板")
+        self.collapse_toggle_btn.setToolTip(translate("折叠计数板"))
         self.collapse_toggle_btn.setStyleSheet(
             """
             #CollapseToggleBtn {
@@ -148,7 +149,7 @@ class SequenceCountBoard(QWidget):
         self._collapsed = collapsed
         self.content_widget.setVisible(not collapsed)
         self.collapse_toggle_btn.setText(">>" if collapsed else "<<")
-        self.collapse_toggle_btn.setToolTip("展开计数板" if collapsed else "折叠计数板")
+        self.collapse_toggle_btn.setToolTip(translate("展开计数板") if collapsed else translate("折叠计数板"))
         self._refresh_minimum_width()
         self.updateGeometry()
         self.collapsed_changed.emit(collapsed)
@@ -246,7 +247,7 @@ class SequenceCountBoard(QWidget):
         self.ng_btn.setIconSize(QSize(self.icon_size, self.icon_size))
 
     def create_mode_btn_layout(self):
-        mode_label = Label("模式：")
+        mode_label = Label(translate("模式："))
         mode_label.setFixedWidth(self.mode_label_width)
         self.test_btn.setFixedSize(self.mode_button_width, self.lineedit_height)
         self.mark_btn.setFixedSize(self.mode_button_width, self.lineedit_height)
@@ -264,11 +265,11 @@ class SequenceCountBoard(QWidget):
         return model_button_layout
 
     def set_test_widget(self):
-        total_layout = self.create_horizontal_layout("总    数：", self.total_line_edit)
-        ok_layout = self.create_horizontal_layout("OK    数：", self.ok_line_edit)
-        ng_layout = self.create_horizontal_layout("NG    数：", self.ng_line_edit)
-        yield_layout = self.create_horizontal_layout("合 格 率：", self.yield_line_edit)
-        datatime_layout = self.create_horizontal_layout("录制日期：", self.datatime_line_edit)
+        total_layout = self.create_horizontal_layout(translate("总    数："), self.total_line_edit)
+        ok_layout = self.create_horizontal_layout(translate("OK    数："), self.ok_line_edit)
+        ng_layout = self.create_horizontal_layout(translate("NG    数："), self.ng_line_edit)
+        yield_layout = self.create_horizontal_layout(translate("合 格 率："), self.yield_line_edit)
+        datatime_layout = self.create_horizontal_layout(translate("录制日期："), self.datatime_line_edit)
         reset_btn_layout = QHBoxLayout()
         reset_btn_layout.addStretch()
         reset_btn_layout.addWidget(self.reset_btn)
@@ -291,9 +292,9 @@ class SequenceCountBoard(QWidget):
         return test_widget
 
     def set_mark_widget(self):
-        total_layout = self.create_horizontal_layout("总    数：", self.mark_total_edit)
-        ok_layout = self.create_horizontal_layout("OK    数：", self.mark_ok_edit)
-        ng_layout = self.create_horizontal_layout("NG    数：", self.mark_ng_edit)
+        total_layout = self.create_horizontal_layout(translate("总    数："), self.mark_total_edit)
+        ok_layout = self.create_horizontal_layout(translate("OK    数："), self.mark_ok_edit)
+        ng_layout = self.create_horizontal_layout(translate("NG    数："), self.mark_ng_edit)
         ok_btn_layout = QHBoxLayout()
         ok_btn_layout.addStretch()
         ok_btn_layout.addWidget(self.ok_btn)
@@ -321,7 +322,7 @@ class SequenceCountBoard(QWidget):
 
     def on_test_btn_clicked(self):
         if not self._test_available:
-            MessageBox.information(self, "提示", self._test_unavailable_reason or "当前配置无法进入测试模式")
+            MessageBox.information(self, translate("提示"), self._test_unavailable_reason or translate("当前配置无法进入测试模式"))
             self.on_mark_btn_clicked()
             return
         self.test_btn.setEnabled(False)

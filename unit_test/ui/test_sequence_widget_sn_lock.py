@@ -139,6 +139,7 @@ def _namespace_resolve_duplex_sample_rate(mic, speaker):
 
 
 def _build_method_namespace():
+    from base.language_manager import translate
     source = SOURCE_PATH.read_text(encoding="utf-8")
     tree = ast.parse(source)
     sequence_window_class = next(
@@ -210,6 +211,7 @@ def _build_method_namespace():
         Key_Z = "z"
 
     namespace = {
+        "translate": translate,
         "resolve_output_amplitude": resolve_output_amplitude,
         "QApplication": DummyApplication,
         "QSignalBlocker": DummySignalBlocker,

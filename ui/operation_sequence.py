@@ -7,9 +7,10 @@ from datetime import datetime
 
 from PyQt5.QtCore import Qt, QModelIndex, QSize
 from PyQt5.QtGui import QIcon, QStandardItemModel, QStandardItem
-from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QApplication, QFileDialog
+from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QApplication, QFileDialog, QStyledItemDelegate
 from time import time
 
+from base.language_manager import english_active, translate
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.data_struct.golden_sample_context import create_golden_analysis_input, create_golden_context
 from base.data_struct.sequence_data import SequenceData
@@ -47,6 +48,7 @@ from ui.acquisition_config_window import (
 )
 
 from ui.custom_ui_widget.widgets import Menu, Label, CheckBox, ListView, TreeView, PushButton, Action, MessageBox
+from ui.sequence.item_labels import ACQUISITION_LABELS, ANALYSIS_LABELS, analysis_display_name
 from ui.ui_analysis_config.ai_config_dialog import AIConfigWindow
 from ui.ui_analysis_config.fr_config_dialog import FrConfigWindow
 from ui.ui_analysis_config.hd_config_dialog import HdConfigWindow
@@ -213,27 +215,27 @@ class AnalysisModelSelect(QDialog):
                     if k == "using_config_path":
                         continue
                     if isinstance(v, str) and v.replace("\\", "/") == using_path:
-                        return str(k)
+                        return translate(k) if k == "默认配置" else str(k)
             if using_path:
                 base = os.path.splitext(os.path.basename(using_path))[0]
                 return base or using_path
         except Exception:
             pass
-        return "无配置"
+        return translate("无配置")
 
     def _update_current_config_label(self):
         if not hasattr(self, "current_config_label") or self.current_config_label is None:
             return
         name = self._get_using_config_display_name()
-        self.current_config_label.setText(f"当前配置：{name}")
+        self.current_config_label.setText(translate("当前配置：{0}").format(name))
 
     def init_ui(self):
         self.setObjectName("OperationSequenceDialog")
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        self.setWindowTitle("测试队列")
+        self.setWindowTitle(translate("测试队列"))
 
         self.current_config_label = Label()
-        self.current_config_label.setText("当前配置：")
+        self.current_config_label.setText(translate("当前配置："))
         self.current_config_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         current_config_layout = QHBoxLayout()
         current_config_layout.addWidget(self.current_config_label)
@@ -247,7 +249,7 @@ class AnalysisModelSelect(QDialog):
         add_analysis_btn = PushButton()
         add_analysis_btn.setObjectName("AddAnalysisBtn")
         add_analysis_btn.setDisabled(True)
-        add_analysis_btn.setToolTip("添加分析")
+        add_analysis_btn.setToolTip(translate("添加分析"))
         add_analysis_btn.setIcon(QIcon(":/ui/icon/right_arrow.png"))
         # add_analysis_btn.setFixedSize(50, 50)
         add_analysis_btn.setIconSize(QSize(40, 40))
@@ -267,7 +269,7 @@ class AnalysisModelSelect(QDialog):
         self.setLayout(layout)
 
         self._update_current_config_label()
-        window_width = ui_style_const.scale_size_px(740)
+        window_width = ui_style_const.scale_size_px(880 if english_active() else 740)
         window_height = ui_style_const.scale_size_px(540)
         self.resize(window_width, window_height)
 
@@ -275,9 +277,9 @@ class AnalysisModelSelect(QDialog):
         if self.analysis_list.currentIndex().row() != -1:
             index = self.analysis_list.currentIndex()
             if not index.parent().isValid():
-                MessageBox.information(self, "提示", "请选择要添加的子项")
+                MessageBox.information(self, translate("提示"), translate("请选择要添加的子项"))
                 return
-            text = index.data()
+            text = index.data(Qt.UserRole)
             self.select_list.set_new_analysis_config(text)
             self.select_list.data_struct.add_stft_or_fft_count(text)
 
@@ -308,41 +310,20 @@ class AnalysisModelSelect(QDialog):
         self.select_list.itemmove("bottom")
 
     def create_analysis_list_layout(self):
-        analysis_label = Label("测试项目")
+        analysis_label = Label(translate("测试项目"), heading=True)
 
         self.analysis_model = AnalysisModel()
-        sound_item = QStandardItem("音频设置")
-        sound_items = ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]
-        for item in sound_items:
-            list_item = QStandardItem(item.lstrip())
-            list_item.setData(item, Qt.DisplayRole)
+        sound_item = QStandardItem(translate("音频设置"))
+        for item in ACQUISITION_LABELS:
+            list_item = QStandardItem(translate(item))
+            list_item.setData(item, Qt.UserRole)
             sound_item.appendRow(list_item)
         self.analysis_model.appendRow(sound_item)
 
-        analysis_item_item = QStandardItem("音频分析")
-        analysis_items = [
-            POLARITY_ITEM_LABEL,
-            "声压级 (SPL) ",
-            "声压级-频率 (SPLF) ",
-            "快速傅里叶变换 (FFT) ",
-            "频谱分析 (Spec) ",
-            "参考频谱对比 (RSC) ",
-            "频响 (FR) ",
-            "频段能量 (FBA) ",
-            "响度 (LOUD) ",
-            "谐波失真 (HD) ",
-            "高阶谐波失真 (RB) ",
-            "感知失真 (PRB) ",
-            "松散颗粒 (LP) ",
-            "峰值检测 (PD) ",
-            "模式匹配(PM)",
-            "AI 分析 ",
-            "事件检测 (ED) ",
-            "结果导出 (Excel) ",
-        ]
-        for item in analysis_items:
-            list_item = QStandardItem(item.lstrip())
-            list_item.setData(item, Qt.DisplayRole)
+        analysis_item_item = QStandardItem(translate("音频分析"))
+        for item in ANALYSIS_LABELS.values():
+            list_item = QStandardItem(translate(item))
+            list_item.setData(item, Qt.UserRole)
             analysis_item_item.appendRow(list_item)
         self.analysis_model.appendRow(analysis_item_item)
         self.analysis_list.setModel(self.analysis_model)
@@ -378,7 +359,7 @@ class AnalysisModelSelect(QDialog):
         bottom_btn.clicked.connect(self.bottom_btn_clicked)
 
         clear_btn = PushButton()
-        clear_btn.setToolTip("清空")
+        clear_btn.setToolTip(translate("清空"))
         clear_btn.setIcon(QIcon(":/ui/icon/clear_icon.png"))
         clear_icon_size = ui_style_const.scale_size_px(26)
         clear_btn.setIconSize(QSize(clear_icon_size, clear_icon_size))
@@ -396,8 +377,8 @@ class AnalysisModelSelect(QDialog):
         return layout
 
     def create_select_list_layout(self):
-        select_analysis_label = Label("测试序列")
-        self.auto_analysis_box = CheckBox("自动分析")
+        select_analysis_label = Label(translate("测试序列"), heading=True)
+        self.auto_analysis_box = CheckBox(translate("自动分析"))
         if self.select_list.config:
             self.auto_analysis_box.setChecked(self.select_list.config[0].auto_analysis)
         self.auto_analysis_box.setLayoutDirection(Qt.RightToLeft)
@@ -414,19 +395,19 @@ class AnalysisModelSelect(QDialog):
         return layout
 
     def create_btn_layout(self):
-        new_btn = PushButton("新建")
+        new_btn = PushButton(translate("新建"))
         new_btn.clicked.connect(self.new_btn_clicked)
         new_btn.setMinimumWidth(100)
 
-        record_golden_btn = PushButton("录制黄金样本")
+        record_golden_btn = PushButton(translate("录制黄金样本"))
         record_golden_btn.clicked.connect(self.record_golden_sample_btn_clicked)
         record_golden_btn.setMinimumWidth(140)
 
-        load_btn = PushButton("导入")
+        load_btn = PushButton(translate("导入"))
         load_btn.clicked.connect(self.load_btn_clicked)
-        save_btn = PushButton("另存为")
+        save_btn = PushButton(translate("另存为"))
         save_btn.clicked.connect(self.save_btn_clicked)
-        ok_btn = PushButton("保存")
+        ok_btn = PushButton(translate("保存"))
         ok_btn.clicked.connect(self.ok_btn_clicked)
         ok_btn.setDefault(True)
         load_btn.setMinimumWidth(100)
@@ -453,7 +434,7 @@ class AnalysisModelSelect(QDialog):
         - Store that JSON path into analysis_list['golden_sample_result_path'] (persisted on confirm/save)
         """
         if not self.select_list.config:
-            MessageBox.warning(self, "提示", "请先配置测试序列")
+            MessageBox.warning(self, translate("提示"), translate("请先配置测试序列"))
             return
 
         mic = _safe_dialog_attr(self, "mic", None)
@@ -465,8 +446,8 @@ class AnalysisModelSelect(QDialog):
         if speaker is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
 
@@ -493,16 +474,16 @@ class AnalysisModelSelect(QDialog):
         if selected_mic is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "输入设备信息无效，请在硬件管理中重新选择设备。",
+                translate("提示"),
+                translate("输入设备信息无效，请在硬件管理中重新选择设备。"),
             )
             return
         selected_speaker = normalized_device_record(speaker)
         if selected_speaker is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "输出设备信息无效，请在硬件管理中重新选择设备。",
+                translate("提示"),
+                translate("输出设备信息无效，请在硬件管理中重新选择设备。"),
             )
             return
 
@@ -517,19 +498,19 @@ class AnalysisModelSelect(QDialog):
         polarity_keys = [key for key in item_sort_list if analysis_cfg.get(key, {}).get("type") == "POL"]
         if polarity_keys:
             if seq.mode != "PLAY_AND_RECORD":
-                MessageBox.warning(self, "极性检测", reason_text("unsupported_mode"))
+                MessageBox.warning(self, translate("极性检测"), translate(reason_text("unsupported_mode")))
                 return
             stimulus_method = (detail.get("stimulus_info") or {}).get("stimulus_method", "")
             if not is_supported_polarity_stimulus(stimulus_method):
-                MessageBox.warning(self, "极性检测", reason_text("unsupported_stimulus"))
+                MessageBox.warning(self, translate("极性检测"), translate(reason_text("unsupported_stimulus")))
                 return
-            answer = MessageBox.question(self, "确认极性黄金样品",
-                "请确认黄金样品已知正接，且麦克风位置、功放和采集链路固定。是否开始录制？",
+            answer = MessageBox.question(self, translate("确认极性黄金样品"),
+                translate("请确认黄金样品已知正接，且麦克风位置、功放和采集链路固定。是否开始录制？"),
                 defaultButton=MessageBox.No)
             if answer != MessageBox.Yes:
                 return
         if not item_sort_list:
-            MessageBox.warning(self, "提示", "当前序列没有可分析项目")
+            MessageBox.warning(self, translate("提示"), translate("当前序列没有可分析项目"))
             return
         has_any_golden_checked = False
         for key in item_sort_list:
@@ -544,12 +525,12 @@ class AnalysisModelSelect(QDialog):
             has_any_golden_checked = True
             break
         if not has_any_golden_checked:
-            MessageBox.warning(self, "提示", "没有勾选任何“使用黄金样本”的分析项")
+            MessageBox.warning(self, translate("提示"), translate("没有勾选任何“使用黄金样本”的分析项"))
             return
 
         sample_rate_result = _resolve_golden_sample_runtime_sample_rate(self, data_struct)
         if not sample_rate_result.ok:
-            MessageBox.warning(self, "提示", sample_rate_result.message)
+            MessageBox.warning(self, translate("提示"), sample_rate_result.message)
             return
         runtime_sample_rate = sample_rate_result.sample_rate
 
@@ -559,7 +540,7 @@ class AnalysisModelSelect(QDialog):
             selected_speaker, stimulus_info.get("voltage"), stimulus_info.get("voltage_type")
         )
         if output_preparation.error:
-            MessageBox.warning(self, "提示", output_preparation.error)
+            MessageBox.warning(self, translate("提示"), output_preparation.error)
             return
 
         try:
@@ -572,7 +553,7 @@ class AnalysisModelSelect(QDialog):
                 logger=self.default_logger,
             )
         except Exception as e:
-            MessageBox.warning(self, "提示", f"加载激励失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("加载激励失败: {0}").format(str(e)[:200]))
             return
 
         try:
@@ -582,7 +563,7 @@ class AnalysisModelSelect(QDialog):
                 output_amplitude=output_preparation.amplitude,
             )
         except Exception as e:
-            MessageBox.warning(self, "提示", f"生成播放/录制参数失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("生成播放/录制参数失败: {0}").format(str(e)[:200]))
             return
 
         # Prepare default save locations
@@ -618,12 +599,12 @@ class AnalysisModelSelect(QDialog):
                 calibration_metadata=calibration_metadata,
             )
             if record_code != 0 or golden_recording is None:
-                MessageBox.warning(self, "提示", "录制黄金样本失败")
+                MessageBox.warning(self, translate("提示"), translate("录制黄金样本失败"))
                 return
             golden_context.golden_recording = golden_recording
             golden_context.wav_calibration_metadata = calibration_metadata
         except Exception as e:
-            MessageBox.warning(self, "提示", f"录制黄金样本失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("录制黄金样本失败: {0}").format(str(e)[:200]))
             return
 
         golden_analysis_input = create_golden_analysis_input(golden_context)
@@ -669,7 +650,7 @@ class AnalysisModelSelect(QDialog):
 
         calibration_warning = calibration_batch.warning_text()
         if calibration_warning:
-            MessageBox.warning(self, "提示", calibration_warning)
+            MessageBox.warning(self, translate("提示"), calibration_warning)
 
         for key, item_type, key_config, cls_map, raw_channel, preparation in prepared_items:
             if preparation is not None and preparation.factor is None:
@@ -710,7 +691,7 @@ class AnalysisModelSelect(QDialog):
         default_json_path = os.path.join(golden_dir, f"golden_baseline_{ts}.json").replace("\\", "/")
         json_path, _ = QFileDialog.getSaveFileName(
             self,
-            "保存黄金样本分析结果",
+            translate("保存黄金样本分析结果"),
             default_json_path,
             filter="JSON Files (*.json)",
         )
@@ -732,7 +713,7 @@ class AnalysisModelSelect(QDialog):
                 metadata["wav_path"] = reference_wav_path_for_json(recorded_wav_path, json_path)
                 payload["polarity_reference"] = metadata
             except (ValueError, OSError, RuntimeError) as error:
-                MessageBox.warning(self, "极性检测", reason_text(error))
+                MessageBox.warning(self, translate("极性检测"), translate(reason_text(error)))
                 return
 
         try:
@@ -740,7 +721,7 @@ class AnalysisModelSelect(QDialog):
             with open(json_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
         except Exception as e:
-            MessageBox.warning(self, "提示", f"保存黄金样本文件失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("保存黄金样本文件失败: {0}").format(str(e)[:200]))
             return
 
         # Store path into sequence analysis config; persisted when user clicks 保存/确定
@@ -754,7 +735,7 @@ class AnalysisModelSelect(QDialog):
             pass
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "导入配置文件",
+            translate("导入配置文件"),
             default_dir,
             filter="JSON Files (*.json)",
         )
@@ -777,14 +758,14 @@ class AnalysisModelSelect(QDialog):
         except Exception:
             pass
         # Use a non-native dialog so we can control button text ("确认").
-        dialog = QFileDialog(self, "新建配置文件")
+        dialog = QFileDialog(self, translate("新建配置文件"))
         dialog.setAcceptMode(QFileDialog.AcceptSave)
         dialog.setFileMode(QFileDialog.AnyFile)
         dialog.setNameFilter("JSON Files (*.json)")
         dialog.setDefaultSuffix("json")
         dialog.setDirectory(default_dir)
-        dialog.setLabelText(QFileDialog.Accept, "确认")
-        dialog.setLabelText(QFileDialog.Reject, "取消")
+        dialog.setLabelText(QFileDialog.Accept, translate("确认"))
+        dialog.setLabelText(QFileDialog.Reject, translate("取消"))
 
         if dialog.exec_() != QDialog.Accepted:
             return
@@ -814,7 +795,7 @@ class AnalysisModelSelect(QDialog):
     def save_btn_clicked(self):
         save_config = self.format_config_data(self.select_list.config)
         if not save_config:
-            MessageBox.warning(self, "警告", "没有配置测试内容")
+            MessageBox.warning(self, translate("警告"), translate("没有配置测试内容"))
             return
 
         default_dir = os.path.normpath(os.path.join(DEFAULT_DIR, "ui", "ui_config", "analysis_sequence_config"))
@@ -824,13 +805,13 @@ class AnalysisModelSelect(QDialog):
             pass
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "另存为",
+            translate("另存为"),
             default_dir,
             filter="JSON Files (*.json)",
         )
         if file_path:
             if not LoadUiConfig.save_sequence_config_to_json(save_config, file_path):
-                MessageBox.warning(self, "警告", "保存配置文件失败")
+                MessageBox.warning(self, translate("警告"), translate("保存配置文件失败"))
                 self.close()
                 return
             # Append the saved config path into registry json (filename as key)
@@ -840,7 +821,7 @@ class AnalysisModelSelect(QDialog):
         save_config = self.format_config_data(self.select_list.config)
 
         if not save_config:
-            MessageBox.warning(self, "警告", "没有配置测试内容")
+            MessageBox.warning(self, translate("警告"), translate("没有配置测试内容"))
             return
 
         if not self._new_target_path_selected:
@@ -858,7 +839,7 @@ class AnalysisModelSelect(QDialog):
                     LoadUiConfig.update_using_config_path(DEFAULT_DIR + "ui/ui_config/sequence_config.json")
                     self.using_config_path = DEFAULT_DIR + "ui/ui_config/sequence_config.json"
         if not LoadUiConfig.save_sequence_config_to_json(save_config, self.using_config_path):
-            MessageBox.warning(self, "警告", "保存配置文件失败")
+            MessageBox.warning(self, translate("警告"), translate("保存配置文件失败"))
             self.close()
             return
         # If the target path was chosen via “新建”, register it for future selection,
@@ -891,6 +872,29 @@ class AnalysisModelSelect(QDialog):
     # NOTE: removed update_test_file_current_model (no current model field in test log anymore)
 
 
+class _SequenceItemDelegate(QStyledItemDelegate):
+    """Keep original model keys during drag, reorder and editing."""
+
+    @staticmethod
+    def _display_name(index):
+        name = index.data()
+        if index.row() == 0:
+            return translate(name) if name in ACQUISITION_LABELS else name
+        return analysis_display_name(name, index.data(Qt.UserRole))
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text = self._display_name(index)
+
+    def setEditorData(self, editor, index):
+        editor.setText(self._display_name(index))
+
+    def setModelData(self, editor, model, index):
+        # Opening and closing the editor must never store the translated label.
+        if editor.text() != self._display_name(index):
+            super().setModelData(editor, model, index)
+
+
 class OptionList(ListView):
 
     def __init__(self, logger, using_config_path, mic=None, speaker=None, mic_channels=None):
@@ -898,6 +902,7 @@ class OptionList(ListView):
         self.data_struct = DataDealStruct()
         self.select_analysis_model = QStandardItemModel()
         self.setModel(self.select_analysis_model)
+        self.setItemDelegate(_SequenceItemDelegate(self))
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self.show_context_menu)
         self.select_analysis_model.dataChanged.connect(self.is_edit_model_item)
@@ -942,9 +947,7 @@ class OptionList(ListView):
         if self.index_num is None or not index:
             return
         item_index = self.model().index(self.index_num, 0)
-        text = self.model().itemFromIndex(item_index).text()
-        new_item = QStandardItem(text)
-        new_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
+        new_item = self.model().itemFromIndex(item_index).clone()
         if index == "top":
             if self.index_num == 0:
                 return
@@ -998,11 +1001,11 @@ class OptionList(ListView):
         index = self.indexAt(pos)
         if index.isValid():
             menu = Menu(self)
-            open_action = Action("打开", self)
+            open_action = Action(translate("打开"), self)
             open_action.triggered.connect(lambda: self.show_dialog(index.data()))
-            delete_action = Action("删除", self)
+            delete_action = Action(translate("删除"), self)
             delete_action.triggered.connect(lambda: self.delete_item(index))
-            rename_action = Action("重命名", self)
+            rename_action = Action(translate("重命名"), self)
             rename_action.triggered.connect(lambda: self.rename_item(index))
 
             self.old_name = index.data()
@@ -1062,7 +1065,7 @@ class OptionList(ListView):
                 config_manager.config = self.config[0].analysis_list
                 model_type = name
             model = self.create_config_dialog(model, config_manager, model_type, type, self.signal_len)
-            model.setWindowTitle(name)
+            model.setWindowTitle(analysis_display_name(name, type))
             if model.exec_() == QDialog.Accepted:
                 config_data = model.on_click_ok_btn()
                 self.add_config(name, config_data)
@@ -1191,6 +1194,7 @@ class OptionList(ListView):
             for item_name in model_item_list:
                 self.data_struct.add_stft_or_fft_count(self.config[0].analysis_list[item_name]["type"])
                 list_item = QStandardItem(item_name)
+                list_item.setData(config.analysis_list[item_name]["type"], Qt.UserRole)
                 list_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
                 self.model().appendRow(list_item)
 
@@ -1284,7 +1288,7 @@ class OptionList(ListView):
         really_new_name = new_name.replace(" ", "")
         if new_name != self.old_name and really_new_name:
             if new_name in self.config[0].display_sequence:
-                MessageBox.warning(self, "警告", "项目名称重复，请重新输入！")
+                MessageBox.warning(self, translate("警告"), translate("项目名称重复，请重新输入！"))
                 self.set_model_data(index, self.old_name)
                 return
             if self.is_update_config:
@@ -1332,9 +1336,7 @@ class OptionList(ListView):
         if row_number == -1:
             self.index_num = None
         if self.darpflag:
-            text = self.start_index.data()
-            new_item = QStandardItem(text)
-            new_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
+            new_item = self.model().itemFromIndex(self.start_index).clone()
             if row_number == -1:
                 self.update_model_list(
                     self.config[0].analysis_list,
@@ -1404,9 +1406,9 @@ class OptionList(ListView):
             text = event.mimeData().text().lstrip()
             if self.drop_is_accept is False:
                 if text in ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]:
-                    MessageBox.warning(self, "警告", "已选择测试模式")
+                    MessageBox.warning(self, translate("警告"), translate("已选择测试模式"))
                 elif not self.config:
-                    MessageBox.warning(self, "警告", "请选择测试模式")
+                    MessageBox.warning(self, translate("警告"), translate("请选择测试模式"))
                 elif text in [
                     "声压级-频率 (SPLF) ",
                     "频响 (FR) ",
@@ -1414,7 +1416,7 @@ class OptionList(ListView):
                     "高阶谐波失真 (RB) ",
                     "感知失真 (PRB) ",
                 ]:
-                    MessageBox.warning(self, "警告", "当前模式不支持此功能")
+                    MessageBox.warning(self, translate("警告"), translate("当前模式不支持此功能"))
                 self.drop_is_accept = True
                 return
             elif text in ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]:
@@ -1471,7 +1473,7 @@ class OptionList(ListView):
                     seq_item.mode, seq_item.detail, mic=self.mic, speaker=self.speaker
                 )
             else:
-                MessageBox.warning(self, "提示", "窗口配置错误，请检查配置!")
+                MessageBox.warning(self, translate("提示"), translate("窗口配置错误，请检查配置!"))
                 return
         elif item_text == "录制音频":
             seq_item.mode = "RECORD_ONLY"
@@ -1498,7 +1500,7 @@ class OptionList(ListView):
                 seq_item.detail = config
                 self.signal_len = 0
             else:
-                MessageBox.warning(self, "提示", "窗口配置错误，请检查配置!")
+                MessageBox.warning(self, translate("提示"), translate("窗口配置错误，请检查配置!"))
                 return
         self.config.append(seq_item)
 
@@ -1506,7 +1508,7 @@ class OptionList(ListView):
 
     def set_new_analysis_config(self, item_text):
         if item_text == POLARITY_ITEM_LABEL and self.config[0].mode != "PLAY_AND_RECORD":
-            MessageBox.warning(self, "极性检测", reason_text("unsupported_mode"))
+            MessageBox.warning(self, translate("极性检测"), translate(reason_text("unsupported_mode")))
             return
         count = 1
         item_exist = self.model().findItems(item_text + f"{count}")
@@ -1515,11 +1517,13 @@ class OptionList(ListView):
             item_exist = self.model().findItems(item_text + f"{count}")
         list_item = QStandardItem(item_text + f"{count}")
         list_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
-        self.model().insertRow(self.model().rowCount(), list_item)
         list_item_text = list_item.text()
 
         self.config[0].display_sequence.append(list_item_text)
         self.get_item_default_config(item_text, list_item_text)
+        item_type = self.config[0].analysis_list.get(list_item_text, {}).get("type")
+        list_item.setData(item_type, Qt.UserRole)
+        self.model().appendRow(list_item)
 
     def get_item_default_config(self, item_text, list_item_text):
         if not item_text or not list_item_text:
@@ -1549,7 +1553,7 @@ class AnalysisModel(QStandardItemModel):
 
     def mimeData(self, indexes):
         mime_data = super().mimeData(indexes)
-        texts = [index.data(Qt.DisplayRole) for index in indexes if index.isValid()]
+        texts = [index.data(Qt.UserRole) for index in indexes if index.isValid() and index.data(Qt.UserRole)]
         mime_data.setText("\n".join(texts))
         return mime_data
 

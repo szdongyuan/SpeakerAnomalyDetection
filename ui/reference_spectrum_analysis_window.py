@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from base.language_manager import translate
 from base.core_algorithm.response import ReferenceSpectrumAnalyzer, ReferenceSpectrumParams
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.reference_spectrum_cache import (
@@ -49,7 +50,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
         self._use_log_x_axis = False
         self.channel_cards: list[dict] = []
         self.channel_plots: list[pg.PlotWidget] = []
-        self.summary_label = Label("等待分析")
+        self.summary_label = Label(translate("等待分析"))
         self.summary_label.setWordWrap(True)
         self.axis_mode_button = PushButton()
         self.axis_mode_button.setCheckable(True)
@@ -80,10 +81,10 @@ class ReferenceSpectrumCompareWindow(QWidget):
         self.setLayout(layout)
 
     def _refresh_axis_mode_button_text(self):
-        self.axis_mode_button.setText("频率轴：对数" if self._use_log_x_axis else "频率轴：线性")
+        self.axis_mode_button.setText(translate("频率轴：对数") if self._use_log_x_axis else translate("频率轴：线性"))
 
     def _axis_mode_view_text(self) -> str:
-        return "对数坐标 / 监测视图" if self._use_log_x_axis else "线性坐标 / 监测视图"
+        return translate("对数坐标 / 监测视图") if self._use_log_x_axis else translate("线性坐标 / 监测视图")
 
     def _on_axis_mode_button_clicked(self, checked: bool):
         self._use_log_x_axis = bool(checked)
@@ -158,7 +159,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(12)
 
-        title_label = Label("通道：CH1")
+        title_label = Label(translate("通道：CH1"))
         title_label.setStyleSheet("color: #203245; font-size: 18px; font-weight: 700;")
 
         mode_label = Label(self._axis_mode_view_text())
@@ -183,11 +184,11 @@ class ReferenceSpectrumCompareWindow(QWidget):
         legend_layout = QHBoxLayout()
         legend_layout.setContentsMargins(0, 2, 0, 0)
         legend_layout.setSpacing(18)
-        reference_legend = self._create_legend_item("参考", REFERENCE_CURVE_COLOR)
-        current_legend = self._create_legend_item("当前", CURRENT_CURVE_COLOR)
-        upper_legend = self._create_legend_item("上限", LIMIT_CURVE_COLOR, dashed=True)
-        lower_legend = self._create_legend_item("下限", LIMIT_CURVE_COLOR, dashed=True)
-        out_of_range_legend = self._create_legend_item("超差", OUT_OF_RANGE_CURVE_COLOR, alert=True)
+        reference_legend = self._create_legend_item(translate("参考"), REFERENCE_CURVE_COLOR)
+        current_legend = self._create_legend_item(translate("当前"), CURRENT_CURVE_COLOR)
+        upper_legend = self._create_legend_item(translate("上限"), LIMIT_CURVE_COLOR, dashed=True)
+        lower_legend = self._create_legend_item(translate("下限"), LIMIT_CURVE_COLOR, dashed=True)
+        out_of_range_legend = self._create_legend_item(translate("超差"), OUT_OF_RANGE_CURVE_COLOR, alert=True)
         legend_layout.addWidget(reference_legend)
         legend_layout.addWidget(current_legend)
         legend_layout.addWidget(upper_legend)
@@ -262,7 +263,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
     def _render_all_channel_results(self):
         self._ensure_channel_plot_count(len(self._compare_results))
         for card_info, compare_result in zip(self.channel_cards, self._compare_results):
-            card_info["title_label"].setText(f"通道：{self._resolve_channel_label(compare_result.channel_index)}")
+            card_info["title_label"].setText(translate("通道：{0}").format(self._resolve_channel_label(compare_result.channel_index)))
             card_info["mode_label"].setText(self._axis_mode_view_text())
             threshold_enabled = bool(getattr(compare_result, "threshold_enabled", True))
             card_info["upper_legend"].setVisible(threshold_enabled)
@@ -334,12 +335,12 @@ class ReferenceSpectrumCompareWindow(QWidget):
         )
         if state != REFERENCE_DATA_READY:
             if state == "outdated":
-                raise ValueError("参考数据与当前分析参数、采样率或通道数不一致，请重新生成参考数据")
-            raise ValueError("参考数据不存在，请先生成参考数据")
+                raise ValueError(translate("参考数据与当前分析参数、采样率或通道数不一致，请重新生成参考数据"))
+            raise ValueError(translate("参考数据不存在，请先生成参考数据"))
 
         payload = load_reference_data(data_path)
         if payload is None:
-            raise ValueError("参考数据读取失败")
+            raise ValueError(translate("参考数据读取失败"))
         return payload, signal_multi, sample_rate
 
     def calculate_reference_spectrum(self):
@@ -348,7 +349,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
             analyzer = ReferenceSpectrumAnalyzer(sample_rate=sample_rate)
             reference_results = extract_reference_channel_results(payload)
             if int(signal_multi.shape[1]) != len(reference_results):
-                raise ValueError("当前样本通道数与参考样本通道数不一致，无法分析")
+                raise ValueError(translate("当前样本通道数与参考样本通道数不一致，无法分析"))
 
             cfg = self.analysis_config or {}
             use_custom_band = bool(cfg.get("use_custom_band", True))
@@ -420,9 +421,9 @@ class ReferenceSpectrumCompareWindow(QWidget):
             }
             return self.result
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e)[:200])
+            MessageBox.warning(self, translate("提示"), str(e)[:200])
             self._clear_channel_plots()
-            self.summary_label.setText("分析失败")
+            self.summary_label.setText(translate("分析失败"))
             self.summary_label.setStyleSheet("color: rgb(200, 0, 0); font-size: 16px; font-weight: 700;")
             self.result = {
                 "overall_ok": False,
@@ -438,17 +439,16 @@ class ReferenceSpectrumCompareWindow(QWidget):
 
     def _refresh_summary_label(self, overall_ok: bool | None, runtime_channel_results: list[dict]):
         if overall_ok is None:
-            summary_parts = ["整体结果：仅对比（未启用阈值判定）"]
+            summary_parts = [translate("整体结果：仅对比（未启用阈值判定）")]
         else:
             status_text = "OK" if overall_ok else "NG"
-            summary_parts = [f"整体结果：{status_text}"]
+            summary_parts = [translate("整体结果：{0}").format(status_text)]
         for item in runtime_channel_results:
             if item.get("channel_ok") is None:
-                summary_parts.append(f"{item['channel_name']}: 仅对比 (最大偏差 {item['max_exceed_db']:.2f} dB)")
+                summary_parts.append(translate("{0}: 仅对比 (最大偏差 {1:.2f} dB)").format(item['channel_name'], item['max_exceed_db']))
             else:
                 summary_parts.append(
-                    f"{item['channel_name']}: {'OK' if item['channel_ok'] else 'NG'} "
-                    f"(最大超差 {item['max_exceed_db']:.2f} dB)"
+                    translate("{0}: {1} (最大超差 {2:.2f} dB)").format(item['channel_name'], 'OK' if item['channel_ok'] else 'NG', item['max_exceed_db'])
                 )
         self.summary_label.setText(" | ".join(summary_parts))
         if overall_ok is None:
@@ -515,7 +515,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
         plot_freq_mask = finite_freq_mask & (freq_hz > 0.0 if use_log_x_axis else freq_hz >= 0.0)
 
         if not np.any(plot_freq_mask):
-            raise ValueError("频率轴缺少可用于显示的有效频率点")
+            raise ValueError(translate("频率轴缺少可用于显示的有效频率点"))
 
         band_plot_mask = band_mask & plot_freq_mask
         highlight_region = plot_cache["highlight_region"]

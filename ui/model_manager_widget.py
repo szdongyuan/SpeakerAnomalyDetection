@@ -1,3 +1,4 @@
+from base.language_manager import translate
 from consts.app_paths import resolve_data_path
 from re import match
 from shutil import copy2
@@ -21,7 +22,7 @@ from ui.custom_ui_widget.widgets import PushButton, ComboBox, LineEdit, Label, G
 def setdata(model, index, value, role=Qt.EditRole):
     if index.column() == 0:
         if not match(r"^[A-Za-z0-9_]*$", str(value)):
-            MessageBox.warning(None, "警告", "模型名称只能由大小写字母、数字和下划线组成!")
+            MessageBox.warning(None, translate("警告"), translate("模型名称只能由大小写字母、数字和下划线组成!"))
             return False
     return QStandardItemModel.setData(model, index, value, role)
 
@@ -41,11 +42,11 @@ class ModelInfoList(DataManageDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("模型管理")
+        self.setWindowTitle(translate("模型管理"))
         self.resize(QSize(650, 300))
         self.create_btn_layout()
         self.set_checkable_of_column([0])
-        self.set_h_header(["", "模型名称", "输入维度", "输出维度", "精度", "模型备注"])
+        self.set_h_header(["", translate("模型名称"), translate("输入维度"), translate("输出维度"), translate("精度"), translate("模型备注")])
         self.verticalHeader().setVisible(False)
         self.layout().setContentsMargins(13, 20, 13, 13)
         self.set_column_alignment(3, Qt.AlignCenter)
@@ -53,10 +54,10 @@ class ModelInfoList(DataManageDialog):
         self.load_model_info_from_db()
 
     def create_btn_layout(self):
-        ok_btn = PushButton(" 确  定 ")
-        set_new_model_btn = PushButton("新建模型")
-        register_model_btn = PushButton("注册模型")
-        del_model_btn = PushButton("删除模型")
+        ok_btn = PushButton(translate(" 确  定 "))
+        set_new_model_btn = PushButton(translate("新建模型"))
+        register_model_btn = PushButton(translate("注册模型"))
+        del_model_btn = PushButton(translate("删除模型"))
 
         del_model_btn.clicked.connect(self.del_model_info)
         register_model_btn.clicked.connect(self.register_model_info)
@@ -72,7 +73,7 @@ class ModelInfoList(DataManageDialog):
 
     def del_model_info(self):
         if self.select_model_row is None:
-            MessageBox.warning(self, "警告", "请选择模型")
+            MessageBox.warning(self, translate("警告"), translate("请选择模型"))
             return
         path_index = len(self.model_info[0]) - 1
         model_path = resolve_data_path(self.model_info[self.select_model_row][path_index], DEFAULT_DIR)
@@ -81,7 +82,7 @@ class ModelInfoList(DataManageDialog):
                 os.remove(model_path)
             except Exception as e:
                 error_data = str(e).replace("consts/../", "")
-                MessageBox.warning(self, "警告", "%s" % error_data)
+                MessageBox.warning(self, translate("警告"), "%s" % error_data)
                 self.logger.error(e)
         if not os.path.exists(model_path):
             self.del_model_in_model_info()
@@ -106,7 +107,7 @@ class ModelInfoList(DataManageDialog):
 
         if not enable_widgets:
             if self.select_model_row is None:
-                MessageBox.warning(self, "警告", "请选择模型")
+                MessageBox.warning(self, translate("警告"), translate("请选择模型"))
                 return None
 
             dim_dict = {}
@@ -131,14 +132,14 @@ class ModelInfoList(DataManageDialog):
             if config_full_path:
                 model_config["config_path"] = FileOps.get_relative_path(config_full_path, DEFAULT_DIR)
             else:
-                MessageBox.warning(self, "警告", "未获取到模型配置文件，注册失败。")
+                MessageBox.warning(self, translate("警告"), translate("未获取到模型配置文件，注册失败。"))
                 return None
 
         return model_config
 
     def register_model_info(self):
         home_directory = os.path.expanduser("~")
-        model_path = QFileDialog.getOpenFileName(self, "选择模型文件", home_directory, "KERAS Files (*.keras)")[0]
+        model_path = QFileDialog.getOpenFileName(self, translate("选择模型文件"), home_directory, "KERAS Files (*.keras)")[0]
         if os.path.isfile(model_path):
             model_name = os.path.basename(model_path)
             model_name = model_name.split(".")[0]
@@ -153,7 +154,7 @@ class ModelInfoList(DataManageDialog):
         self, model_path: str, model_name: str = None, model_type: str = "keras", action_type: str = None
     ):
         if not model_path or not os.path.exists(model_path):
-            MessageBox.warning(self, "警告", f"模型路径无效或不存在：{model_path}")
+            MessageBox.warning(self, translate("警告"), translate("模型路径无效或不存在：{0}").format(model_path))
             return
 
         model_config = self.get_model_config(model_name=model_name, action_type=action_type)
@@ -177,7 +178,7 @@ class ModelInfoList(DataManageDialog):
         )
 
         if is_success_register:
-            MessageBox.information(self, "成功", f"模型注册成功！")
+            MessageBox.information(self, translate("成功"), translate("模型注册成功！"))
             self.load_model_info_from_db()
 
     def register_model_info_to_db(self, model_name: str, model_config: dict, model_type: str):
@@ -218,21 +219,21 @@ class ModelInfoList(DataManageDialog):
         save_path = model_config.get("save_path")
 
         if not yml_config_path:
-            MessageBox.warning(self, "警告", "请先选择YML配置文件！")
+            MessageBox.warning(self, translate("警告"), translate("请先选择YML配置文件！"))
             return
         try:
             new_model = build_and_save_model_from_config(config_path=yml_config_path, compile_model=True)
         except Exception as e:
-            MessageBox.critical(self, "错误", f"模型构建失败：{str(e)}")
+            MessageBox.critical(self, translate("错误"), translate("模型构建失败：{0}").format(str(e)))
             self.logger.error(f"Model build failed: {e}")
             return
         try:
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
             new_model.save(save_path)
             if not os.path.exists(save_path):
-                raise FileNotFoundError(f"保存后文件不存在：{save_path}")
+                raise FileNotFoundError(translate("保存后文件不存在：{0}").format(save_path))
         except Exception as e:
-            MessageBox.critical(self, "错误", f"模型保存失败：{str(e)}")
+            MessageBox.critical(self, translate("错误"), translate("模型保存失败：{0}").format(str(e)))
             self.logger.error(f"Model save failed: {e}")
             return
 
@@ -244,7 +245,7 @@ class ModelInfoList(DataManageDialog):
             model_name=model_name, model_config=db_config, model_type="keras"
         )
         if is_success_register:
-            MessageBox.information(self, "成功", "模型新建成功！")
+            MessageBox.information(self, translate("成功"), translate("模型新建成功！"))
             self.load_model_info_from_db()
 
     def copy_file(self, source_path: str, model_name: str, model_type: str):
@@ -269,11 +270,11 @@ class ModelInfoList(DataManageDialog):
                 if os.path.isfile(target_path):
                     return error_code.OK
                 else:
-                    MessageBox.warning(self, "警告", "模型文件复制失败")
+                    MessageBox.warning(self, translate("警告"), translate("模型文件复制失败"))
                     self.logger.error("copy file error")
                     return error_code.COPY_FILE_ERROR
             except Exception as e:
-                MessageBox.warning(self, "警告", "%s" % e)
+                MessageBox.warning(self, translate("警告"), "%s" % e)
                 self.logger.error("copy file error: %s" % e)
         else:
             self.logger.error("model_name or source_path or model_type is empty")
@@ -281,11 +282,11 @@ class ModelInfoList(DataManageDialog):
 
     def override_model_file_part(self):
         msg_box = MessageBox(self)
-        msg_box.setWindowTitle("文件存在")
-        msg_box.setText("目标文件已存在，是否覆盖？")
+        msg_box.setWindowTitle(translate("文件存在"))
+        msg_box.setText(translate("目标文件已存在，是否覆盖？"))
 
-        msg_box.addButton("是", MessageBox.YesRole)
-        no_btn = msg_box.addButton("否", MessageBox.NoRole)
+        msg_box.addButton(translate("是"), MessageBox.YesRole)
+        no_btn = msg_box.addButton(translate("否"), MessageBox.NoRole)
         msg_box.exec_()
 
         if msg_box.clickedButton() == no_btn:
@@ -321,7 +322,7 @@ class ModelInfoList(DataManageDialog):
         model_path = resolve_data_path(model_path, DEFAULT_DIR)
         if not os.path.exists(model_path):
             model_path = model_path.replace("consts/../", "")
-            MessageBox.warning(self, "警告", "模型文件不存在: %s" % model_path)
+            MessageBox.warning(self, translate("警告"), translate("模型文件不存在: %s") % model_path)
 
 
 class SetModelConfig(QDialog):
@@ -339,7 +340,7 @@ class SetModelConfig(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("设置模型信息")
+        self.setWindowTitle(translate("设置模型信息"))
         self.setMinimumWidth(600)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         if self.dim:
@@ -386,22 +387,22 @@ class SetModelConfig(QDialog):
         input_str = model_name
         reg = r"^[A-Za-z0-9_]*$"
         if not match(reg, input_str):
-            MessageBox.warning(self, "警告", "模型名称只能由大小写字母、数字和下划线组成!")
+            MessageBox.warning(self, translate("警告"), translate("模型名称只能由大小写字母、数字和下划线组成!"))
             return False
         result = False
         if self.model_info:
             result = any(model_name == row[0] for row in self.model_info)
         if result:
-            MessageBox.warning(self, "警告", "模型名称已存在！")
+            MessageBox.warning(self, translate("警告"), translate("模型名称已存在！"))
             return False
         return True
 
     def create_model_name_box(self):
-        model_name_box = GroupBox("基本信息")
-        model_name_label = Label("模型名称:")
+        model_name_box = GroupBox(translate("基本信息"))
+        model_name_label = Label(translate("模型名称:"))
         self.model_name_edit = LineEdit()
         self.model_name_edit.setText(self.model_name)
-        self.model_name_edit.setPlaceholderText("请输入模型名称")
+        self.model_name_edit.setPlaceholderText(translate("请输入模型名称"))
         self.model_name_edit.editingFinished.connect(self.on_model_name_edit_finished)
 
         model_name_layout = QHBoxLayout()
@@ -414,7 +415,7 @@ class SetModelConfig(QDialog):
 
     def create_input_dim_box(self):
         input_dim_box = GroupBox()
-        input_dim_label = Label("输入维度:")
+        input_dim_label = Label(translate("输入维度:"))
         input_dim_edit_left = LineEdit()
         label = Label("x")
         input_dim_edit_right = LineEdit()
@@ -435,7 +436,7 @@ class SetModelConfig(QDialog):
 
     def create_output_dim_box(self):
         output_dim_box = GroupBox()
-        output_dim_label = Label("输出维度:")
+        output_dim_label = Label(translate("输出维度:"))
         output_dim_edit = LineEdit()
         output_dim_edit.setText(str(self.config["output_dim"]))
         output_dim_edit.editingFinished.connect(self.on_output_dim_edit_finished)
@@ -449,7 +450,7 @@ class SetModelConfig(QDialog):
 
     def create_model_config_box(self):
         model_config_box = GroupBox()
-        model_config_label = Label("模型配置:")
+        model_config_label = Label(translate("模型配置:"))
         self.model_config_combobox = ComboBox()
         size_policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.model_config_combobox.setSizePolicy(size_policy)
@@ -483,7 +484,7 @@ class SetModelConfig(QDialog):
 
     def create_model_description_box(self):
         model_description_box = GroupBox()
-        model_description_label = Label("模型备注:")
+        model_description_label = Label(translate("模型备注:"))
         model_description_edit = LineEdit()
         model_description_edit.setPlaceholderText("No description")
         model_description_edit.editingFinished.connect(self.on_model_description_edit_finished)
@@ -495,13 +496,13 @@ class SetModelConfig(QDialog):
         return model_description_box
 
     def create_yml_config_box(self):
-        yml_box = GroupBox("配置文件")
-        yml_label = Label("YML文件路径:")
+        yml_box = GroupBox(translate("配置文件"))
+        yml_label = Label(translate("YML文件路径:"))
         self.yml_path_edit = LineEdit()
-        self.yml_path_edit.setPlaceholderText("请选择一个YML配置文件")
+        self.yml_path_edit.setPlaceholderText(translate("请选择一个YML配置文件"))
         self.yml_path_edit.setReadOnly(True)
 
-        browse_btn = PushButton("浏览")
+        browse_btn = PushButton(translate("浏览"))
         browse_btn.clicked.connect(self.on_browse_yml)
 
         yml_layout = QHBoxLayout()
@@ -516,7 +517,7 @@ class SetModelConfig(QDialog):
         os.makedirs(default_yml_dir, exist_ok=True)
 
         yml_config_path = QFileDialog.getOpenFileName(
-            self, "选择模型YML配置文件", default_yml_dir, "YML Files (*.yml)"
+            self, translate("选择模型YML配置文件"), default_yml_dir, "YML Files (*.yml)"
         )[0]
         if not yml_config_path:
             return
@@ -524,13 +525,13 @@ class SetModelConfig(QDialog):
         self.config["yml_config_path"] = yml_config_path
 
     def create_save_path_box(self):
-        save_path_box = GroupBox("模型保存路径")
-        save_path_label = Label("保存路径:")
+        save_path_box = GroupBox(translate("模型保存路径"))
+        save_path_label = Label(translate("保存路径:"))
         self.save_path_edit = LineEdit()
-        self.save_path_edit.setPlaceholderText("请选择模型保存路径")
+        self.save_path_edit.setPlaceholderText(translate("请选择模型保存路径"))
         default_save_dir = os.path.join(DEFAULT_DIR, "models/")
         os.makedirs(default_save_dir, exist_ok=True)
-        browse_btn = PushButton("浏览")
+        browse_btn = PushButton(translate("浏览"))
         browse_btn.clicked.connect(self.on_browse_save_path)
 
         save_path_layout = QHBoxLayout()
@@ -542,7 +543,7 @@ class SetModelConfig(QDialog):
 
     def on_browse_save_path(self):
         initial_dir = os.path.dirname(self.save_path_edit.text()) if self.save_path_edit.text() else DEFAULT_DIR
-        save_dir = QFileDialog.getExistingDirectory(self, "选择保存目录", initial_dir)
+        save_dir = QFileDialog.getExistingDirectory(self, translate("选择保存目录"), initial_dir)
         if save_dir:
             if self.config["model_name"]:
                 full_path = os.path.join(save_dir, f"{self.config['model_name']}.keras")
@@ -553,7 +554,7 @@ class SetModelConfig(QDialog):
 
     def create_btn_layout(self):
         btn_layout = QHBoxLayout()
-        ok_btn = PushButton("确定")
+        ok_btn = PushButton(translate("确定"))
         ok_btn.clicked.connect(self.on_close)
         btn_layout.addStretch()
         btn_layout.addWidget(ok_btn)
@@ -601,11 +602,11 @@ class SetModelConfig(QDialog):
 
     def _validate_common_fields(self) -> bool:
         if not self.config.get("model_name"):
-            MessageBox.warning(self, "警告", "请输入模型名称！")
+            MessageBox.warning(self, translate("警告"), translate("请输入模型名称！"))
             return False
 
         if not (self.input_dim_left and self.input_dim_right and self.config.get("output_dim")):
-            MessageBox.warning(self, "警告", "请完善所有维度信息！")
+            MessageBox.warning(self, translate("警告"), translate("请完善所有维度信息！"))
             return False
 
         return True
@@ -615,15 +616,15 @@ class SetModelConfig(QDialog):
         self.config["save_path"] = self.save_path_edit.text()
 
         if not self.config.get("yml_config_path"):
-            MessageBox.warning(self, "警告", "请选择一个YML配置文件!")
+            MessageBox.warning(self, translate("警告"), translate("请选择一个YML配置文件!"))
             return False
 
         if not self.config.get("save_path"):
-            MessageBox.warning(self, "警告", "请选择模型保存路径！")
+            MessageBox.warning(self, translate("警告"), translate("请选择模型保存路径！"))
             return False
 
         if not self.config["save_path"].endswith(".keras"):
-            MessageBox.warning(self, "警告", "模型保存路径必须以.keras结尾！")
+            MessageBox.warning(self, translate("警告"), translate("模型保存路径必须以.keras结尾！"))
             return False
 
         return True
@@ -632,7 +633,7 @@ class SetModelConfig(QDialog):
         current_config_path = self.model_config_combobox.currentData()
 
         if not current_config_path:
-            MessageBox.warning(self, "警告", "请选择一个模型配置！")
+            MessageBox.warning(self, translate("警告"), translate("请选择一个模型配置！"))
             return False
 
         self.config["config_path_full"] = current_config_path

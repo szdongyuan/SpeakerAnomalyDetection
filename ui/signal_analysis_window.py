@@ -1,3 +1,4 @@
+from base.language_manager import translate
 from consts.app_paths import resolve_data_path
 import copy
 import csv
@@ -161,16 +162,16 @@ def _clear_golden_envelope_result(widget) -> None:
 def _warn_invalid_golden_envelope(widget) -> None:
     MessageBox.warning(
         widget,
-        "提示",
-        "黄金样本无效或与测试曲线没有有效频率重叠，已仅显示测试曲线，本次未进行上下框线判定。",
+        translate("提示"),
+        translate("黄金样本无效或与测试曲线没有有效频率重叠，已仅显示测试曲线，本次未进行上下框线判定。"),
     )
 
 
 def _warn_no_golden_envelope_limit_overlap(widget) -> None:
     MessageBox.warning(
         widget,
-        "提示",
-        "测试曲线、黄金样本与上下限没有共同的有效频率范围，已仅显示测试曲线，本次未进行上下框线判定。",
+        translate("提示"),
+        translate("测试曲线、黄金样本与上下限没有共同的有效频率范围，已仅显示测试曲线，本次未进行上下框线判定。"),
     )
 
 
@@ -248,7 +249,7 @@ def _load_golden_baseline_result(analysis_config: dict, title_name: str):
 
 
 def _missing_file_calibration_warning_text():
-    return "该音频文件未包含有效校准数据，分析结果仅供参考。"
+    return translate("该音频文件未包含有效校准数据，分析结果仅供参考。")
 
 
 def resolve_imported_wav_v2pa_factor(data_struct, raw_channel, warn_callback=None):
@@ -487,7 +488,7 @@ def _render_golden_response_mode(
                 golden_x,
                 golden_y,
                 pen=mkPen(color=(160, 160, 160), width=2),
-                name="黄金样本",
+                name=translate("黄金样本"),
             )
     if out_mask is not None and np.any(out_mask):
         LimitPlotUtils.plot_out_segments(
@@ -545,7 +546,7 @@ def _plot_golden_response_views(
                     value_semantics=_golden_limit_value_semantics(analysis_config),
                 )
             except ManualLimitValidationError as exc:
-                MessageBox.warning(widget, "提示", str(exc))
+                MessageBox.warning(widget, translate("提示"), str(exc))
                 _clear_golden_response_plots(widget, selected_modes)
                 return False
         else:
@@ -726,9 +727,9 @@ class AnalysisResultSummaryWindow(QWidget):
     Displays a simple table: Analysis Item / Result(OK/NG).
     """
 
-    def __init__(self, result_dict: dict[str, bool], title: str = "分析结果汇总"):
+    def __init__(self, result_dict: dict[str, bool], title: str = None):
         super().__init__()
-        self.setWindowTitle(title)
+        self.setWindowTitle(title if title is not None else translate("分析结果汇总"))
 
         self._overall_label = Label(self)
         self._overall_label.setObjectName("overallResultLabel")
@@ -739,7 +740,7 @@ class AnalysisResultSummaryWindow(QWidget):
 
         self._table = TableWidget(self)
         self._table.setColumnCount(3)
-        self._table.setHorizontalHeaderLabels(["分析项", "偏差值", "结果"])
+        self._table.setHorizontalHeaderLabels([translate("分析项"), translate("偏差值"), translate("结果")])
         self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self._table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self._table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -772,7 +773,7 @@ class AnalysisResultSummaryWindow(QWidget):
                 break
         # set_results 里
         overall_text = "OK" if overall_ok else "NG"
-        self._overall_label.setText(f"最终结果：{overall_text}")
+        self._overall_label.setText(translate("最终结果：{0}").format(overall_text))
         self._overall_label.setProperty("resultState", "ok" if overall_ok else "ng")
 
         # 动态属性变更后，触发重新应用 QSS
@@ -855,8 +856,8 @@ class AnalysisGraphWidget(QWidget):
 
     def _apply_golden_sample_plot_titles(self):
         titles = {
-            GOLDEN_SAMPLE_DISPLAY_DEVIATION: "偏差曲线（测试 − 黄金）",
-            GOLDEN_SAMPLE_DISPLAY_ENVELOPE: "测试曲线 + 黄金样本上下框线",
+            GOLDEN_SAMPLE_DISPLAY_DEVIATION: translate("偏差曲线（测试 − 黄金）"),
+            GOLDEN_SAMPLE_DISPLAY_ENVELOPE: translate("测试曲线 + 黄金样本上下框线"),
         }
         for mode, plot_widget in self.golden_plot_widgets.items():
             plot_widget.setTitle(titles[mode])
@@ -1107,18 +1108,18 @@ class AnalysisGraphWidget(QWidget):
             self.v2pa_factor = resolve_imported_wav_v2pa_factor(
                 self.data_struct,
                 raw_channel,
-                warn_callback=lambda message: MessageBox.warning(self, "提示", message),
+                warn_callback=lambda message: MessageBox.warning(self, translate("提示"), message),
             )
             return True
         try:
             self.v2pa_factor = resolve_analysis_v2pa_factor_for_channel(
                 raw_channel,
-                warn_callback=lambda message: MessageBox.warning(self, "提示", message),
+                warn_callback=lambda message: MessageBox.warning(self, translate("提示"), message),
             )
             return True
         except Exception as exc:
             self.v2pa_factor = None
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             return False
 
 
@@ -1183,7 +1184,7 @@ class Distortion(AnalysisGraphWidget):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e))
+            MessageBox.warning(self, translate("提示"), str(e))
             return self._finish_empty_distortion_result()
         sample_rate = self.data_struct.sample_rate
         stimulus_info = self.data_struct.stimulus_info
@@ -1253,7 +1254,7 @@ class Distortion(AnalysisGraphWidget):
                 GOLDEN_SAMPLE_DISPLAY_DEVIATION
                 in _normalize_golden_sample_display_modes(self.analysis_config)
             ):
-                MessageBox.warning(self, "提示", "未找到黄金样本基准文件或基准数据，已按原始曲线分析")
+                MessageBox.warning(self, translate("提示"), translate("未找到黄金样本基准文件或基准数据，已按原始曲线分析"))
 
         invalid_golden_envelope = _is_invalid_golden_envelope_limit_comparison(
             self.analysis_config,
@@ -1365,7 +1366,7 @@ class Distortion(AnalysisGraphWidget):
                         value_semantics=_golden_limit_value_semantics(analysis_config),
                     )
                 except ManualLimitValidationError as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, translate("提示"), str(exc))
                     return self._clear_unavailable_analysis_plots(
                         selected_modes
                     )
@@ -1624,7 +1625,7 @@ class Distortion(AnalysisGraphWidget):
                 baseline_x,
                 baseline_y,
                 pen=mkPen(color=(160, 160, 160), width=2),
-                name="黄金样本",
+                name=translate("黄金样本"),
             )
         title = self._distortion_plot_title()
         if title is not None:
@@ -1823,8 +1824,8 @@ class PerceptualRubAndBuzz(RubAndBuzz):
 
     def __init__(self, title_name):
         super().__init__(title_name)
-        self._prb_curve_label = "感知失真指数"
-        self._prb_y_label = "感知失真指数 (phon)"
+        self._prb_curve_label = translate("感知失真指数")
+        self._prb_y_label = translate("感知失真指数 (phon)")
 
     def calculate_thd(self):
         """
@@ -1848,7 +1849,7 @@ class PerceptualRubAndBuzz(RubAndBuzz):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e))
+            MessageBox.warning(self, translate("提示"), str(e))
             return self._finish_empty_distortion_result()
         sample_rate = self.data_struct.sample_rate
         stimulus_info = self.data_struct.stimulus_info
@@ -1883,11 +1884,11 @@ class PerceptualRubAndBuzz(RubAndBuzz):
             self._prb_curve_label = "EHS"
             self._prb_y_label = "EHS"
         elif sc_metric == "totalnl_x_ehs":
-            self._prb_curve_label = "感知失真指数"
-            self._prb_y_label = "感知失真指数 (phon)"
+            self._prb_curve_label = translate("感知失真指数")
+            self._prb_y_label = translate("感知失真指数 (phon)")
         else:
-            self._prb_curve_label = "感知失真响度"
-            self._prb_y_label = "感知失真响度 (phon)"
+            self._prb_curve_label = translate("感知失真响度")
+            self._prb_y_label = translate("感知失真响度 (phon)")
         thd_kwargs = {
             "stimulus_metadata": stimulus_metadata,
             "harmonic_orders": self.selected_harmonics,
@@ -1945,7 +1946,7 @@ class PerceptualRubAndBuzz(RubAndBuzz):
                 GOLDEN_SAMPLE_DISPLAY_DEVIATION
                 in _normalize_golden_sample_display_modes(self.analysis_config)
             ):
-                MessageBox.warning(self, "提示", "未找到黄金样本基准文件或基准数据，已按原始曲线分析")
+                MessageBox.warning(self, translate("提示"), translate("未找到黄金样本基准文件或基准数据，已按原始曲线分析"))
 
         invalid_golden_envelope = _is_invalid_golden_envelope_limit_comparison(
             self.analysis_config,
@@ -2056,7 +2057,7 @@ class Spl(AnalysisGraphWidget):
             return
         value_text = "--" if not np.isfinite(overall_spl) else f"{float(overall_spl):.2f}"
         self.analysis_plot.setTitle(
-            f"总体声压级：{value_text} {self._get_spl_unit()}",
+            translate("总体声压级：{0} {1}").format(value_text, self._get_spl_unit()),
             size="14px",
             color="k",
         )
@@ -2075,11 +2076,11 @@ class Spl(AnalysisGraphWidget):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e))
+            MessageBox.warning(self, translate("提示"), str(e))
             return False
         sample_rate = self.data_struct.sample_rate
         if recorded_signal is None or sample_rate is None:
-            MessageBox.warning(self, "提示", "声压级分析失败：没有可用录音数据。")
+            MessageBox.warning(self, translate("提示"), translate("声压级分析失败：没有可用录音数据。"))
             return False
         if not self._resolve_v2pa_factor_for_analysis():
             return False
@@ -2135,7 +2136,7 @@ class Spl(AnalysisGraphWidget):
                         )
                     )
                 except ManualLimitValidationError as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, translate("提示"), str(exc))
                     return False
             else:
                 result = self.analysis_config.get("limit_data")
@@ -2282,7 +2283,7 @@ class SplFrequency(AnalysisGraphWidget):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e))
+            MessageBox.warning(self, translate("提示"), str(e))
             self.result = {"frequency_list": [], "spl_db": [], "spl_db_raw": []}
             if selected_modes:
                 self.result[GOLDEN_SAMPLE_CURVE_EXPORTS_KEY] = (
@@ -2326,7 +2327,7 @@ class SplFrequency(AnalysisGraphWidget):
                 splf_calc_mode=analysis_config.get("splf_calc_mode", "fundamental"),
             )
         except Exception as e:
-            MessageBox.warning(self, "提示", f"声压级-频率计算失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("声压级-频率计算失败: {0}").format(str(e)[:200]))
             self.result = {"frequency_list": [], "spl_db": [], "spl_db_raw": []}
             if selected_modes:
                 self.result[GOLDEN_SAMPLE_CURVE_EXPORTS_KEY] = (
@@ -2391,7 +2392,7 @@ class SplFrequency(AnalysisGraphWidget):
                     except Exception:
                         pass
             elif GOLDEN_SAMPLE_DISPLAY_DEVIATION in selected_modes:
-                MessageBox.warning(self, "提示", "未找到黄金样本基准文件或基准数据，已按原始曲线分析")
+                MessageBox.warning(self, translate("提示"), translate("未找到黄金样本基准文件或基准数据，已按原始曲线分析"))
 
         curve_exports = None
         if selected_modes:
@@ -2428,7 +2429,7 @@ class SplFrequency(AnalysisGraphWidget):
                         positive_x_support=_finite_positive_x_support(frequency_list),
                     )
                 except ManualLimitValidationError as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, translate("提示"), str(exc))
                     return False
             else:
                 result = analysis_config.get("limit_data")
@@ -2626,7 +2627,7 @@ class Frequency(AnalysisGraphWidget):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e))
+            MessageBox.warning(self, translate("提示"), str(e))
             self.result = {"fr": [], "frequency_list": [], "fr_raw": []}
             if selected_modes:
                 self.result[GOLDEN_SAMPLE_CURVE_EXPORTS_KEY] = (
@@ -2690,7 +2691,7 @@ class Frequency(AnalysisGraphWidget):
                 except Exception:
                     pass
         except Exception as e:
-            MessageBox.warning(self, "提示", f"频响计算失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("频响计算失败: {0}").format(str(e)[:200]))
             self.result = {"fr": [], "frequency_list": [], "fr_raw": []}
             if selected_modes:
                 self.result[GOLDEN_SAMPLE_CURVE_EXPORTS_KEY] = (
@@ -2721,7 +2722,7 @@ class Frequency(AnalysisGraphWidget):
                     except Exception:
                         pass
             elif GOLDEN_SAMPLE_DISPLAY_DEVIATION in selected_modes:
-                MessageBox.warning(self, "提示", "未找到黄金样本基准文件或基准数据，已按原始曲线分析")
+                MessageBox.warning(self, translate("提示"), translate("未找到黄金样本基准文件或基准数据，已按原始曲线分析"))
 
         curve_exports = None
         if selected_modes:
@@ -2758,7 +2759,7 @@ class Frequency(AnalysisGraphWidget):
                         positive_x_support=_finite_positive_x_support(frequency_list),
                     )
                 except ManualLimitValidationError as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, translate("提示"), str(exc))
                     return False
             else:
                 result = analysis_config.get("limit_data")
@@ -2790,7 +2791,7 @@ class Frequency(AnalysisGraphWidget):
     @staticmethod
     def load_excel_limit(excel_path):
         if not excel_path:
-            MessageBox.warning(None, "提示", f"Excel路径为空, 请选择一个Excel文件路径！")
+            MessageBox.warning(None, translate("提示"), translate("Excel路径为空, 请选择一个Excel文件路径！"))
             return None
         ext = os.path.splitext(excel_path)[1].lower()
         if ext == ".csv":
@@ -2798,11 +2799,11 @@ class Frequency(AnalysisGraphWidget):
                 reader = csv.reader(f)
                 rows = list(reader)
         else:
-            MessageBox.warning(None, "提示", f"不支持对这种Excel格式的分析:\n{excel_path}")
+            MessageBox.warning(None, translate("提示"), translate("不支持对这种Excel格式的分析:\n{0}").format(excel_path))
             return None
 
         if not rows or len(rows) == 0:
-            MessageBox.warning(None, "提示", f"CSV文件为空或格式不正确:\n{excel_path}")
+            MessageBox.warning(None, translate("提示"), translate("CSV文件为空或格式不正确:\n{0}").format(excel_path))
             return None
 
         csv_freq_list, csv_upper_list, csv_lower_list = [], [], []
@@ -2816,7 +2817,7 @@ class Frequency(AnalysisGraphWidget):
         elif lenth == 2 and rows[0][1] == "lowerbound":
             upperbound = False
         else:
-            MessageBox.warning(None, "提示", "Excel/CSV 格式不符合要求!")
+            MessageBox.warning(None, translate("提示"), translate("Excel/CSV 格式不符合要求!"))
             return None
         for index, row in enumerate(rows[1:], start=2):
             csv_line_no = index
@@ -2826,7 +2827,7 @@ class Frequency(AnalysisGraphWidget):
                     uval = float(row[1])
                     lval = float(row[2])
                 except ValueError:
-                    MessageBox.warning(None, "提示", f"CSV 数据错误:第 {csv_line_no} 行存在空值或非数字,无法解析\n")
+                    MessageBox.warning(None, translate("提示"), translate("CSV 数据错误:第 {0} 行存在空值或非数字,无法解析\n").format(csv_line_no))
                     return None
                 csv_freq_list.append(fval)
                 csv_upper_list.append(uval)
@@ -2837,7 +2838,7 @@ class Frequency(AnalysisGraphWidget):
                     uval = float(row[2])
                     lval = float(row[1])
                 except ValueError:
-                    MessageBox.warning(None, "提示", f"CSV 数据错误:第 {csv_line_no} 行存在空值或非数字,无法解析\n")
+                    MessageBox.warning(None, translate("提示"), translate("CSV 数据错误:第 {0} 行存在空值或非数字,无法解析\n").format(csv_line_no))
                     return None
                 csv_freq_list.append(fval)
                 csv_upper_list.append(uval)
@@ -2847,7 +2848,7 @@ class Frequency(AnalysisGraphWidget):
                     fval = float(row[0])
                     uval = float(row[1])
                 except ValueError:
-                    MessageBox.warning(None, "提示", f"CSV 数据错误:第 {csv_line_no} 行存在空值或非数字,无法解析\n")
+                    MessageBox.warning(None, translate("提示"), translate("CSV 数据错误:第 {0} 行存在空值或非数字,无法解析\n").format(csv_line_no))
                     return None
                 csv_freq_list.append(fval)
                 csv_upper_list.append(uval)
@@ -2857,7 +2858,7 @@ class Frequency(AnalysisGraphWidget):
                     fval = float(row[0])
                     lval = float(row[1])
                 except ValueError:
-                    MessageBox.warning(None, "提示", f"CSV 数据错误:第 {csv_line_no} 行存在空值或非数字,无法解析\n")
+                    MessageBox.warning(None, translate("提示"), translate("CSV 数据错误:第 {0} 行存在空值或非数字,无法解析\n").format(csv_line_no))
                     return None
                 csv_freq_list.append(fval)
                 csv_upper_list.append(np.nan)
@@ -2867,11 +2868,8 @@ class Frequency(AnalysisGraphWidget):
                 if l > u:
                     MessageBox.warning(
                         None,
-                        "提示",
-                        f"CSV 上下限配置错误：下限不能大于上限。\n"
-                        f"位置: 第{i+2}条数据, X={x}\n"
-                        f"lower={l}, upper={u}\n"
-                        f"文件: {excel_path}",
+                        translate("提示"),
+                        translate("CSV 上下限配置错误：下限不能大于上限。\n位置: 第{0}条数据, X={1}\nlower={2}, upper={3}\n文件: {4}").format(i + 2, x, l, u, excel_path),
                     )
                     return None
         return (
@@ -3051,7 +3049,7 @@ class FftAnalysis(AnalysisGraphWidget):
                 self.title_name,
             )
         except Exception as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             self.plot_fft(np.array([]), np.array([]), x_axis_scale=config.get("x_axis_scale", "log"))
             self.result = {}
             return False
@@ -3078,7 +3076,7 @@ class FftAnalysis(AnalysisGraphWidget):
                 v2pa_factor=self.v2pa_factor or 1.0,
             )
         except Exception as exc:
-            MessageBox.warning(self, "提示", f"FFT 分析失败: {str(exc)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("FFT 分析失败: {0}").format(str(exc)[:200]))
             self.plot_fft(np.array([]), np.array([]), x_axis_scale=config.get("x_axis_scale", "log"))
             self.result = {}
             return False
@@ -3126,7 +3124,7 @@ class FftAnalysis(AnalysisGraphWidget):
         if bool(config.get("limit_checked", False)):
             limit_data = config.get("limit_data")
             if not limit_data:
-                MessageBox.warning(self, "提示", "已启用阈值，但未加载 CSV 配置文件。")
+                MessageBox.warning(self, translate("提示"), translate("已启用阈值，但未加载 CSV 配置文件。"))
                 return False
             csv_x, csv_upper, csv_lower = limit_data
             self.plot_fft_with_limits(
@@ -3205,7 +3203,7 @@ class FftAnalysis(AnalysisGraphWidget):
                 baseline_db = self._smooth_baseline_third_octave(frequency, baseline_db)
             return baseline_db
         except Exception as exc:
-            MessageBox.warning(self, "提示", f"背景噪声基线加载失败: {str(exc)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("背景噪声基线加载失败: {0}").format(str(exc)[:200]))
             return None
 
     @staticmethod
@@ -3426,16 +3424,16 @@ class AI(QWidget):
             if query_code == error_code.OK:
                 input_dim = str(query_result).split("x")[0].strip()
                 if input_dim != str(len(ai_signal)):
-                    self.ai_analyse_score_textedit.setPlainText("模型与音频时长不匹配")
+                    self.ai_analyse_score_textedit.setPlainText(translate("模型与音频时长不匹配"))
                     return
                 else:
                     self.default_logger.info("The model matches the audio duration. Starting analysis...")
             else:
-                self.ai_analyse_score_textedit.setPlainText("查询数据库模型时长失败")
+                self.ai_analyse_score_textedit.setPlainText(translate("查询数据库模型时长失败"))
                 return
         code, result = self.get_model_info(model_name, self.default_logger)
         if code != error_code.OK or not os.path.exists(result[0]):
-            self.ai_analyse_score_textedit.setPlainText("模型不存在，请重新选择！")
+            self.ai_analyse_score_textedit.setPlainText(translate("模型不存在，请重新选择！"))
         else:
             model_path, config_path = result
             kwargs = {"config_path": config_path}
@@ -3469,10 +3467,7 @@ class AI(QWidget):
             "model_name": model_name,
         }
         result_text = (
-            f"评分结果: {predict_label} \n \n"
-            f"\xa0\xa0评分模型: {model_name}\n"
-            f"\xa0\xa0OK Score: {ok_scores:.2f}%\n"
-            f"\xa0\xa0NG Score: {ng_scores:.2f}%"
+            translate("评分结果: {0} \n \n  评分模型: {1}\n  OK Score: {2:.2f}%\n  NG Score: {3:.2f}%").format(predict_label, model_name, ok_scores, ng_scores)
         )
         return result_text
 
@@ -3568,10 +3563,10 @@ class Spectrogram(QWidget):
                 config.get("mel_fmax_hz"),
             )
             if isinstance(exc, InvalidMelBandConfigurationError):
-                message = "Mel 频谱计算失败，请减少 Mel 频带数量或增大 FFT 窗长。"
+                message = translate("Mel 频谱计算失败，请减少 Mel 频带数量或增大 FFT 窗长。")
             else:
-                message = "频谱分析失败，请检查参数设置。"
-            MessageBox.warning(self, "提示", message)
+                message = translate("频谱分析失败，请检查参数设置。")
+            MessageBox.warning(self, translate("提示"), message)
             return False
         return True
 
@@ -3624,9 +3619,9 @@ class Spectrogram(QWidget):
                 x=times,
                 y=freqs,
                 z=Z,
-                title="对数频谱",
-                xlabel="时间 (s)",
-                ylabel="频率 (Hz)",
+                title=translate("对数频谱"),
+                xlabel=translate("时间 (s)"),
+                ylabel=translate("频率 (Hz)"),
                 colormap=color_map,
                 x_range=(times.min(), times.max()),
                 y_range=(freqs.min(), freqs.max()),
@@ -3653,9 +3648,9 @@ class Spectrogram(QWidget):
 
             self.img_item.setRect(pg.QtCore.QRectF(times_min, freqs_min, width, height))
 
-            self.stft_plot_widget.setTitle("线性频谱")
-            self.stft_plot_widget.setLabel("bottom", "时间 (s)")
-            self.stft_plot_widget.setLabel("left", "频率 (Hz)")
+            self.stft_plot_widget.setTitle(translate("线性频谱"))
+            self.stft_plot_widget.setLabel("bottom", translate("时间 (s)"))
+            self.stft_plot_widget.setLabel("left", translate("频率 (Hz)"))
             self.stft_plot_widget.setLogMode(x=False, y=False)
 
             pos = np.linspace(0.0, 1.0, spec_consts.SPEC_COLOR_MAP_TABLE_SIZE)
@@ -3718,9 +3713,9 @@ class Spectrogram(QWidget):
             x=times_s,
             y=mel_frequencies_hz,
             z=mel_power_db.T,
-            title="Mel 频谱",
-            xlabel="时间 (s)",
-            ylabel="频率 (Hz)",
+            title=translate("Mel 频谱"),
+            xlabel=translate("时间 (s)"),
+            ylabel=translate("频率 (Hz)"),
             colormap=str(
                 config.get("color_map", spec_consts.DEFAULT_SPEC_COLOR_MAP)
                 or spec_consts.DEFAULT_SPEC_COLOR_MAP
@@ -3742,9 +3737,9 @@ class Spectrogram(QWidget):
             return None
         if mel_fmax_mode == spec_consts.MEL_FMAX_MODE_MANUAL:
             if "mel_fmax_hz" not in config:
-                raise ValueError("手动 Mel 频率上限缺少 mel_fmax_hz")
+                raise ValueError(translate("手动 Mel 频率上限缺少 mel_fmax_hz"))
             return float(config["mel_fmax_hz"])
-        raise ValueError(f"不支持的 Mel 频率上限模式: {mel_fmax_mode}")
+        raise ValueError(translate("不支持的 Mel 频率上限模式: {0}").format(mel_fmax_mode))
 
     @staticmethod
     def _mel_frequency_ticks(mel_frequencies_hz):
@@ -3786,7 +3781,7 @@ class LooseParticle(AnalysisGraphWidget):
         self.result = None
         self.analysis_config = None
         self.title_name = title_name
-        self.lp_num_label = Label("LP 数量: %s" % self.result)
+        self.lp_num_label = Label(translate("LP 数量: %s") % self.result)
         self.status_label = Label()
         self.v2pa_factor = None
         self.threshould = None
@@ -3810,11 +3805,11 @@ class LooseParticle(AnalysisGraphWidget):
             recorded_signal, self.analysis_config.get("cutoff_freq"), self.data_struct.sample_rate, 67, self.v2pa_factor
         )
         self.plot_graph(filtered_spl, deviation)
-        self.lp_num_label.setText("LP 数量: %s" % self.result)
+        self.lp_num_label.setText(translate("LP 数量: %s") % self.result)
         if self.result > self.analysis_config.get("loose_particle_num"):
-            self.status_label.setText("状态: 异常")
+            self.status_label.setText(translate("状态: 异常"))
         else:
-            self.status_label.setText("状态: 正常")
+            self.status_label.setText(translate("状态: 正常"))
 
     @staticmethod
     def downsample_min_max(x_data, y_data, window_size=8):
@@ -3929,7 +3924,7 @@ class PeakDetection(AnalysisGraphWidget):
 
         # top status bar
         self.status_label = Label()
-        self.PD_num_label = Label("PD 数量: -")
+        self.PD_num_label = Label(translate("PD 数量: -"))
         pd_num_layout = QHBoxLayout()
         pd_num_layout.addStretch()
         pd_num_layout.addWidget(self.status_label)
@@ -3967,8 +3962,8 @@ class PeakDetection(AnalysisGraphWidget):
                 v2pa_factor=self.v2pa_factor,
             )
         except Exception as e:
-            self.status_label.setText(f"状态: 异常({e.__class__.__name__})")
-            self.PD_num_label.setText("PD 数量: -")
+            self.status_label.setText(translate("状态: 异常({0})").format(e.__class__.__name__))
+            self.PD_num_label.setText(translate("PD 数量: -"))
             # clear the image and return
             self.analysis_plot.clear()
             return None
@@ -4003,8 +3998,8 @@ class PeakDetection(AnalysisGraphWidget):
 
         # update the number and status
         num_peaks = int(self.result.get("num_peaks", 0))
-        self.PD_num_label.setText(f"PD 数量: {num_peaks}")
-        self.status_label.setText("状态: 正常" if self.result.get("passed", False) else "状态: 异常")
+        self.PD_num_label.setText(translate("PD 数量: {0}").format(num_peaks))
+        self.status_label.setText(translate("状态: 正常") if self.result.get("passed", False) else translate("状态: 异常"))
 
         self._update_fonts()
         return self.result
@@ -4035,10 +4030,10 @@ class PatternMatch(QWidget):
         if analysis_config is not None:
             self.analysis_config = analysis_config
         if self.target_data is None or self.analysis_config is None:
-            self.result_display.setText("错误：数据或配置不完整")
+            self.result_display.setText(translate("错误：数据或配置不完整"))
         self.pattern_data = self.load_pattern_data()
         if self.pattern_data is None:
-            self.result_display.setText("错误：模版数据不存在")
+            self.result_display.setText(translate("错误：模版数据不存在"))
             return
 
         algorithm_name = self.analysis_config.get("algorithm", "dtw")
@@ -4078,19 +4073,17 @@ class PatternMatch(QWidget):
             used_threshold = result_dict["threshold"]
 
             if is_match:
-                match_status = "匹配成功"
+                match_status = translate("匹配成功")
             else:
-                match_status = "匹配失败"
+                match_status = translate("匹配失败")
 
             result_text = (
-                f"\xa0\xa0匹配结果: {match_status}\n\n"
-                f"\xa0\xa0相似度评分: {score * 100:.2f}%\n"
-                f"\xa0\xa0判定阈值: {used_threshold * 100:.2f}%"
+                translate("  匹配结果: {0}\n\n  相似度评分: {1:.2f}%\n  判定阈值: {2:.2f}%").format(match_status, score * 100, used_threshold * 100)
             )
             self.result_display.setPlainText(result_text)
             return result_dict
         else:
-            self.result_display.setText("分析执行时发生错误!")
+            self.result_display.setText(translate("分析执行时发生错误!"))
             return None
 
     @staticmethod
@@ -4133,7 +4126,7 @@ class PatternMatch(QWidget):
         if re_path:
             pattern_data_path = os.path.join(DEFAULT_DIR, re_path)
         if not pattern_data_path or not os.path.exists(pattern_data_path):
-            self.result_display.setText("错误：模版数据不存在")
+            self.result_display.setText(translate("错误：模版数据不存在"))
             return
         pattern_data, _ = load_audio_simple(pattern_data_path)
         return pattern_data
@@ -4187,7 +4180,7 @@ class PipelinePdPm(QWidget):
         # match result table
         self.table_widget = TableWidget()
         self.table_widget.setColumnCount(5)
-        self.table_widget.setHorizontalHeaderLabels(["序号", "时间(s)", "长度(ms)", "相似度", "SPL(dB)"])
+        self.table_widget.setHorizontalHeaderLabels([translate("序号"), translate("时间(s)"), translate("长度(ms)"), translate("相似度"), "SPL(dB)"])
         header = self.table_widget.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Stretch)
         #  vertical stacking, right: table; overall left and right side by side, right about 2/5
@@ -4213,7 +4206,7 @@ class PipelinePdPm(QWidget):
         plot_item = self.plot_widget.getPlotItem()
         plot_item.showAxis("right")
         right_axis = plot_item.getAxis("right")
-        right_axis.setLabel("相似度")
+        right_axis.setLabel(translate("相似度"))
         self._right_view = pg.ViewBox()
         self._right_view.setXLink(plot_item.vb)
         plot_item.scene().addItem(self._right_view)
@@ -4417,7 +4410,7 @@ class PipelinePdPm(QWidget):
 
         status_text = "OK" if passed else "NG"
         color = "#2e7d32" if passed else "#c62828"
-        summary_line = f"<span style='color:{color};font-weight:bold'>{status_text}</span>  检测到峰值数: {total}，匹配片段数: {matched}"
+        summary_line = translate("<span style='color:{0};font-weight:bold'>{1}</span>  检测到峰值数: {2}，匹配片段数: {3}").format(color, status_text, total, matched)
         self.result_display.setHtml(summary_line)
         return {"results": results, "matched": matched, "total": total, "passed": passed}
 
@@ -4446,16 +4439,16 @@ class PipelinePdPm(QWidget):
             self.v2pa_factor = resolve_imported_wav_v2pa_factor(
                 self.data_struct,
                 head_config.get("analysis_channel", 0),
-                warn_callback=lambda message: MessageBox.warning(self, "提示", message),
+                warn_callback=lambda message: MessageBox.warning(self, translate("提示"), message),
             )
         elif needs_v2pa_resolution:
             try:
                 self.v2pa_factor = resolve_analysis_v2pa_factor_for_channel(
                     head_config.get("analysis_channel", 0),
-                    warn_callback=lambda message: MessageBox.warning(self, "提示", message),
+                    warn_callback=lambda message: MessageBox.warning(self, translate("提示"), message),
                 )
             except Exception as exc:
-                MessageBox.warning(self, "提示", str(exc))
+                MessageBox.warning(self, translate("提示"), str(exc))
                 return None
 
         pd_result, peak_indices = self._execute_pd(pd_cls, head)
@@ -4520,7 +4513,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
         except Exception as e:
-            MessageBox.warning(self, "提示", str(e))
+            MessageBox.warning(self, translate("提示"), str(e))
             return False
         sample_rate = self.data_struct.sample_rate
         if sample_rate is None:
@@ -4548,7 +4541,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
             try:
                 custom_edges = self._parse_custom_bands_text(custom_bands_text)
             except Exception as e:
-                MessageBox.warning(self, "提示", f"自定义频段解析失败: {str(e)[:200]}")
+                MessageBox.warning(self, translate("提示"), translate("自定义频段解析失败: {0}").format(str(e)[:200]))
                 return False
 
         try:
@@ -4568,7 +4561,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
                 v2pa_factor=self.v2pa_factor or 1.0,
             )
         except Exception as e:
-            MessageBox.warning(self, "提示", f"频段能量分析失败: {str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("频段能量分析失败: {0}").format(str(e)[:200]))
             return False
 
         limit_checked = config.get("limit_checked", False)
@@ -4591,7 +4584,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
             else:
                 limit_data = config.get("limit_data", None)
                 if not limit_data:
-                    MessageBox.warning(self, "提示", "已启用阈值，但未加载 CSV 配置文件。")
+                    MessageBox.warning(self, translate("提示"), translate("已启用阈值，但未加载 CSV 配置文件。"))
                     return False
                 csv_x_list, csv_upper_list, csv_lower_list = limit_data
                 csv_x = np.asarray(csv_x_list, dtype=np.float64)
@@ -4666,20 +4659,20 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
                 if len(parts) >= 3:
                     label = " ".join(parts[2:]).strip() or None
             else:
-                raise ValueError(f"无法解析行: {raw!r}")
+                raise ValueError(translate("无法解析行: {0!r}").format(raw))
 
             if not (fl > 0 and fh > 0):
-                raise ValueError(f"频率必须为正数: {raw!r}")
+                raise ValueError(translate("频率必须为正数: {0!r}").format(raw))
             if not (fh > fl):
-                raise ValueError(f"频段上限必须大于下限: {raw!r}")
+                raise ValueError(translate("频段上限必须大于下限: {0!r}").format(raw))
             edges.append((fl, fh, label))
 
         edges.sort(key=lambda x: x[0])
         if not edges:
-            raise ValueError("请至少输入一个频段。")
+            raise ValueError(translate("请至少输入一个频段。"))
         for i in range(1, len(edges)):
             if edges[i][0] < edges[i - 1][1]:
-                raise ValueError("自定义频段不允许重叠，请检查相邻频段边界。")
+                raise ValueError(translate("自定义频段不允许重叠，请检查相邻频段边界。"))
         return edges
 
     def _plot_bar_chart(
@@ -4837,12 +4830,12 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         try:
             recorded_signal = resolve_analysis_channel_signal(self.data_struct, config, self.title_name)
         except ValueError as exc:
-            MessageBox.warning(self, "提示", f"响度分析失败：{exc}")
+            MessageBox.warning(self, translate("提示"), translate("响度分析失败：{0}").format(exc))
             return False
         sample_rate = self.data_struct.sample_rate
 
         if recorded_signal is None or sample_rate is None:
-            MessageBox.warning(self, "提示", "响度分析失败：没有可用录音数据。")
+            MessageBox.warning(self, translate("提示"), translate("响度分析失败：没有可用录音数据。"))
             return False
 
         if not self._resolve_v2pa_factor_for_analysis():
@@ -4858,7 +4851,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         loud_result = run_result.loudness
         if loud_result is None or not loud_result.enabled or loud_result.raw_result is None:
             reason = getattr(loud_result, "skipped_reason", None) or run_result.skipped_reason or "unknown"
-            MessageBox.warning(self, "提示", f"响度分析跳过：{reason}")
+            MessageBox.warning(self, translate("提示"), translate("响度分析跳过：{0}").format(reason))
             return False
 
         summary = loud_result.summary or {}
@@ -4940,10 +4933,10 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         curve_y_unit = str(advanced_cfg.get("curve_y_unit", "sone") or "sone").lower()
         if curve_y_unit == "phon":
             loudness = np.asarray(raw.loudness_level_phon, dtype=np.float64)
-            y_label = "响度级 (phon)"
+            y_label = translate("响度级 (phon)")
         else:
             loudness = np.asarray(raw.loudness_sone, dtype=np.float64)
-            y_label = "响度 (sone)"
+            y_label = translate("响度 (sone)")
 
         plot_time_s = time_s
         plot_loudness = loudness
@@ -5000,7 +4993,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
             )
             self._apply_loudness_y_axis(loudness, advanced_cfg, curve_y_unit)
         self.analysis_plot.setLabel("left", y_label)
-        self.analysis_plot.setLabel("bottom", "时间 (s)")
+        self.analysis_plot.setLabel("bottom", translate("时间 (s)"))
         self.analysis_plot.showGrid(x=True, y=True)
 
         payload = loud_result.display_payload or {}
@@ -5089,14 +5082,14 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         )
         ref_curve = self._draw_specific_loudness_ref_line(plot_widget, bark_axis, profile, config or {})
         mode = str(curve.get("profile_mode", "steady_average") or "steady_average")
-        title = "特征响度曲线 N'(z)"
+        title = translate("特征响度曲线 N'(z)")
         if mode == "max_loudness":
-            title += " - 最大响度时刻"
+            title += translate(" - 最大响度时刻")
         else:
-            title += " - 稳态平均"
+            title += translate(" - 稳态平均")
         exceedance_csones = self._specific_loudness_exceedance_csones(loud_result)
         if exceedance_csones is not None:
-            title += f"  |  超限总量: {exceedance_csones:.2f} cSones"
+            title += translate("  |  超限总量: {0:.2f} cSones").format(exceedance_csones)
         plot_widget.setTitle(title, size="14px", color="k")
         plot_widget.setLabel("left", "N' (sone/Bark)")
         plot_widget.setLabel("bottom", "Bark")
@@ -5194,8 +5187,8 @@ class LoudnessAnalysis(AnalysisGraphWidget):
             x=time_s,
             y=bark_axis,
             z=z,
-            title="特征响度 N'(z, t) [sone/Bark]",
-            xlabel="时间 (s)",
+            title=translate("特征响度 N'(z, t) [sone/Bark]"),
+            xlabel=translate("时间 (s)"),
             ylabel="Bark",
             colormap=colormap,
             x_range=(float(time_s.min()), float(time_s.max())),
@@ -5204,7 +5197,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         )
         heatmap_plot = self.specific_loudness_widget.findChild(pg.PlotWidget)
         if heatmap_plot is not None:
-            heatmap_plot.setTitle("特征响度 N'(z, t) [sone/Bark]", size="14px", color="k")
+            heatmap_plot.setTitle(translate("特征响度 N'(z, t) [sone/Bark]"), size="14px", color="k")
             self.apply_plot_font_style(heatmap_plot, 20)
         self.layout().addWidget(self.specific_loudness_widget)
 

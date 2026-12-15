@@ -55,6 +55,8 @@ def _load_class_method(
     method_node = next(node for node in class_node.body if isinstance(node, ast.FunctionDef) and node.name == method_name)
     module = ast.Module(body=[*global_nodes, *helper_nodes, method_node], type_ignores=[])
     ast.fix_missing_locations(module)
+    from base.language_manager import translate
+    namespace["translate"] = translate
     exec(compile(module, str(source_path), "exec"), namespace)
     return namespace[method_name]
 

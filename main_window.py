@@ -7,6 +7,7 @@ from PyQt5.QtGui import QIcon, QPixmap, QDesktopServices
 from PyQt5.QtWidgets import QApplication, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
 from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QDialog
 
+from base.language_manager import RESTART_EXIT_CODE, translate
 from base.log_manager import LogManager
 from base.db_manager import DataSave, ensure_system_database_ready
 from base.sound_device_manager import SoundDeviceManager
@@ -20,6 +21,7 @@ from ui.calibration_window import CalibrationWindow
 from ui.hardware_management_window import open_hardware_management_window
 from ui.hardware_window import open_hardware_selection_window
 from ui.login_window import AddAccountWindow, ChangePwdWindow, LoginWindow
+from ui.language_selector import add_language_menu
 from ui.operation_sequence import AnalysisModelSelect
 from ui.sequence.sequence_widget import SequenceWindow
 from ui.custom_ui_widget.traypopuppanel import TrayPopupButton
@@ -30,7 +32,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_DISPLAY_NAME)
+        self.setWindowTitle(translate(APP_DISPLAY_NAME))
         # set up statusbar object data
         self.user_name = None
         self.access_lvl = None
@@ -66,16 +68,16 @@ class MainWindow(QMainWindow):
         self.mouseMoveEvent = self.mousemoveevent
 
         # set the menubar action
-        self.function_action_test_sequence = Action("测试队列", self)
-        self.function_action_ai_training = Action("训练AI模型", self)
-        self.function_audio_manager = Action("音频数据管理", self)
-        self.function_action_exit = Action("退出", self)
-        self.hardware_action_selection = Action("硬件选择", self)
-        self.hardware_action_calibration = Action("校准", self)
-        self.hardware_action_management = Action("硬件管理", self)
-        self.user_action_switch_account = Action("切换用户", self)
-        self.user_action_add_account = Action("添加用户", self)
-        self.user_action_change_pwd = Action("修改密码", self)
+        self.function_action_test_sequence = Action(translate("测试队列"), self)
+        self.function_action_ai_training = Action(translate("训练AI模型"), self)
+        self.function_audio_manager = Action(translate("音频数据管理"), self)
+        self.function_action_exit = Action(translate("退出"), self)
+        self.hardware_action_selection = Action(translate("硬件选择"), self)
+        self.hardware_action_calibration = Action(translate("校准"), self)
+        self.hardware_action_management = Action(translate("硬件管理"), self)
+        self.user_action_switch_account = Action(translate("切换用户"), self)
+        self.user_action_add_account = Action(translate("添加用户"), self)
+        self.user_action_change_pwd = Action(translate("修改密码"), self)
         # set the operator and engineer and admin power
         self.widget_list_operator = [self.user_action_change_pwd]
         self.widget_list_engineer = self.widget_list_operator + [
@@ -116,7 +118,7 @@ class MainWindow(QMainWindow):
         icon_label.setFixedSize(25, 25)
         icon_label.setScaledContents(True)
         current_version = self.get_current_version()
-        title_label = Label(f"{APP_DISPLAY_NAME} -{current_version} beta")
+        title_label = Label(f"{translate(APP_DISPLAY_NAME)} -{current_version} beta", heading=True)
         h_spacer = QSpacerItem(10, 10, QSizePolicy.Expanding, QSizePolicy.Minimum)
         title_layout.addWidget(icon_label)
         title_layout.addWidget(title_label)
@@ -308,15 +310,16 @@ class MainWindow(QMainWindow):
         )
 
     def _warn_hardware_change_during_audio_workflow(self):
-        MessageBox.warning(self, "提示", "播放或录音进行中，请等待完成后再修改硬件设置")
+        MessageBox.warning(self, translate("提示"), translate("播放或录音进行中，请等待完成后再修改硬件设置"))
 
     def init_menu(self):
         # create menu bar, and link the menu bar to action
         menu_bar = MenuBar()
-        function_menu = menu_bar.addMenu("功能")
-        hardware_menu = menu_bar.addMenu("硬件")
-        user_menu = menu_bar.addMenu("用户")
-        help_action = menu_bar.addAction("帮助")
+        function_menu = menu_bar.addMenu(translate("功能"))
+        hardware_menu = menu_bar.addMenu(translate("硬件"))
+        user_menu = menu_bar.addMenu(translate("用户"))
+        add_language_menu(menu_bar, self._restart_for_language)
+        help_action = menu_bar.addAction(translate("帮助"))
         help_action.triggered.connect(self.on_help_open_website)
 
         function_menu.addAction(self.function_action_test_sequence)
@@ -391,12 +394,12 @@ class MainWindow(QMainWindow):
 
     def update_statusbar(self):
         # update the status bar data
-        mic_name = self.mic["name"] if self.mic else "无可用输入设备"
-        speaker_name = self.speaker["name"] if self.speaker else "无可用输出设备"
+        mic_name = self.mic["name"] if self.mic else translate("无可用输入设备")
+        speaker_name = self.speaker["name"] if self.speaker else translate("无可用输出设备")
         self.tray_popup_button.set_in_device(mic_name)
         self.tray_popup_button.set_out_device(speaker_name)
         self.user_label.setText(
-            "当前用户：{name}  用户等级：{level}".format(name=self.user_name, level=self.access_lvl)
+            translate("当前用户：{name}  用户等级：{level}").format(name=self.user_name, level=self.access_lvl)
         )
 
     def on_audio_manager_init(self):
@@ -477,33 +480,35 @@ class MainWindow(QMainWindow):
             previous_id = previous_speaker.get("hardware_id") if isinstance(previous_speaker, dict) else None
             speaker_id = speaker.get("hardware_id") if isinstance(speaker, dict) else None
             if previous_id and speaker_id and previous_id != speaker_id:
-                MessageBox.warning(self, "提示", "扬声器已变更，请重新设置激励信号。")
+                MessageBox.warning(self, translate("提示"), translate("扬声器已变更，请重新设置激励信号。"))
             return
 
         if was_available:
             self._apply_audio_devices(previous_mic, previous_speaker, previous_mic_channels, available=True)
             return
 
-        message = self.startup_device_error_reason or "音频设备未完成选择，请在【硬件-硬件选择】中完成设置。"
+        message = self.startup_device_error_reason or translate("音频设备未完成选择，请在【硬件-硬件选择】中完成设置。")
         self._apply_audio_devices(None, None, [], available=False, message=message)
 
     def show_startup_device_warning(self):
         message = self.startup_device_error_reason or self.startup_device_notice_message
+        if message:
+            message = translate(message)
         if not message:
             return
         can_open_hardware_management = None
         if self.startup_recovery_action == "register_hardware":
             can_open_hardware_management = self._can_open_hardware_management()
             if can_open_hardware_management:
-                warning_text = f"{message}\n点击确认后将打开硬件管理。"
+                warning_text = translate("{0}\n点击确认后将打开硬件管理。").format(message)
             else:
-                warning_text = f"{message}\n当前用户无硬件管理权限，请联系工程师或管理员注册硬件。"
+                warning_text = translate("{0}\n当前用户无硬件管理权限，请联系工程师或管理员注册硬件。").format(message)
         else:
-            warning_text = f"{message}\n请检查麦克风/扬声器连接，或重新选择设备。\n点击确认后将重新扫描设备。"
+            warning_text = translate("{0}\n请检查麦克风/扬声器连接，或重新选择设备。\n点击确认后将重新扫描设备。").format(message)
 
         MessageBox.warning(
             self,
-            "提示",
+            translate("提示"),
             warning_text,
         )
         if self.startup_recovery_action == "register_hardware" and can_open_hardware_management is False:
@@ -583,11 +588,11 @@ class MainWindow(QMainWindow):
             self._apply_audio_devices(mic, speaker, mic_channels, available=True)
             return
 
-        message = "音频设备未完成选择，请在【硬件-硬件选择】中完成设置。"
+        message = translate("音频设备未完成选择，请在【硬件-硬件选择】中完成设置。")
         self.startup_device_error_reason = message
         self.startup_recovery_action = None
         self._apply_audio_devices(None, None, [], available=False, message=message)
-        MessageBox.warning(self, "提示", message)
+        MessageBox.warning(self, translate("提示"), message)
 
     def on_calibration_window_init(self):
         # calibration the mic and speaker
@@ -619,7 +624,7 @@ class MainWindow(QMainWindow):
 
     def on_hardware_management_window_init(self, startup_register_recovery=False):
         if not self._can_open_hardware_management():
-            MessageBox.warning(self, "提示", "当前用户无硬件管理权限，请联系工程师或管理员注册硬件。")
+            MessageBox.warning(self, translate("提示"), translate("当前用户无硬件管理权限，请联系工程师或管理员注册硬件。"))
             return
         if self._sequence_audio_workflow_active(getattr(self, "sequence_window", None)):
             self._warn_hardware_change_during_audio_workflow()
@@ -674,8 +679,8 @@ class MainWindow(QMainWindow):
         try:
             SoundDeviceManager.save_selected_devices(mic, speaker, self.mic_channels)
         except Exception as exc:
-            MessageBox.warning(self, "提示", f"硬件配置保存失败，请重新选择设备。\n{exc}")
-            message = "硬件配置保存失败，请在【硬件-硬件选择】中重新选择设备。"
+            MessageBox.warning(self, translate("提示"), translate("硬件配置保存失败，请重新选择设备。\n{0}").format(exc))
+            message = translate("硬件配置保存失败，请在【硬件-硬件选择】中重新选择设备。")
             self.startup_device_error_reason = message
             self.startup_device_notice_message = message
             self.startup_can_retry_saved_devices = False
@@ -689,12 +694,28 @@ class MainWindow(QMainWindow):
         if self._sequence_audio_workflow_active(getattr(self, "sequence_window", None)):
             self._warn_hardware_change_during_audio_workflow()
             return
-        message = "当前选择的硬件已删除，请重新选择设备。"
+        message = translate("当前选择的硬件已删除，请重新选择设备。")
         self.startup_device_error_reason = message
         self.startup_device_notice_message = message
         self.startup_can_retry_saved_devices = False
         self.startup_recovery_action = None
         self._apply_audio_devices(None, None, [], available=False, message=message)
+
+    def _restart_for_language(self):
+        sequence = self.sequence_window
+        training = any(
+            worker.isRunning()
+            for widget in QApplication.topLevelWidgets()
+            if (worker := getattr(widget, "current_thread", None)) is not None
+        )
+        if self._sequence_audio_workflow_active(sequence) or sequence.analysis_active or training:
+            MessageBox.information(
+                self, translate("语言设置"),
+                translate("任务正在运行。语言设置已保存，请在任务结束后重启软件。"),
+            )
+            return
+        if self.close():
+            QApplication.exit(RESTART_EXIT_CODE)
 
     def on_window_close(self):
         # close the window
@@ -738,11 +759,11 @@ class MainWindow(QMainWindow):
             while True:
                 # Show "saving" dialog
                 saving_dialog = QDialog(self)
-                saving_dialog.setWindowTitle("正在保存")
+                saving_dialog.setWindowTitle(translate("正在保存"))
                 saving_dialog.setWindowFlags(Qt.Dialog | Qt.CustomizeWindowHint | Qt.WindowTitleHint)
                 saving_dialog.setFixedSize(250, 80)
                 layout = QVBoxLayout(saving_dialog)
-                label = Label("正在保存数据，请稍候...")
+                label = Label(translate("正在保存数据，请稍候..."))
                 label.setAlignment(Qt.AlignCenter)
                 layout.addWidget(label)
                 saving_dialog.show()
@@ -760,10 +781,10 @@ class MainWindow(QMainWindow):
 
                 msg_box = MessageBox(self)
                 msg_box.setIcon(MessageBox.Warning)
-                msg_box.setWindowTitle("Excel同步失败")
-                msg_box.setText("无法将数据同步到Excel文件，可能是文件被占用或权限不足。\n请关闭相关Excel文件后重试。")
-                retry_btn = msg_box.addButton("重试", MessageBox.AcceptRole)
-                msg_box.addButton("忽略", MessageBox.RejectRole)
+                msg_box.setWindowTitle(translate("Excel同步失败"))
+                msg_box.setText(translate("无法将数据同步到Excel文件，可能是文件被占用或权限不足。\n请关闭相关Excel文件后重试。"))
+                retry_btn = msg_box.addButton(translate("重试"), MessageBox.AcceptRole)
+                msg_box.addButton(translate("忽略"), MessageBox.RejectRole)
                 msg_box.setDefaultButton(retry_btn)
                 msg_box.exec_()
 

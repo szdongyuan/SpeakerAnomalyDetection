@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from base.language_manager import translate
 from base.hardware_management import (
     HardwareManagementError,
     HardwareManagementRepository,
@@ -30,12 +31,12 @@ class HardwareRegistrationDialog(QDialog):
         self._load_devices()
 
     def _init_ui(self):
-        self.setWindowTitle("注册硬件")
+        self.setWindowTitle(translate("注册硬件"))
 
         self.api_combo = ComboBox()
         self.device_combo = ComboBox()
         self.display_name_edit = LineEdit()
-        self.display_name_edit.setPlaceholderText("未填写时使用设备名称")
+        self.display_name_edit.setPlaceholderText(translate("未填写时使用设备名称"))
         self.samplerate_combo = ComboBox()
         self.bit_depth_combo = ComboBox()
         self.latency_spin = SpinBox()
@@ -50,15 +51,15 @@ class HardwareRegistrationDialog(QDialog):
         self.latency_spin.setValue(100)
 
         form = QFormLayout()
-        form.addRow(Label("驱动"), self.api_combo)
-        form.addRow(Label("显示名称"), self.display_name_edit)
-        form.addRow(Label("设备"), self.device_combo)
-        form.addRow(Label("采样率"), self.samplerate_combo)
-        form.addRow(Label("位深"), self.bit_depth_combo)
+        form.addRow(Label(translate("驱动")), self.api_combo)
+        form.addRow(Label(translate("显示名称")), self.display_name_edit)
+        form.addRow(Label(translate("设备")), self.device_combo)
+        form.addRow(Label(translate("采样率")), self.samplerate_combo)
+        form.addRow(Label(translate("位深")), self.bit_depth_combo)
 
-        self.refresh_btn = PushButton("刷新")
-        self.register_btn = PushButton("注册")
-        self.cancel_btn = PushButton("取消")
+        self.refresh_btn = PushButton(translate("刷新"))
+        self.register_btn = PushButton(translate("注册"))
+        self.cancel_btn = PushButton(translate("取消"))
         buttons = QHBoxLayout()
         buttons.addStretch()
         buttons.addWidget(self.refresh_btn)
@@ -80,7 +81,7 @@ class HardwareRegistrationDialog(QDialog):
         self._discovery_error = None
         self._devices_by_api = self._collect_devices_by_api()
         if self._discovery_error is not None:
-            MessageBox.warning(self, "提示", str(self._discovery_error))
+            MessageBox.warning(self, translate("提示"), str(self._discovery_error))
         self.api_combo.blockSignals(True)
         self.api_combo.clear()
         self.api_combo.addItems(list(self._devices_by_api.keys()))
@@ -109,7 +110,7 @@ class HardwareRegistrationDialog(QDialog):
         try:
             SoundDeviceManager.refresh_available_device()
         except DEVICE_ENUMERATION_BASE_EXCEPTIONS + (getattr(sd, "PortAudioError", RuntimeError),) as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             return
         self._load_devices(preferred_api=previous_api, preferred_device_key=previous_device_key)
 
@@ -254,18 +255,18 @@ class HardwareRegistrationDialog(QDialog):
 
     def accept_registration(self):
         if self._discovery_error is not None:
-            MessageBox.warning(self, "提示", str(self._discovery_error))
+            MessageBox.warning(self, translate("提示"), str(self._discovery_error))
             return
         device = self.device_combo.currentData()
         if not device:
-            MessageBox.warning(self, "提示", "请选择设备")
+            MessageBox.warning(self, translate("提示"), translate("请选择设备"))
             return
         try:
             samplerate = int(self.samplerate_combo.currentText())
             bit_depth = int(self.bit_depth_combo.currentData())
             latency_ms = int(self.latency_spin.value())
         except (TypeError, ValueError):
-            MessageBox.warning(self, "提示", "硬件参数无效")
+            MessageBox.warning(self, translate("提示"), translate("硬件参数无效"))
             return
 
         display_name = self.display_name_edit.text().strip()
@@ -282,7 +283,7 @@ class HardwareRegistrationDialog(QDialog):
                 latency_ms,
             )
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             return
 
         self.accept()
@@ -406,7 +407,7 @@ class HardwareManagementTableModel(QAbstractTableModel):
         if role != Qt.DisplayRole:
             return None
         if orientation == Qt.Horizontal:
-            return self.HEADER_LABELS.get(self.columns[section], self.columns[section])
+            return translate(self.HEADER_LABELS.get(self.columns[section], self.columns[section]))
         return section + 1
 
     def flags(self, index):
@@ -443,7 +444,7 @@ class HardwareManagementTableModel(QAbstractTableModel):
         try:
             normalized_value = self._normalize_value(field, value)
         except ValueError as exc:
-            MessageBox.warning(None, "提示", str(exc))
+            MessageBox.warning(None, translate("提示"), str(exc))
             self.dataChanged.emit(index, index, [Qt.DisplayRole, Qt.EditRole])
             return False
 
@@ -451,23 +452,23 @@ class HardwareManagementTableModel(QAbstractTableModel):
         try:
             updated = self.repository.update_asset_fields(hardware_id, {field: normalized_value})
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as exc:
-            MessageBox.warning(None, "提示", str(exc))
+            MessageBox.warning(None, translate("提示"), str(exc))
             try:
                 self.reload()
             except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as reload_exc:
                 if row < len(self.assets):
                     self.assets[row] = old_asset
-                MessageBox.warning(None, "提示", str(reload_exc))
+                MessageBox.warning(None, translate("提示"), str(reload_exc))
                 self.dataChanged.emit(index, index, [Qt.DisplayRole, Qt.EditRole])
             return False
         if not updated:
-            MessageBox.warning(None, "提示", "硬件记录不存在")
+            MessageBox.warning(None, translate("提示"), translate("硬件记录不存在"))
             try:
                 self.reload()
             except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as reload_exc:
                 if row < len(self.assets):
                     self.assets[row] = old_asset
-                MessageBox.warning(None, "提示", str(reload_exc))
+                MessageBox.warning(None, translate("提示"), str(reload_exc))
                 self.dataChanged.emit(index, index, [Qt.DisplayRole, Qt.EditRole])
             return False
 
@@ -487,8 +488,8 @@ class HardwareManagementTableModel(QAbstractTableModel):
                 if row < len(self.assets):
                     self.assets[row] = local_asset
                 if readback_error is not None:
-                    MessageBox.warning(None, "提示", str(readback_error))
-                MessageBox.warning(None, "提示", str(reload_exc))
+                    MessageBox.warning(None, translate("提示"), str(readback_error))
+                MessageBox.warning(None, translate("提示"), str(reload_exc))
                 first = self.index(row, 0)
                 last = self.index(row, len(self.columns) - 1)
                 self.dataChanged.emit(first, last, [Qt.DisplayRole, Qt.EditRole])
@@ -519,31 +520,31 @@ class HardwareManagementTableModel(QAbstractTableModel):
         if field == "display_name":
             text = str(value).strip()
             if not text:
-                raise ValueError("显示名称不能为空")
+                raise ValueError(translate("显示名称不能为空"))
             return text
         if field == "samplerate":
             try:
                 samplerate = int(value)
             except (TypeError, ValueError):
-                raise ValueError("采样率必须为 44100 或 48000")
+                raise ValueError(translate("采样率必须为 44100 或 48000"))
             if samplerate not in VALID_SAMPLE_RATES:
-                raise ValueError("采样率必须为 44100 或 48000")
+                raise ValueError(translate("采样率必须为 44100 或 48000"))
             return samplerate
         if field == "bit_depth":
             try:
                 bit_depth = int(value)
             except (TypeError, ValueError):
-                raise ValueError("位深必须为 32 或 64")
+                raise ValueError(translate("位深必须为 32 或 64"))
             if bit_depth not in VALID_BIT_DEPTHS:
-                raise ValueError("位深必须为 32 或 64")
+                raise ValueError(translate("位深必须为 32 或 64"))
             return bit_depth
         if field == "latency_ms":
             try:
                 latency = int(value)
             except (TypeError, ValueError):
-                raise ValueError("延迟必须为 0 到 1000 的整数")
+                raise ValueError(translate("延迟必须为 0 到 1000 的整数"))
             if latency < 0 or latency > 1000:
-                raise ValueError("延迟必须为 0 到 1000 的整数")
+                raise ValueError(translate("延迟必须为 0 到 1000 的整数"))
             return latency
         return value
 
@@ -643,7 +644,7 @@ class HardwareManagementWindow(QDialog):
             self.model = HardwareManagementTableModel(self.repository, self)
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as exc:
             self.initial_load_failed = True
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             self.model = HardwareManagementTableModel(self.repository, self, load_initial=False)
         self.table.setModel(self.model)
         self.model.selection_restore_requested.connect(self._restore_selected_hardware_id)
@@ -651,10 +652,10 @@ class HardwareManagementWindow(QDialog):
         self._configure_table()
 
     def _init_ui(self):
-        self.setWindowTitle("硬件管理")
+        self.setWindowTitle(translate("硬件管理"))
         self.table = TableView()
-        self.register_btn = PushButton("注册")
-        self.delete_btn = PushButton("删除")
+        self.register_btn = PushButton(translate("注册"))
+        self.delete_btn = PushButton(translate("删除"))
 
         actions = QHBoxLayout()
         actions.addWidget(self.register_btn)
@@ -697,7 +698,7 @@ class HardwareManagementWindow(QDialog):
         try:
             self.model.reload()
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
 
     def _restore_selected_hardware_id(self, hardware_id):
         self.model.set_checked_hardware_id(hardware_id)
@@ -745,7 +746,7 @@ class HardwareManagementWindow(QDialog):
         error = getattr(clear_result, "error", "")
         if error:
             message = f"{message}\n{error}"
-        MessageBox.warning(self, "提示", message)
+        MessageBox.warning(self, translate("提示"), message)
 
     def _audio_workflow_active(self):
         if not callable(self.audio_workflow_active_provider):
@@ -753,28 +754,28 @@ class HardwareManagementWindow(QDialog):
         return bool(self.audio_workflow_active_provider())
 
     def _warn_hardware_change_during_audio_workflow(self):
-        MessageBox.warning(self, "提示", "播放或录音进行中，请等待完成后再修改硬件设置")
+        MessageBox.warning(self, translate("提示"), translate("播放或录音进行中，请等待完成后再修改硬件设置"))
 
     def delete_selected_asset(self):
         row = self.model.checked_row()
         if row is None:
-            MessageBox.warning(self, "提示", "请选择要删除的硬件")
+            MessageBox.warning(self, translate("提示"), translate("请选择要删除的硬件"))
             return
         if self._audio_workflow_active():
             self._warn_hardware_change_during_audio_workflow()
             return
         hardware_id = self.model.assets[row]["hardware_id"]
-        result = MessageBox.question(self, "确认删除", "确认删除选中的硬件？")
+        result = MessageBox.question(self, translate("确认删除"), translate("确认删除选中的硬件？"))
         if result != MessageBox.Yes:
             return
         try:
             deleted = self.repository.delete_asset(hardware_id)
         except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             self.refresh()
             return
         if not deleted:
-            MessageBox.warning(self, "提示", "硬件记录不存在，删除失败")
+            MessageBox.warning(self, translate("提示"), translate("硬件记录不存在，删除失败"))
             self.refresh()
             return
         current_selection_matched = self._current_selection_matches_hardware_id(hardware_id)
@@ -795,10 +796,10 @@ def open_hardware_management_window(parent=None, repository=None, audio_workflow
     try:
         tables_exist = repository.tables_exist()
     except (HardwareManagementError,) + model_consts.SQLITE_REPOSITORY_EXCEPTIONS as exc:
-        MessageBox.warning(parent, "提示", str(exc))
+        MessageBox.warning(parent, translate("提示"), str(exc))
         return None
     if not tables_exist:
-        MessageBox.warning(parent, "提示", "硬件管理表不存在，请使用最新版数据库")
+        MessageBox.warning(parent, translate("提示"), translate("硬件管理表不存在，请使用最新版数据库"))
         return None
 
     on_selected_devices_invalidated = getattr(parent, "on_selected_audio_hardware_deleted", None)

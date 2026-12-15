@@ -1,3 +1,4 @@
+from base.language_manager import translate
 from consts.app_paths import resolve_data_path
 import os
 import sys
@@ -51,8 +52,8 @@ class AiWindow(QDialog):
         self.train_select_num = (0, 0)
         self.test_select_num = (0, 0)
 
-        self.train_select_dir_btn = PushButton(" 选择路径 ")
-        self.test_select_dir_btn = PushButton(" 选择路径 ")
+        self.train_select_dir_btn = PushButton(translate(" 选择路径 "))
+        self.test_select_dir_btn = PushButton(translate(" 选择路径 "))
 
         self.init_ui()
 
@@ -64,7 +65,7 @@ class AiWindow(QDialog):
         Connect signals and slots.
         """
         self.setObjectName("AiWindow")
-        self.setWindowTitle("AI训练窗口")
+        self.setWindowTitle(translate("AI训练窗口"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         window_width = ui_style_const.scale_size_px(730)
         self.setMinimumWidth(window_width)
@@ -82,18 +83,18 @@ class AiWindow(QDialog):
         self.setLayout(btn_function_layout)
 
     def set_label_text(self, label, ok_num, ng_num):
-        text = "当前选择：OK: %s, NG: %s， 总数：%s" % (ok_num, ng_num, ok_num + ng_num)
+        text = translate("当前选择：OK: %s, NG: %s， 总数：%s") % (ok_num, ng_num, ok_num + ng_num)
         label.setText(text)
 
     def create_train_group_box(self):
         train_layout = self.set_train_layout()
-        train_group_box = GroupBox("训练")
+        train_group_box = GroupBox(translate("训练"))
         train_group_box.setLayout(train_layout)
 
         return train_group_box
 
     def set_train_layout(self):
-        self.select_train_audio_data_btn = PushButton(" 选择音频 ")
+        self.select_train_audio_data_btn = PushButton(translate(" 选择音频 "))
         self.select_train_audio_data_btn.setDisabled(True)
         self.select_train_audio_data_btn.clicked.connect(lambda: self.select_audio_data_btn_clicked("train"))
 
@@ -114,7 +115,7 @@ class AiWindow(QDialog):
         return train_layout
 
     def set_trian_with_dir_radio_btn_layout(self):
-        trian_with_dir_radio_btn = RadioButton("根据路径训练")
+        trian_with_dir_radio_btn = RadioButton(translate("根据路径训练"))
         trian_with_dir_radio_btn.toggled.connect(self.train_with_dir_radio_btn_toggled)
         trian_with_dir_radio_btn.setChecked(True)
 
@@ -128,7 +129,7 @@ class AiWindow(QDialog):
         return select_train_path_layout
 
     def set_trian_with_data_radio_btn_layout(self):
-        trian_with_data_radio_btn = RadioButton("根据音频训练")
+        trian_with_data_radio_btn = RadioButton(translate("根据音频训练"))
         trian_with_data_radio_btn.toggled.connect(self.trian_with_data_radio_btn_toggled)
 
         trian_with_data_radio_btn_layout = QHBoxLayout()
@@ -139,12 +140,12 @@ class AiWindow(QDialog):
 
     def set_select_train_path_layout(self):
         self.train_dir_lineedit = LineEdit()
-        self.train_dir_lineedit.setPlaceholderText("请选择训练数据路径")
+        self.train_dir_lineedit.setPlaceholderText(translate("请选择训练数据路径"))
         self.train_dir_lineedit.setText(self.train_dir)
         self.train_dir_lineedit.setReadOnly(True)
 
     def set_train_btn_and_label_layout(self):
-        self.train_btn = PushButton(" 开始训练 ")
+        self.train_btn = PushButton(translate(" 开始训练 "))
         self.train_btn.clicked.connect(self.train_btn_clicked)
 
         layout = QHBoxLayout()
@@ -188,13 +189,13 @@ class AiWindow(QDialog):
 
     def create_evaluate_group_box(self):
         evaluate_layout = self.set_evaluete_layout()
-        evaluate_group_box = GroupBox("评估")
+        evaluate_group_box = GroupBox(translate("评估"))
         evaluate_group_box.setLayout(evaluate_layout)
 
         return evaluate_group_box
 
     def set_evaluete_layout(self):
-        self.select_evaluate_audio_data_btn = PushButton(" 选择音频 ")
+        self.select_evaluate_audio_data_btn = PushButton(translate(" 选择音频 "))
         self.select_evaluate_audio_data_btn.setDisabled(True)
         self.select_evaluate_audio_data_btn.clicked.connect(lambda: self.select_audio_data_btn_clicked("evaluate"))
 
@@ -215,7 +216,7 @@ class AiWindow(QDialog):
         return train_layout
 
     def set_evaluete_btn_and_label_layout(self):
-        self.evaluate_btn = PushButton(" 开始评估 ")
+        self.evaluate_btn = PushButton(translate(" 开始评估 "))
         self.evaluate_btn.clicked.connect(self.evaluate_btn_clicked)
 
         layout = QHBoxLayout()
@@ -225,7 +226,7 @@ class AiWindow(QDialog):
         return layout
 
     def set_evaluete_with_dir_radio_btn_layout(self):
-        evaluete_with_dir_radio_btn = RadioButton("根据路径评估")
+        evaluete_with_dir_radio_btn = RadioButton(translate("根据路径评估"))
         evaluete_with_dir_radio_btn.toggled.connect(self.evaluete_with_dir_radio_btn_toggled)
         evaluete_with_dir_radio_btn.setChecked(True)
 
@@ -239,7 +240,7 @@ class AiWindow(QDialog):
         return select_evaluete_path_layout
 
     def set_evaluete_with_data_radio_btn_layout(self):
-        evaluete_with_data_radio_btn = RadioButton("根据音频评估")
+        evaluete_with_data_radio_btn = RadioButton(translate("根据音频评估"))
         evaluete_with_data_radio_btn.toggled.connect(self.evaluete_with_data_radio_btn_toggled)
 
         trian_with_data_radio_btn_layout = QHBoxLayout()
@@ -271,7 +272,7 @@ class AiWindow(QDialog):
     def set_select_evaluete_path_layout(self):
         self.evaluate_dir_lineedit = LineEdit()
         self.evaluate_dir_lineedit.setReadOnly(True)
-        self.evaluate_dir_lineedit.setPlaceholderText("请选择测试数据路径")
+        self.evaluate_dir_lineedit.setPlaceholderText(translate("请选择测试数据路径"))
         self.evaluate_dir_lineedit.setText(self.test_dir)
 
     def train_dir_btn_clicked(self):
@@ -281,7 +282,7 @@ class AiWindow(QDialog):
         If a directory is selected and confirmed by the user, the path is set as the training directory,
         saved as the default training path, and displayed in the UI.
         """
-        path = QFileDialog.getExistingDirectory(self, "选择训练数据目录", DEFAULT_DIR + "audio_data")
+        path = QFileDialog.getExistingDirectory(self, translate("选择训练数据目录"), DEFAULT_DIR + "audio_data")
         if path:
             self.train_dir = path
             self.save_default_train_test_path(path, "train")
@@ -303,7 +304,7 @@ class AiWindow(QDialog):
         Parameters:
         - self: The instance of the class containing this method.
         """
-        path = QFileDialog.getExistingDirectory(self, "选择评估数据目录", DEFAULT_DIR + "audio_data")
+        path = QFileDialog.getExistingDirectory(self, translate("选择评估数据目录"), DEFAULT_DIR + "audio_data")
         if path:
             self.test_dir = path
             self.save_default_train_test_path(path, "evaluate")
@@ -358,7 +359,7 @@ class AiWindow(QDialog):
             test_data = self.evaluate_audio_data
 
         if code != error_code.OK:
-            MessageBox.warning(self, "警告", "模型不存在！")
+            MessageBox.warning(self, translate("警告"), translate("模型不存在！"))
         else:
             self.train_btn.setEnabled(False)
             self.evaluate_btn.setEnabled(False)
@@ -389,7 +390,7 @@ class AiWindow(QDialog):
         """
         if self.train_model_with_dir is False:
             if 0 == self.train_select_num[0] and 0 == self.train_select_num[1]:
-                MessageBox.warning(self, "提示", "请选择训练数据")
+                MessageBox.warning(self, translate("提示"), translate("请选择训练数据"))
                 return
         self.model_path = self.load_model_path_from_config()
         try:
@@ -413,7 +414,7 @@ class AiWindow(QDialog):
         """
         if self.evaluate_model_with_dir is False:
             if 0 == self.test_select_num[0] and 0 == self.test_select_num[1]:
-                MessageBox.warning(self, "提示", "请选择评估数据")
+                MessageBox.warning(self, translate("提示"), translate("请选择评估数据"))
                 return
         self.model_path = self.load_model_path_from_config()
         try:
@@ -535,7 +536,7 @@ class BaseModel(QWidget):
         It includes a combo box for selecting a model, a button for creating a new model,
         and a text edit area for displaying model information.
         """
-        base_model_box = GroupBox("模型")
+        base_model_box = GroupBox(translate("模型"))
         base_model_box_width = ui_style_const.scale_size_px(350)
         base_model_box.setMinimumWidth(base_model_box_width)
         combobox_layout = self.create_model_combobox_layout()
@@ -551,7 +552,7 @@ class BaseModel(QWidget):
         return base_model_box
 
     def create_model_combobox_layout(self):
-        base_model_label = Label("基础模型:")
+        base_model_label = Label(translate("基础模型:"))
         self.base_model_combobox = ComboBox(self)
         combobox_width = ui_style_const.scale_size_px(350)
         self.base_model_combobox.setMinimumWidth(combobox_width)
@@ -559,7 +560,7 @@ class BaseModel(QWidget):
         self.base_model_combobox.currentIndexChanged.connect(self.combobox_clicked)
         self.set_default_model()
 
-        model_structure_btn = PushButton(" 模型结构 ")
+        model_structure_btn = PushButton(translate(" 模型结构 "))
         model_structure_btn.clicked.connect(self.on_model_structure_btn_clicked)
 
         base_model_combo_layout = QHBoxLayout()
@@ -574,7 +575,7 @@ class BaseModel(QWidget):
         return base_model_combo_layout
 
     def create_btn_layout(self):
-        model_manage_btn = PushButton(" 模型管理 ")
+        model_manage_btn = PushButton(translate(" 模型管理 "))
         model_manage_btn.clicked.connect(self.on_model_manage_btn_clicked)
 
         base_btn_layout = QHBoxLayout()
@@ -814,7 +815,7 @@ class AiBrainModelStructure(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("AI模型结构")
+        self.setWindowTitle(translate("AI模型结构"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         layout = self.create_text_edit()
         self.setLayout(layout)
@@ -833,7 +834,7 @@ class AiBrainModelStructure(QDialog):
 
     def set_text_data(self, text_edit: QTextEdit):
         if self.model_structure is None:
-            text_edit.setPlainText("模型结构为空")
+            text_edit.setPlainText(translate("模型结构为空"))
         else:
             text_edit.setPlainText(self.model_structure)
 
@@ -848,7 +849,7 @@ class Process_Widget(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("训练评估")
+        self.setWindowTitle(translate("训练评估"))
         layout = self.create_text_edit()
         self.setLayout(layout)
 
@@ -865,7 +866,7 @@ class Process_Widget(QDialog):
     def closeEvent(self, close_event):
         if self.current_thread:
             if self.current_thread.isRunning():
-                MessageBox.warning(self, "警告", "请等待模型训练结束!")
+                MessageBox.warning(self, translate("警告"), translate("请等待模型训练结束!"))
                 close_event.ignore()
             else:
                 close_event.accept()

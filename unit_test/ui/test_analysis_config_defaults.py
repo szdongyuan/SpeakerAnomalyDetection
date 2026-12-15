@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from consts.acoustic_analysis.specific_consts import spec_consts
+from ui.sequence.item_labels import ANALYSIS_LABELS
 
 
 DEFAULT_CONFIG_PATH = Path("ui/ui_config/analysis_default_config.json")
@@ -51,27 +52,9 @@ def test_every_exposed_analysis_type_has_default_config():
 
 
 def test_mel_is_integrated_into_the_spec_analysis_item():
-    tree = ast.parse(OPERATION_SEQUENCE_PATH.read_text(encoding="utf-8"))
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef) or node.name != "create_analysis_list_layout":
-            continue
-        for child in ast.walk(node):
-            if not isinstance(child, ast.Assign):
-                continue
-            if not any(
-                isinstance(target, ast.Name) and target.id == "analysis_items"
-                for target in child.targets
-            ):
-                continue
-
-            analysis_items = ast.literal_eval(child.value)
-            assert "频谱分析 (Spec) " in analysis_items
-            assert "梅尔频谱图 (MEL) " not in analysis_items
-            assert "时频谱图 (Spec) " not in analysis_items
-            return
-
-    raise AssertionError("analysis_items was not found")
+    assert ANALYSIS_LABELS["Spec"] == "频谱分析 (Spec) "
+    assert "梅尔频谱图 (MEL) " not in ANALYSIS_LABELS.values()
+    assert "时频谱图 (Spec) " not in ANALYSIS_LABELS.values()
 
 
 def test_fft_default_contains_active_fft_configuration_only():

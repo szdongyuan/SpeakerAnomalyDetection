@@ -2,6 +2,7 @@
 
 from PyQt5.QtWidgets import QFormLayout, QWidget
 
+from base.language_manager import translate
 from base.core_algorithm.polarity import DEFAULT_POLARITY_CONFIG, validate_config
 from base.polarity_messages import reason_text
 from ui.custom_ui_widget.widgets import DoubleSpinBox, Label, MessageBox
@@ -14,7 +15,7 @@ class PolarityConfigWindow(SemanticAnalysisConfigDialogBase):
         self.config_manager = config_manager
         self.config_key = model_type
         self.load_config = config_manager.load_config().get(model_type, {})
-        self.setWindowTitle("极性检测配置")
+        self.setWindowTitle(translate("极性检测配置"))
         self.apply_semantic_dialog_size(width=820)
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -24,7 +25,7 @@ class PolarityConfigWindow(SemanticAnalysisConfigDialogBase):
         self._build_sections()
 
     def _build_sections(self):
-        help_label = Label("使用已确认正接的黄金样品和相同扫频或步进激励。\n请在测试队列中录制黄金样本；反极性和无法判定均输出 NG。")
+        help_label = Label(translate("使用已确认正接的黄金样品和相同扫频或步进激励。\n请在测试队列中录制黄金样本；反极性和无法判定均输出 NG。"))
         help_label.setWordWrap(True)
         self.add_semantic_section("reference", widget=help_label)
         panel = QWidget(self)
@@ -45,9 +46,9 @@ class PolarityConfigWindow(SemanticAnalysisConfigDialogBase):
             spin.setSuffix(suffix)
             spin.setValue(float(self.load_config.get(key, DEFAULT_POLARITY_CONFIG[key])))
             self.fields[key] = spin
-            form.addRow(Label(label), spin)
+            form.addRow(Label(translate(label)), spin)
         self.add_semantic_section("compute", widget=panel)
-        note = Label("默认参数用于试测，需用实物正反接样本验证。\n同极性：相关系数 ≥ 阈值；反极性：相关系数 ≤ −阈值。")
+        note = Label(translate("默认参数用于试测，需用实物正反接样本验证。\n同极性：相关系数 ≥ 阈值；反极性：相关系数 ≤ −阈值。"))
         note.setWordWrap(True)
         self.add_semantic_section("judgment", widget=note)
 
@@ -60,7 +61,7 @@ class PolarityConfigWindow(SemanticAnalysisConfigDialogBase):
             validate_config(self.get_default_config())
             return True
         except ValueError as error:
-            MessageBox.warning(self, "极性检测", reason_text(error))
+            MessageBox.warning(self, translate("极性检测"), translate(reason_text(error)))
             return False
 
     def on_default_btn_clicked(self):

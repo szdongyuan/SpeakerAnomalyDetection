@@ -81,6 +81,9 @@ class _FakeMessageBox:
 @pytest.fixture
 def main_window_module(monkeypatch):
     stubs = {
+        "ui.language_selector": types.SimpleNamespace(
+            add_language_menu=lambda bar, restart: bar.addMenu("外观")
+        ),
         "base.log_manager": types.SimpleNamespace(
             LogManager=types.SimpleNamespace(set_log_handler=lambda *args, **kwargs: None)
         ),
@@ -124,6 +127,41 @@ def main_window_module(monkeypatch):
             sys.modules["main_window"] = previous_main_window
 
 
+@pytest.mark.parametrize("state", ["playing", "recording", "analysis", "training", "veto", "idle"])
+def test_language_restart_checks_tasks_and_close_result(main_window_module, monkeypatch, state):
+    module = main_window_module
+    steps = []
+    sequence = types.SimpleNamespace(
+        player_status_flag=state == "playing",
+        _record_workflow_busy=state == "recording",
+        analysis_active=state == "analysis",
+    )
+    worker = types.SimpleNamespace(isRunning=lambda: state == "training")
+    app = types.SimpleNamespace(
+        topLevelWidgets=lambda: [types.SimpleNamespace(current_thread=worker)],
+        exit=steps.append,
+    )
+    monkeypatch.setattr(module, "QApplication", app)
+    monkeypatch.setattr(module.MessageBox, "information", lambda *args: steps.append("busy"), raising=False)
+
+    def close():
+        steps.append("close")
+        return state != "veto"
+
+    window = types.SimpleNamespace(
+        sequence_window=sequence,
+        _sequence_audio_workflow_active=module.MainWindow._sequence_audio_workflow_active,
+        close=close,
+    )
+    module.MainWindow._restart_for_language(window)
+    if state == "idle":
+        assert steps == ["close", module.RESTART_EXIT_CODE]
+    elif state == "veto":
+        assert steps == ["close"]
+    else:
+        assert steps == ["busy"]
+
+
 class FakeSequenceWindow:
     def __init__(self):
         self.mic = "old-mic"
@@ -134,6 +172,7 @@ class FakeSequenceWindow:
         self.init_calls = 0
         self.player_status_flag = False
         self._record_workflow_busy = False
+        self.analysis_active = False
         self.sequence_config = [
             {
                 "seq1": {

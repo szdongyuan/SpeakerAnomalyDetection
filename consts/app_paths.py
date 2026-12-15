@@ -22,6 +22,12 @@ def local_app_data():
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
 
 
+def user_root():
+    """Resolve preferences even if the business deployment cannot be opened."""
+    override = os.environ.get("SPEAKER_USER_ROOT")
+    return (Path(override) if override is not None else local_app_data() / APP_ID).resolve()
+
+
 @dataclass(frozen=True)
 class AppPaths:
     install_root: Path
@@ -33,7 +39,7 @@ class AppPaths:
     def current(cls):
         install = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
         resources = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
-        user = Path(os.environ["SPEAKER_USER_ROOT"]) if "SPEAKER_USER_ROOT" in os.environ else local_app_data() / APP_ID
+        user = user_root()
         override = os.environ.get("SPEAKER_DATA_ROOT")
         data = Path(override) if override else user / "data"
         state_file = user / "bootstrap.json"
