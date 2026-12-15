@@ -96,6 +96,20 @@ def _plot_cell(
     return display, (bindings[0], bindings[1])
 
 
+def _plot_conflict(kind, panels, spectrum_modes):
+    if kind == 'FFT':
+        choices = spectrum_modes
+        title, hint = '模式不一致', '请统一频谱显示模式'
+    elif kind == 'LOUD':
+        choices = {p.condition_id: p.y_unit for p in panels if not p.warning}
+        title, hint = '单位不一致', '请统一响度显示单位'
+    else:
+        return '', '', {}
+    if len(set(choices.values())) < 2:
+        return '', '', {}
+    return title, hint, choices
+
+
 def _configured_plot_cell(cell, station_id, analysis_config, durations):
     settings = cell.display_settings
     if settings.get('data_source') == 'simulated':
@@ -138,6 +152,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
         analysis_config.context.project_id, station_id, cell.analysis_type, cell.analysis_item,
     )) if selectable else ''
     panels, bindings, issues = [], [], []
+    weightings, spectrum_modes = {}, {}
     for condition in analysis_config.context.conditions:
         if station_id not in condition.applicable_station_ids:
             continue
@@ -145,7 +160,8 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
         warning, unit, selected = '', '', ()
         queue = analysis_config.test_queues[condition.test_queue].analysis_config
         analysis = queue.get(cell.analysis_item)
-        if cell.analysis_item not in queue['display_sequence'] or analysis is None:
+        missing_analysis = cell.analysis_item not in queue['display_sequence'] or analysis is None
+        if missing_analysis:
             warning = f'缺少分析项「{cell.analysis_item}」'
         elif str(analysis.get('type') or '').strip() != cell.analysis_type:
             warning = f'分析项「{cell.analysis_item}」类型不符'
@@ -155,7 +171,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             elif cell.analysis_type == 'VIBRATION_RMS':
                 unit = settings['value_unit']
             else:
-                unit = 'dB' if cell.analysis_type == 'FFT' and analysis.get('baseline_display_mode') == 'delta' else _plot_unit(analysis)
+                unit = _plot_unit(analysis)
             analyzed = analysis.get('analysis_channels', (analysis.get('analysis_channel', 0),))
             if not isinstance(analyzed, (list, tuple)) or any(type(ch) is not int or ch < 0 for ch in analyzed):
                 warning = '分析项的通道配置无效'
@@ -176,8 +192,15 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
                     warning = '振动 RMS 只能显示加速度通道'
                 else:
                     selected = tuple((ch, station.channels[ch - 1].channel_name) for ch in wanted)
-        if warning:
+        if warning and not missing_analysis:
             issues.append(f'{name}：{warning}')
+        if not warning and cell.analysis_type in ('SPL', 'FFT'):
+            weightings[condition_id] = unit
+            if cell.analysis_type == 'FFT':
+                delta = analysis.get('baseline_display_mode') == 'delta'
+                spectrum_modes[condition_id] = '差值频谱' if delta else '绝对频谱'
+                if delta:
+                    unit = 'dB'
         bindings.append(None if warning else WorkbenchPlotBinding(
             station_id, condition_id, cell.analysis_item, cell.analysis_type,
             tuple(ch for ch, _ in selected),
@@ -192,17 +215,27 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             cell.analysis_type,
             show_threshold_lines(params),
             tuple(resolve_channel_styles(params, (ch + 1 for ch in analyzed)).items()) if styled_curve else (),
+            missing_analysis=missing_analysis,
         ))
-    units = {panel.y_unit for panel in panels if not panel.warning}
-    if len(units) > 1:
-        warning = '工况单位不一致，不能共用纵轴'
-        issues.append(warning)
-        panels = [replace(panel, warning=panel.warning or warning) for panel in panels]
+    conflict, hint, choices = _plot_conflict(cell.analysis_type, panels, spectrum_modes)
+    start_warning = ''
+    shared_unit = ''
+    if hint:
+        values = '，'.join(f'{p.name} {choices[p.condition_id]}' for p in panels if not p.warning)
+        start_warning = f'「{cell.analysis_item}」{hint}\n{values}'
+        issues.append(start_warning)
+        panels = [p if p.warning else replace(p, warning=hint, heading_suffix=choices[p.condition_id])
+                  for p in panels]
         bindings = [None] * len(panels)
+    elif len(set(weightings.values())) > 1:
+        # Keep the real per-condition units for result and threshold validation.
+        shared_unit = 'dB'
+        panels = [replace(p, heading_suffix=weightings.get(p.condition_id, '')) for p in panels]
     if not panels:
         issues.append('当前工位没有适用工况')
     return WorkbenchPlotCellDisplay(
-        title=cell.title, warning='配置不匹配' if issues else '', warning_detail='\n'.join(issues),
+        title=cell.title, unit=shared_unit, warning=conflict or ('配置不匹配' if issues else ''),
+        warning_detail='\n'.join(issues), start_warning=start_warning,
         condition_plot=ConditionPlotDisplay(
             settings, tuple(panels), station_id=station_id, channel_preference_key=preference_key,
             summary_rows=max((int(bool(panel.channels)) if selectable else len(panel.channels)

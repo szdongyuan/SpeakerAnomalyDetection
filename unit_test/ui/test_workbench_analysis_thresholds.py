@@ -116,17 +116,27 @@ def test_real_analysis_thresholds_reach_main_and_detail(
     assert parameters == before
 
 
-def test_loudness_conditions_with_different_display_units_are_not_combined(configuration):
-    config = analysis_configuration(configuration, 'LOUD', {'advanced': {'curve_y_unit': 'sone'}})
+@pytest.mark.parametrize('kind,first,other,hint,values', [
+    ('LOUD', {'advanced': {'curve_y_unit': 'sone'}}, {'advanced': {'curve_y_unit': 'phon'}},
+     '请统一响度显示单位', ('sone', 'phon')),
+    ('FFT', {'baseline_display_mode': 'overlay'}, {'baseline_display_mode': 'delta'},
+     '请统一频谱显示模式', ('绝对频谱', '差值频谱')),
+])
+def test_incompatible_plot_modes_name_both_choices(configuration, kind, first, other, hint, values):
+    config = analysis_configuration(configuration, kind, first)
     queues = dict(config.analysis.test_queues)
     second = config.analysis.context.conditions[1].test_queue
     queues[second] = AnalysisTestQueue('wav', {
         'display_sequence': ['声压级'],
-        '声压级': {'type': 'LOUD', 'analysis_channels': [0], 'advanced': {'curve_y_unit': 'phon'}},
+        '声压级': {'type': kind, 'analysis_channels': [0], **other},
     })
     config = replace(config, analysis=replace(config.analysis, test_queues=queues))
     projection = build_ui_projection(config.ui, config.analysis)
-    assert '单位不一致' in projection.cells[0][0].warning_detail
+    cell = projection.cells[0][0]
+    assert [p.heading_suffix for p in cell.condition_plot.conditions] == list(values)
+    assert all(p.warning == hint for p in cell.condition_plot.conditions)
+    assert hint in cell.start_warning
+    assert all(value in cell.start_warning for value in values)
     assert all(binding is None for binding in projection.bindings[0][0])
 
 

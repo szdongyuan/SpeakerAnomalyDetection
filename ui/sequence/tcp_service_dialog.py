@@ -23,6 +23,7 @@ class TcpServiceDialog(QDialog):
         self.status = QLabel('未启动')
         self._station_sn_by_client = {}
         self.active_station_sn_codes = None
+        self.triggering_start = False
         self.start_button = QPushButton('启动服务')
         self.stop_button = QPushButton('停止服务')
         self.stop_button.setEnabled(False)
@@ -117,9 +118,12 @@ class TcpServiceDialog(QDialog):
                 response = {'success': False, 'error': '检测项目未就绪或正在运行'}
             else:
                 self.active_station_sn_codes = self._station_sn_by_client.pop(client, None)
+                # A PLC start is valid even if no station SN packet preceded it.
+                self.triggering_start = True
                 try:
                     self._start_button.click()
                 finally:
+                    self.triggering_start = False
                     self.active_station_sn_codes = None
                 response = {'success': True, 'status': '启动指令已提交'}
             client.write((json.dumps(response, ensure_ascii=False) + '\n').encode('utf-8'))

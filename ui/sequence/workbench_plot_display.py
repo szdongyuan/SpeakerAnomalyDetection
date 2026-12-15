@@ -19,6 +19,8 @@ class ConditionSegmentDisplay:
     analysis_type: str = ''
     show_threshold_lines: bool = True
     channel_styles: tuple[tuple[int, ChannelCurveStyle], ...] = ()
+    missing_analysis: bool = False
+    heading_suffix: str = ''
 
 
 @dataclass(frozen=True)
@@ -39,3 +41,4 @@ class WorkbenchPlotCellDisplay:
     warning: str = ''
     warning_detail: str = ''
     condition_plot: ConditionPlotDisplay | None = None
+    start_warning: str = ''

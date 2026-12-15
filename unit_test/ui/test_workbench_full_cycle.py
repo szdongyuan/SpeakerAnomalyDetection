@@ -59,6 +59,67 @@ def enable_cycle(w):
     return w
 
 
+def _set_loudness_units(w, units):
+    from base.workbench_analysis_config import AnalysisTestQueue
+    from base.workbench_plot_config import parse_plot_templates
+    from unit_test.base.workbench_plot_fixtures import template_layout
+
+    layout = template_layout()
+    layout['plot_templates']['spl'].update(analysis_type='LOUD', analysis_item_name='响度')
+    queues = {name: AnalysisTestQueue('wav', {
+        'display_sequence': ['响度'],
+        '响度': {'type': 'LOUD', 'analysis_channels': [0], 'advanced': {'curve_y_unit': unit}},
+    }) for name, unit in zip(('queue-a', 'queue-b'), units)}
+    conditions = tuple(replace(c, applicable_station_ids=('left', 'right'))
+                       for c in w.config.analysis.context.conditions)
+    w.repository.result = configuration_with(w.config, conditions=conditions, test_queues=queues,
+                                             plot_layout=parse_plot_templates(layout))
+    w.controller.refresh_configuration()
+
+
+def test_plot_prompt_cancel_retry_once_and_reset_on_change(recording_workbench):
+    w = recording_workbench
+    prompts = []
+    answers = iter([False, True, False])
+
+    def confirm(message):
+        prompts.append(message)
+        assert not w.states[-1][0]
+        return next(answers)
+
+    w.controller.bind_recording(replace(w.controller._recording, confirm_plot_warning=confirm))
+    _set_loudness_units(w, ('sone', 'phon'))
+    assert not prompts
+    w.controller.start_recording()
+    assert not w.requests and w.states[-1][0]
+    assert prompts[0].count('请统一响度显示单位') == 1
+    assert '热机 sone' in prompts[0] and '冷机 phon' in prompts[0]
+    for _ in range(3):
+        w.controller.start_recording()
+        w.complete()
+    assert len(prompts) == 2
+    _set_loudness_units(w, ('phon', 'sone'))
+    w.controller.start_recording()
+    assert len(prompts) == 3 and len(w.requests) == 3
+
+
+def test_full_cycle_plot_prompt_rechecks_configuration_before_start(cycle):
+    w = cycle
+    prompts = []
+
+    def confirm(message):
+        prompts.append(message)
+        _set_loudness_units(w, ('sone', 'sone'))
+        return True
+
+    w.controller.bind_recording(replace(w.controller._recording, confirm_plot_warning=confirm))
+    _set_loudness_units(w, ('sone', 'phon'))
+    w.controller.start_recording()
+    assert not w.requests and not w.controller.automatic_execution_busy
+    w.controller.start_recording()
+    assert len(prompts) == len(w.requests) == 1
+
+
 @pytest.mark.parametrize("mode", ["per_condition", "full_cycle"])
 def test_device_mismatch_shows_one_start_error(recording_workbench, mode):
     w = enable_cycle(recording_workbench) if mode == "full_cycle" else recording_workbench

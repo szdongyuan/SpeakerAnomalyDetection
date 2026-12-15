@@ -1631,6 +1631,49 @@ def daily_round_window(startup, config_files, tmp_path, monkeypatch):
                            start=start, finish=finish, record=record, deliver=deliver)
 
 
+@pytest.mark.parametrize('with_codes', [False, True])
+def test_plc_skips_plot_prompt_without_acknowledging_for_operator(
+        daily_round_window, config_files, monkeypatch, with_codes):
+    from unit_test.base.workbench_plot_fixtures import template_layout
+
+    r, window = daily_round_window, daily_round_window.window
+    sequence = window.sequence_window
+    prompts = []
+
+    def cancel(parent, message):
+        prompts.append(message)
+        return False
+
+    monkeypatch.setattr(main_module, 'confirm_plot_warning', cancel)
+    data = template_layout()
+    data['default_condition_display']['x_axis_mode'] = 'condition_local'
+    key = '快速傅里叶变换 (FFT) 1'
+    data['plot_templates']['spl'].update(title='FFT', analysis_type='FFT', analysis_item_name=key)
+    write_json(config_files['layout'], data)
+    queue = json.loads(config_files['empty'].read_text(encoding='utf-8'))
+    queue[0]['seq1']['analysis_list'][key]['baseline_display_mode'] = 'delta'
+    write_json(config_files['empty'], queue)
+    window.on_workbench_configuration_committed()
+    _wait_for_qt(sequence.player_btn.isEnabled)
+    tcp = sequence.toolsbar.tcp_dialog
+    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    client = QTcpSocket()
+    client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
+    assert client.waitForConnected(2000)
+    if with_codes:
+        client.write(b'{"type":"station_sn_codes","sn_codes":["A","B","",""]}\n')
+    client.write(b'true\n')
+    client.flush()
+    _wait_for_qt(lambda: r.requests or prompts)
+    assert not prompts and len(r.requests) == 1
+    r.finish(window)
+    sequence.player_btn.click()
+    assert len(prompts) == 1 and '请统一频谱显示模式' in prompts[0]
+    assert len(r.requests) == 1
+    client.abort()
+    tcp.stop_service()
+
+
 @pytest.mark.parametrize("analysis_first", [True, False])
 def test_main_window_daily_round_wavs_and_two_advancement_entries(daily_round_window, analysis_first):
     from base.workbench_round_store import WorkbenchRoundStore
