@@ -432,6 +432,7 @@ class MainWindow(QMainWindow):
         controller.bind_execution_timer(self._schedule_execution, self._cancel_execution)
         sequence = self.sequence_window
         controller.tcp_result_callback = sequence.toolsbar.tcp_dialog.publish_result
+        sequence.toolsbar.tcp_dialog.set_plc_controller(controller)
         device = self.workbench_recording_device
         self._workbench_archive_bridge = WorkbenchRecordingArchiveBridge(
             WorkbenchRecordingArchive(DATABASE_PATH, timeout=0), self)
