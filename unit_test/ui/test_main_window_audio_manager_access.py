@@ -3,7 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt5.QtCore import QCoreApplication, QEvent, QObject, pyqtSignal
+from PyQt5.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, pyqtSignal
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QLabel, QPushButton
 
 import main_window as main_window_module
 
@@ -38,6 +40,7 @@ def test_audio_manager_menu_is_disabled_without_valid_role(window, access_lvl):
 
 @pytest.mark.parametrize("access_lvl", ["Operator", "Engineer", "Admin"])
 def test_audio_manager_opens_for_authenticated_roles(window, monkeypatch, access_lvl):
+    monkeypatch.setattr(main_window_module, "confirm_audio_manager_open", Mock(return_value=True))
     dialog = Mock()
     monkeypatch.setattr(main_window_module, "ArchiveAudioDataDialog", dialog)
     window.access_lvl = access_lvl
@@ -48,6 +51,35 @@ def test_audio_manager_opens_for_authenticated_roles(window, monkeypatch, access
 
     dialog.assert_called_once()
     dialog.return_value.exec.assert_called_once_with()
+
+
+@pytest.mark.parametrize("incomplete", [False, True])
+@pytest.mark.parametrize("action", ["继续打开", "取消", "close", Qt.Key_Escape, Qt.Key_Return])
+def test_audio_manager_requires_explicit_confirmation(window, ui_qapp, monkeypatch, incomplete, action):
+    window.access_lvl = "Operator"
+    window.workbench_controller = Mock(audio_tasks_pending=False, has_unfinished_round=incomplete)
+    window.on_access_lvl_changed()
+    factory = Mock()
+    monkeypatch.setattr(main_window_module, "ArchiveAudioDataDialog", factory)
+    seen = []
+
+    def decide():
+        box = ui_qapp.activeModalWidget()
+        buttons = {button.text(): button for button in box.findChildren(QPushButton)}
+        seen.append((box.windowTitle(), box.findChild(QLabel).text(), list(buttons), factory.call_count))
+        if action == "close":
+            box.close()
+        elif isinstance(action, str):
+            buttons[action].click()
+        else:
+            QTest.keyClick(box, action)
+
+    QTimer.singleShot(0, decide)
+    window.on_audio_manager_init()
+    prefix = "本轮测试尚未完成，" if incomplete else ""
+    assert seen == [("音频数据管理", prefix + "打开期间无法启动测试，是否继续？", ["取消", "继续打开"], 0)]
+    assert factory.call_count == int(action == "继续打开")
+    assert window.function_audio_manager.isEnabled()
 
 
 def test_cancelled_initial_login_keeps_audio_manager_disabled(window, monkeypatch):
@@ -72,10 +104,40 @@ def test_audio_manager_is_disabled_when_access_is_cleared(window):
     assert not window.function_audio_manager.isEnabled()
 
 
+@pytest.mark.parametrize("owner, flag", [
+    ("analysis_service", "pending_task_count"),
+    ("_workbench_archive_bridge", "pending"),
+    ("audio_label_sync_bridge", "pending"),
+    ("wav_relocation", "busy"),
+])
+def test_audio_manager_rechecks_work_on_entry_and_permissions_on_release(
+        window, monkeypatch, owner, flag):
+    window.access_lvl = "Operator"
+    window.on_access_lvl_changed()
+    dialog = Mock()
+    monkeypatch.setattr(main_window_module, "ArchiveAudioDataDialog", dialog)
+    tasks = SimpleNamespace(**{flag: 1})
+    setattr(window, owner, tasks)
+    window.on_audio_manager_init()  # The menu may still show the previous state.
+    dialog.assert_not_called()
+    assert not window.function_audio_manager.isEnabled()
+    window.access_lvl = None
+    window.on_access_lvl_changed()
+    setattr(tasks, flag, 0)
+    window._refresh_audio_manager_action()
+    assert not window.function_audio_manager.isEnabled()
+    window.access_lvl = "Operator"
+    window.on_access_lvl_changed()
+    assert window.function_audio_manager.isEnabled()
+
+
 @pytest.mark.parametrize("raises", [False, True])
 def test_audio_manager_subscribes_only_for_its_modal_lifetime(window, monkeypatch, raises):
+    monkeypatch.setattr(main_window_module, "confirm_audio_manager_open", Mock(return_value=True))
+
     class Labels(QObject):
         changed = pyqtSignal(object)
+        pending = 0
 
     bridge = Labels(window)
     window.audio_label_sync_bridge = bridge

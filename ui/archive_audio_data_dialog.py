@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QWidget,
     QHBoxLayout,
+    QVBoxLayout,
     QHeaderView,
     QAbstractItemView,
     QComboBox,
@@ -50,6 +51,7 @@ from ui.archive_audio_filter_dialog import ArchiveAudioFilterDialog
 from ui.archive_audio_package_dialog import ArchiveAudioPackageDialog
 from ui.archive_audio_analysis_dialog import ArchiveAudioAnalysisDialog
 from ui.audio_package_thread import AudioPackageThread
+from ui.config_dialog_base import ConfigDialogBase
 from ui.dialog_enter_policy import install_dialog_enter_policy
 from ui.custom_ui_widget.audio_data_manage_dialog import (
     AudioDataManageDialog,
@@ -83,6 +85,34 @@ class _AudioPackageProgressDialog(QProgressDialog):
 
     def closeEvent(self, event):
         event.ignore()
+
+
+def confirm_audio_manager_open(parent, incomplete: bool) -> bool:
+    prefix = "本轮测试尚未完成，" if incomplete else ""
+    dialog = ConfigDialogBase(parent)
+    dialog.setWindowTitle("音频数据管理")
+    dialog.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+    dialog.apply_config_dialog_theme("QLabel, QPushButton { font-size: 16px; }")
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(22, 20, 22, 16)
+    layout.setSpacing(18)
+    layout.addWidget(QLabel(prefix + "打开期间无法启动测试，是否继续？"))
+    buttons = QHBoxLayout()
+    buttons.addStretch()
+    cancel = QPushButton("取消")
+    proceed = QPushButton("继续打开")
+    buttons.addWidget(cancel)
+    buttons.addWidget(proceed)
+    layout.addLayout(buttons)
+    cancel.clicked.connect(dialog.reject)
+    proceed.clicked.connect(dialog.accept)
+    cancel.setDefault(True)
+    cancel.setFocus()
+    dialog.setFixedSize(dialog.sizeHint())
+    try:
+        return dialog.exec_() == dialog.Accepted
+    finally:
+        dialog.deleteLater()
 
 
 class ArchiveAudioDataDialog(AudioDataManageDialog):
@@ -124,13 +154,6 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.playback_controller = PlaybackController()
         # Hover hand cursor only; no hover color logic.
         super(ArchiveAudioDataDialog, self).__init__(logger)
-        try:
-            recover_manual_audio_labels(self.recording_manager.db_path, application_root=DEFAULT_DIR)
-        except (OSError, sqlite3.Error, ValueError) as error:
-            QMessageBox.warning(self, "录音恢复失败", f"请检查录音文件和数据库：{error}")
-        else:
-            self.load_all_audio_data()
-            self.load_audio_data_to_view()
         self._playback_poll_timer = QTimer(self)
         self._playback_poll_timer.setInterval(150)
         self._playback_poll_timer.timeout.connect(self._on_playback_poll_timeout)
@@ -164,10 +187,17 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.data_view.setMouseTracking(True)
         self.data_view.viewport().installEventFilter(self)
 
-        self._rebuild_play_buttons()
         self._update_order_button_text()
         self.init_ui()
         install_dialog_enter_policy(self, None)
+
+    def init_base_ui(self):
+        # The base initializer reads the library and builds the table once.
+        try:
+            recover_manual_audio_labels(self.recording_manager.db_path, application_root=DEFAULT_DIR)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self, "录音恢复失败", f"请检查录音文件和数据库：{error}")
+        super().init_base_ui()
 
     def _refresh_audio_filter_metadata(self):
         previous = self._audio_filter_cache
