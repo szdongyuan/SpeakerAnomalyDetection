@@ -3,6 +3,7 @@ from typing import List, Optional
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import GroupBox, Label, SpinBox
 from ui.ui_analysis_config.common_widgets import ChannelSelectorWidget, SemanticAnalysisConfigDialogBase
@@ -35,7 +36,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_semantic_section("detection", widget=self.create_lp_config_box())
 
     def create_lp_config_box(self):
-        lp_config_box = GroupBox("松散颗粒参数配置")
+        lp_config_box = GroupBox(translate("松散颗粒参数配置"))
         lp_config_box_layout = QVBoxLayout()
         trigger_threshold_layout = self.create_trigger_threshold_layout()
         comfirm_threshold_layout = self.create_confirm_threshold_layout()
@@ -61,7 +62,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         return lp_config_box
 
     def create_trigger_threshold_layout(self):
-        trigger_threshold_label = Label("触发阈值:")
+        trigger_threshold_label = Label(translate("触发阈值:"))
         self.trigger_threshold_spinbox = SpinBox()
         self.trigger_threshold_spinbox.setSuffix(" dB")
         self.trigger_threshold_spinbox.setValue(self.load_config.get("trigger_threshold", 0))
@@ -73,7 +74,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         return trigger_threshold_layout
 
     def create_confirm_threshold_layout(self):
-        confirm_threshold_label = Label("确认区间:")
+        confirm_threshold_label = Label(translate("确认区间:"))
         self.hysterests_threshold_spinbox = SpinBox()
         self.hysterests_threshold_spinbox.setSuffix(" dB")
         self.hysterests_threshold_spinbox.setValue(self.load_config.get("hysterests_threshold", 0))
@@ -85,7 +86,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         return confirm_threshold_layout
 
     def create_min_check_duration_layout(self):
-        min_check_duration_label = Label("最小检测时长:")
+        min_check_duration_label = Label(translate("最小检测时长:"))
         self.min_check_duration_spinbox = SpinBox()
         self.min_check_duration_spinbox.setSuffix(" ms")
         self.min_check_duration_spinbox.setValue(self.load_config.get("min_check_duration", 0))
@@ -98,7 +99,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         return min_check_duration_layout
 
     def create_max_check_duration_layout(self):
-        max_check_duration_label = Label("最大检测时长:")
+        max_check_duration_label = Label(translate("最大检测时长:"))
         self.max_check_duration_spinbox = SpinBox()
         self.max_check_duration_spinbox.setSuffix(" ms")
         self.max_check_duration_spinbox.setValue(self.load_config.get("max_check_duration", 0))
@@ -111,7 +112,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         return max_check_duration_layout
 
     def create_loose_particle_num_layout(self):
-        loose_particle_num_label = Label("允许松散颗粒数量:")
+        loose_particle_num_label = Label(translate("允许松散颗粒数量:"))
         self.loose_particle_num_spinbox = SpinBox()
         self.loose_particle_num_spinbox.setValue(self.load_config.get("loose_particle_num", 0))
         self.loose_particle_num_spinbox.setAlignment(Qt.AlignRight)
@@ -122,7 +123,7 @@ class LPConfigWindow(SemanticAnalysisConfigDialogBase):
         return loose_particle_num_layout
 
     def create_stimulus_max_frequency_layout(self):
-        stimulus_max_frequency_label = Label("信号最大频率:")
+        stimulus_max_frequency_label = Label(translate("信号最大频率:"))
         self.stimulus_max_frequency_spinbox = SpinBox()
         self.stimulus_max_frequency_spinbox.setSuffix(" Hz")
         self.stimulus_max_frequency_spinbox.setRange(10, 24000)

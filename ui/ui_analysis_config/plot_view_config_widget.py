@@ -7,6 +7,7 @@ import math
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
+from base.language_manager import translate
 from consts.acoustic_analysis.curve_style_consts import (
     PLOT_VIEW_DECIMALS,
     PLOT_VIEW_DEFAULT_SINGLE_STEP,
@@ -108,8 +109,8 @@ class PlotViewConfigWidget(QWidget):
         self.x_enabled_checkbox.setChecked(config["x_enabled"])
         content_layout.addWidget(self.x_enabled_checkbox)
         self.x_range_widget, self.x_min_spinbox, self.x_max_spinbox = self._create_range_row(
-            "下限:",
-            "上限:",
+            translate("下限:"),
+            translate("上限:"),
             config["x_min"],
             config["x_max"],
             self._axis_single_step(self.x_unit),
@@ -129,8 +130,8 @@ class PlotViewConfigWidget(QWidget):
         self.y_enabled_checkbox.setChecked(config["y_enabled"])
         content_layout.addWidget(self.y_enabled_checkbox)
         self.y_range_widget, self.y_min_spinbox, self.y_max_spinbox = self._create_range_row(
-            "下限:",
-            "上限:",
+            translate("下限:"),
+            translate("上限:"),
             config["y_min"],
             config["y_max"],
             self._axis_single_step(self.y_unit),
@@ -143,7 +144,7 @@ class PlotViewConfigWidget(QWidget):
 
     def _create_expand_button(self):
         button = QToolButton(self)
-        button.setText("坐标轴显示范围")
+        button.setText(translate("坐标轴显示范围"))
         button.setCheckable(True)
         button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         button.setCursor(Qt.PointingHandCursor)
@@ -166,7 +167,7 @@ class PlotViewConfigWidget(QWidget):
 
     @staticmethod
     def _axis_checkbox_text(axis_name, unit):
-        text = f"限制 {axis_name} 轴显示范围"
+        text = translate("限制 {0} 轴显示范围").format(axis_name)
         if unit:
             return f"{text}（{unit}）"
         return text
@@ -250,7 +251,7 @@ class PlotViewConfigWidget(QWidget):
         spinbox.setRange(PLOT_VIEW_MIN_VALUE, PLOT_VIEW_MAX_VALUE)
         spinbox.setDecimals(PLOT_VIEW_DECIMALS)
         spinbox.setSingleStep(single_step)
-        spinbox.lineEdit().setPlaceholderText("未设置")
+        spinbox.lineEdit().setPlaceholderText(translate("未设置"))
         spinbox.set_optional_value(value)
         return spinbox
 
@@ -295,14 +296,14 @@ class PlotViewConfigWidget(QWidget):
         config = self.plot_view_config()
         if self.allow_x and config["x_enabled"]:
             if config["x_min"] is None or config["x_max"] is None:
-                return "请填写 X 轴显示范围的下限和上限。"
+                return translate("请填写 X 轴显示范围的下限和上限。")
             if config["x_min"] >= config["x_max"]:
-                return "X 轴显示范围的下限必须小于上限。"
+                return translate("X 轴显示范围的下限必须小于上限。")
             if self.positive_x and config["x_min"] <= 0.0:
-                return "对数频率轴的显示范围必须大于 0。"
+                return translate("对数频率轴的显示范围必须大于 0。")
         if self.allow_y and config["y_enabled"]:
             if config["y_min"] is None or config["y_max"] is None:
-                return "请填写 Y 轴显示范围的下限和上限。"
+                return translate("请填写 Y 轴显示范围的下限和上限。")
             if config["y_min"] >= config["y_max"]:
-                return "Y 轴显示范围的下限必须小于上限。"
+                return translate("Y 轴显示范围的下限必须小于上限。")
         return None

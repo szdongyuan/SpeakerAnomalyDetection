@@ -6,6 +6,7 @@ Rub & Buzz 使用高阶谐波失真 (10阶-35阶) 来检测扬声器的摩擦和
 
 from PyQt5.QtWidgets import QVBoxLayout
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import GroupBox, MessageBox
 from ui.ui_analysis_config.common_widgets import (
@@ -97,7 +98,7 @@ class RbConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def on_click_ok_btn(self):
         if not self.harmonic_selector.selected_labels():
-            MessageBox.warning(self, "设置警告", "请选择Rub & Buzz阶数")
+            MessageBox.warning(self, translate("设置警告"), translate("请选择Rub & Buzz阶数"))
         else:
             if not self.validate_plot_view_config():
                 return

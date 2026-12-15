@@ -2,6 +2,7 @@ from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QHBoxLayout, QFrame, QVBoxLayout, QWidget
 
+from base.language_manager import english_active, translate
 from consts import ui_style_const
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import CheckBox, ComboBox, LineEdit, Label, PushButton
@@ -15,6 +16,7 @@ class SequenceToolsBar(QWidget):
         self.setMouseTracking(True)
 
         self.icon_size = ui_style_const.scale_size_px(35)
+        self.icon_button_width = ui_style_const.scale_size_px(60 if english_active() else 80)
         self.button_width = ui_style_const.scale_size_px(100)
         self.label_height = ui_style_const.scale_size_px(40)
         self.lineedit_height = ui_style_const.scale_size_px(35)
@@ -31,7 +33,7 @@ class SequenceToolsBar(QWidget):
         self.lineedit_count = LineEdit()
         self.lineedit_s_or_n = LineEdit()
         self.barcode_scanner_box = CheckBox("S/N：")
-        self.sn_regex_manage_btn = PushButton("校验规则")
+        self.sn_regex_manage_btn = PushButton(translate("校验规则"))
 
         self.init_ui()
 
@@ -103,15 +105,15 @@ class SequenceToolsBar(QWidget):
 
     def set_play_btn(self):
         self.player_btn.setFixedHeight(self.label_height)
-        self.player_btn.setMinimumWidth(80)
-        self.player_btn.setToolTip("开始录制")
+        self.player_btn.setMinimumWidth(self.icon_button_width)
+        self.player_btn.setToolTip(translate("开始录制"))
         self.player_btn.setIcon(QIcon(":/ui/icon/play.png"))
         self.player_btn.setIconSize(QSize(self.icon_size, self.icon_size))
 
     def set_replay_btn(self):
         self.replayer_btn.setFixedHeight(self.label_height)
-        self.replayer_btn.setMinimumWidth(80)
-        self.replayer_btn.setToolTip("重新录制")
+        self.replayer_btn.setMinimumWidth(self.icon_button_width)
+        self.replayer_btn.setToolTip(translate("重新录制"))
         self.replayer_btn.setDisabled(True)
         self.replayer_btn.setIcon(QIcon(":/ui/icon/replay.png"))
         size = ui_style_const.scale_size_px(30)
@@ -119,27 +121,33 @@ class SequenceToolsBar(QWidget):
 
     def set_data_btn(self):
         self.data_btn.setFixedHeight(self.label_height)
-        self.data_btn.setMinimumWidth(80)
-        self.data_btn.setToolTip("分析")
+        self.data_btn.setMinimumWidth(self.icon_button_width)
+        self.data_btn.setToolTip(translate("分析"))
         self.data_btn.setEnabled(False)
         self.data_btn.setIcon(QIcon(":/ui/icon/data.png"))
         self.data_btn.setIconSize(QSize(self.icon_size, self.icon_size))
 
     def set_tcp_btn(self):
         self.tcp_btn.setFixedHeight(self.label_height)
-        self.tcp_btn.setMinimumWidth(80)
-        self.tcp_btn.setToolTip("tcp配置")
+        self.tcp_btn.setMinimumWidth(self.icon_button_width)
+        self.tcp_btn.setToolTip(translate("tcp配置"))
         self.tcp_btn.setIcon(QIcon(":/ui/icon/network.png"))
         self.tcp_btn.setIconSize(QSize(self.icon_size, self.icon_size))
 
     def set_sn_regex_manage_btn(self):
         self.sn_regex_manage_btn.setFixedHeight(self.lineedit_height)
         self.sn_regex_manage_btn.setMinimumWidth(self.button_width)
-        self.sn_regex_manage_btn.setToolTip("SN 正则规则管理")
+        self.sn_regex_manage_btn.setToolTip(translate("SN 正则规则管理"))
+
+    def _field_label(self, text):
+        label = Label(text)
+        label.setFixedHeight(self.label_height)
+        if english_active():
+            label.setContentsMargins(0, 0, ui_style_const.scale_size_px(5), 0)
+        return label
 
     def create_using_file_combobox(self):
-        type_label = Label("使用配置：")
-        type_label.setFixedHeight(self.label_height)
+        type_label = self._field_label(translate("使用配置："))
         self.using_file_combobox.setFixedHeight(self.lineedit_height)
         self.using_file_combobox.setMinimumWidth(self.lineedit_width)
         vertical_line = QFrame()
@@ -154,9 +162,10 @@ class SequenceToolsBar(QWidget):
         return using_file_combobox_layout
 
     def create_mode_type_layout(self):
-        type_label = Label(" 型 号：")
-        type_label.setFixedHeight(self.label_height)
+        type_label = self._field_label(translate(" 型 号："))
         self.lineedit_type.setFixedHeight(self.lineedit_height)
+        if english_active():
+            self.lineedit_type.setMinimumWidth(self.lineedit_width)
         self.lineedit_type.setAlignment(Qt.AlignCenter)
         vertical_line = QFrame()
         vertical_line.setFrameShape(QFrame.VLine)
@@ -188,8 +197,7 @@ class SequenceToolsBar(QWidget):
         return barcode_scanner_layout
 
     def create_mode_count_layout(self):
-        label_count = Label(" 计 数：")
-        label_count.setFixedHeight(self.label_height)
+        label_count = self._field_label(translate(" 计 数："))
         self.lineedit_count.setFixedHeight(self.lineedit_height)
         self.lineedit_count.setAlignment(Qt.AlignCenter)
         vertical_line = QFrame()

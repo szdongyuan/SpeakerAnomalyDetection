@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QSplitter,
 )
+from base.language_manager import translate
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.excel_result_exporter import (
     ExportResult,
@@ -93,9 +94,9 @@ from ui.ui_src import ui_resources
 def _show_uncalibrated_microphone_warning(parent, text, logger=None):
     message_box = MessageBox(parent)
     message_box.setIcon(MessageBox.Warning)
-    message_box.setWindowTitle("提示")
+    message_box.setWindowTitle(translate("提示"))
     message_box.setText(text)
-    check_box = CheckBox("不在提示")
+    check_box = CheckBox(translate("不在提示"))
     message_box.setCheckBox(check_box)
     message_box.exec_()
     if check_box.isChecked():
@@ -122,7 +123,7 @@ def _clear_wav_calibration_runtime_state(data_struct) -> None:
 
 
 def _missing_file_calibration_warning_text():
-    return "该音频文件未包含有效校准数据，分析结果仅供参考。"
+    return translate("该音频文件未包含有效校准数据，分析结果仅供参考。")
 
 
 def _clear_sequence_stimulus_runtime_state(
@@ -237,6 +238,7 @@ class SequenceWindow(QWidget):
         # True while a record run is still processing (record -> analysis -> save -> count updates).
         # Used to prevent starting a new recording before the full workflow completes.
         self._record_workflow_busy = False
+        self.analysis_active = False
         self._barcode_scanner_box_enabled_before_recording = None
         self.audio_devices_available = True
         self.audio_devices_unavailable_message = ""
@@ -348,10 +350,8 @@ class SequenceWindow(QWidget):
         if not self.sequence_config and not self._missing_config_prompted:
             MessageBox.warning(
                 self,
-                "提示",
-                "当前未找到可用配置文件。\n"
-                "请在上方【使用配置】下拉框中选择配置；\n"
-                "如无可选项，请到【功能-测试队列】中保存或导入配置。",
+                translate("提示"),
+                translate("当前未找到可用配置文件。\n请在上方【使用配置】下拉框中选择配置；\n如无可选项，请到【功能-测试队列】中保存或导入配置。"),
             )
             self._missing_config_prompted = True
 
@@ -397,17 +397,16 @@ class SequenceWindow(QWidget):
 
     def _get_mode_display_name(self, mode: str) -> str:
         mode_names = {
-            "RECORD_ONLY": "仅录制",
-            "PLAY_AND_RECORD": "播放录制",
-            "IMPORT_AUDIO": "导入音频",
-            "IMPORT_STIMULUS_AUDIO": "导入激励与音频",
+            "RECORD_ONLY": translate("仅录制"),
+            "PLAY_AND_RECORD": translate("播放录制"),
+            "IMPORT_AUDIO": translate("导入音频"),
+            "IMPORT_STIMULUS_AUDIO": translate("导入激励与音频"),
         }
         return mode_names.get(mode, mode or "未配置")
 
     def _show_external_trigger_mode_warning(self, trigger_source: str, current_mode: str) -> None:
         text = (
-            f"当前工作模式为 {current_mode}，不支持{trigger_source}启动工作流。\n"
-            f"仅【仅录制】和【播放录制】模式支持该功能。"
+            translate("当前工作模式为 {0}，不支持{1}启动工作流。\n仅【仅录制】和【播放录制】模式支持该功能。").format(current_mode, translate(trigger_source))
         )
         msg_box = self._external_trigger_mode_warning_box
         if msg_box is not None and msg_box.isVisible():
@@ -417,7 +416,7 @@ class SequenceWindow(QWidget):
 
         msg_box = MessageBox(self)
         msg_box.setIcon(MessageBox.Warning)
-        msg_box.setWindowTitle("提示")
+        msg_box.setWindowTitle(translate("提示"))
         msg_box.setText(text)
         msg_box.setStandardButtons(MessageBox.Ok)
         msg_box.finished.connect(lambda *_: setattr(self, "_external_trigger_mode_warning_box", None))
@@ -486,13 +485,13 @@ class SequenceWindow(QWidget):
 
     def _validate_import_stimulus_analysis_readiness(self):
         readiness_message = (
-            "分析参考激励尚未就绪或采样率与导入音频不一致，请检查激励配置后重试。"
+            translate("分析参考激励尚未就绪或采样率与导入音频不一致，请检查激励配置后重试。")
         )
         if not (
             SequenceWindow._has_imported_recording_runtime_state(self)
             and SequenceWindow._has_import_stimulus_runtime_reference(self)
         ):
-            MessageBox.warning(self, "提示", readiness_message)
+            MessageBox.warning(self, translate("提示"), readiness_message)
             return False
 
         stimulus_info = self.data_struct.stimulus_info
@@ -501,21 +500,20 @@ class SequenceWindow(QWidget):
             total_time,
             (int, float, np.integer, np.floating),
         ):
-            MessageBox.warning(self, "提示", readiness_message)
+            MessageBox.warning(self, translate("提示"), readiness_message)
             return False
 
         total_time = float(total_time)
         if not np.isfinite(total_time) or total_time <= 0:
-            MessageBox.warning(self, "提示", readiness_message)
+            MessageBox.warning(self, translate("提示"), readiness_message)
             return False
 
         stimulus_length = round(total_time * int(stimulus_info["sample_rate"]))
         if int(self.data_struct.audio_lenth) != stimulus_length:
             MessageBox.warning(
                 self,
-                "音频长度校验失败",
-                f"导入音频长度({self.data_struct.audio_lenth})\n"
-                f"与激励信号长度({stimulus_length})不一致！无法分析！",
+                translate("音频长度校验失败"),
+                translate("导入音频长度({0})\n与激励信号长度({1})不一致！无法分析！").format(self.data_struct.audio_lenth, stimulus_length),
             )
             return False
         return True
@@ -538,13 +536,13 @@ class SequenceWindow(QWidget):
         except Exception as exc:
             _clear_data_struct_stimulus_runtime_state(self.data_struct, clear_sample_rate=False)
             self.data_btn.setEnabled(False)
-            MessageBox.warning(self, "提示", f"加载分析参考激励失败: {str(exc)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败: {0}").format(str(exc)[:200]))
             return False
 
         if not reference_ready:
             _clear_data_struct_stimulus_runtime_state(self.data_struct, clear_sample_rate=False)
             self.data_btn.setEnabled(False)
-            MessageBox.warning(self, "提示", "加载分析参考激励失败，请检查激励配置。")
+            MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败，请检查激励配置。"))
             return False
 
         _commit_analysis_reference_state(self.data_struct, staged_reference)
@@ -617,7 +615,7 @@ class SequenceWindow(QWidget):
                 self.count_board.set_test_available(bool(can_output), reason or "")
         except Exception:
             if self.count_board:
-                self.count_board.set_test_available(False, "无法判定是否具备OK/NG输出能力")
+                self.count_board.set_test_available(False, translate("无法判定是否具备OK/NG输出能力"))
 
     def update_v2pa_factor(self):
         self.v2pa_factor = None
@@ -695,7 +693,7 @@ class SequenceWindow(QWidget):
         cfg = self.analysis_config or {}
         seq = cfg.get("display_sequence") or []
         if not isinstance(seq, list) or len(seq) == 0:
-            return False, "当前配置未选择任何分析项"
+            return False, translate("当前配置未选择任何分析项")
 
         candidates = []
         for key in seq:
@@ -712,7 +710,7 @@ class SequenceWindow(QWidget):
 
         if candidates:
             return True, ""
-        return False, "当前配置未启用阈值对比，无法产出OK/NG"
+        return False, translate("当前配置未启用阈值对比，无法产出OK/NG")
 
     def set_member_connect(self):
         self.player_btn.clicked.connect(lambda: self.on_clicked_player_btn())
@@ -1214,21 +1212,17 @@ class SequenceWindow(QWidget):
             return True
 
         if retry_hint is None:
-            retry_hint = "请检查当前 SN 内容或切换正确规则后重试。"
+            retry_hint = translate("请检查当前 SN 内容或切换正确规则后重试。")
 
-        sn_display = sn_text if sn_text else "（空）"
+        sn_display = sn_text if sn_text else translate("（空）")
         self.default_logger.warning(
             "SN regex validation failed. "
             f"rule={selected_rule['name']}, pattern={selected_rule['pattern']}, sn={sn_text}"
         )
         MessageBox.warning(
             self,
-            "SN 正则校验失败",
-            f"当前 SN 内容不符合已启用规则：\n\n"
-            f"规则名称：{selected_rule['name']}\n"
-            f"规则表达式：{selected_rule['pattern']}\n"
-            f"{value_label}：{sn_display}\n\n"
-            f"{retry_hint}",
+            translate("SN 正则校验失败"),
+            translate("当前 SN 内容不符合已启用规则：\n\n规则名称：{0}\n规则表达式：{1}\n{2}：{3}\n\n{4}").format(selected_rule['name'], selected_rule['pattern'], value_label, sn_display, retry_hint),
         )
         return False
 
@@ -1288,12 +1282,8 @@ class SequenceWindow(QWidget):
             chars_display = "  ".join(repr(ch) for ch in unique_chars)
             MessageBox.warning(
                 self,
-                "条形码包含特殊字符",
-                f"扫描到的内容包含无法用于文件名的特殊字符：\n\n"
-                f"    {chars_display}\n\n"
-                f"条形码内容：{barcode}\n\n"
-                f"请检查条形码内容，或使用不含特殊字符的条形码。\n"
-                f"关闭此窗口后可重新扫码。",
+                translate("条形码包含特殊字符"),
+                translate("扫描到的内容包含无法用于文件名的特殊字符：\n\n    {0}\n\n条形码内容：{1}\n\n请检查条形码内容，或使用不含特殊字符的条形码。\n关闭此窗口后可重新扫码。").format(chars_display, barcode),
             )
             self._clear_barcode_input_safely()
             self._sn_textchange_manual_guard = False
@@ -1302,8 +1292,8 @@ class SequenceWindow(QWidget):
 
         if not self._validate_sn_regex_before_start(
             barcode,
-            value_label="实际扫码内容",
-            retry_hint="请检查扫码内容或切换正确规则后重新扫码。",
+            value_label=translate("实际扫码内容"),
+            retry_hint=translate("请检查扫码内容或切换正确规则后重新扫码。"),
         ):
             self._clear_barcode_input_safely()
             self._sn_textchange_manual_guard = False
@@ -1377,11 +1367,11 @@ class SequenceWindow(QWidget):
         while True:
             # Show "saving" dialog
             saving_dialog = QDialog(self)
-            saving_dialog.setWindowTitle("正在保存")
+            saving_dialog.setWindowTitle(translate("正在保存"))
             saving_dialog.setWindowFlags(Qt.Dialog | Qt.CustomizeWindowHint | Qt.WindowTitleHint)
             saving_dialog.setFixedSize(250, 80)
             layout = QVBoxLayout(saving_dialog)
-            label = QLabel("正在保存数据，请稍候...")
+            label = QLabel(translate("正在保存数据，请稍候..."))
             label.setAlignment(Qt.AlignCenter)
             layout.addWidget(label)
             saving_dialog.show()
@@ -1399,10 +1389,10 @@ class SequenceWindow(QWidget):
 
             msg_box = MessageBox(self)
             msg_box.setIcon(MessageBox.Warning)
-            msg_box.setWindowTitle("Excel同步失败")
-            msg_box.setText("无法将数据同步到Excel文件，可能是文件被占用或权限不足。\n请关闭相关Excel文件后重试。")
-            retry_btn = msg_box.addButton("重试", MessageBox.AcceptRole)
-            msg_box.addButton("忽略", MessageBox.RejectRole)
+            msg_box.setWindowTitle(translate("Excel同步失败"))
+            msg_box.setText(translate("无法将数据同步到Excel文件，可能是文件被占用或权限不足。\n请关闭相关Excel文件后重试。"))
+            retry_btn = msg_box.addButton(translate("重试"), MessageBox.AcceptRole)
+            msg_box.addButton(translate("忽略"), MessageBox.RejectRole)
             msg_box.setDefaultButton(retry_btn)
             msg_box.exec_()
 
@@ -1771,15 +1761,15 @@ class SequenceWindow(QWidget):
             or self.data_struct.store_wave_data is None
             or len(self.data_struct.store_wave_data) == 0
         ):
-            MessageBox.warning(self, "警告", "请先录制声音！")
+            MessageBox.warning(self, translate("警告"), translate("请先录制声音！"))
             return
         if self.sequence_config:
             if self.sequence_config[0]["seq1"]["acq"]["mode"] == "IMPORT_AUDIO":
-                MessageBox.warning(self, "警告", "当前为导入音频模式，无需点击 OK/NG 按钮。")
+                MessageBox.warning(self, translate("警告"), translate("当前为导入音频模式，无需点击 OK/NG 按钮。"))
                 return
 
             if self.sequence_config[0]["seq1"]["acq"]["mode"] == "IMPORT_STIMULUS_AUDIO":
-                MessageBox.warning(self, "警告", "当前为导入激励信号与音频模式，无需点击 OK/NG 按钮。")
+                MessageBox.warning(self, translate("警告"), translate("当前为导入激励信号与音频模式，无需点击 OK/NG 按钮。"))
                 return
         self.update_audio_label_info()
         self._maybe_export_excel_results()
@@ -1864,10 +1854,8 @@ class SequenceWindow(QWidget):
         if not self.sequence_config:
             MessageBox.warning(
                 self,
-                "提示",
-                "未找到可用配置。\n"
-                "请先在上方【使用配置】下拉框中选择配置；\n"
-                "如无可选项，请到【功能-测试队列】中保存或导入配置。",
+                translate("提示"),
+                translate("未找到可用配置。\n请先在上方【使用配置】下拉框中选择配置；\n如无可选项，请到【功能-测试队列】中保存或导入配置。"),
             )
             return
         acq_mode = self.sequence_config[0]["seq1"]["acq"]["mode"]
@@ -1883,7 +1871,7 @@ class SequenceWindow(QWidget):
     def import_audio_and_analyze(self):
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择音频文件",
+            translate("选择音频文件"),
             DEFAULT_DIR + "audio_data/stored_data",
             "WAV Files (*.wav)",
         )
@@ -1895,11 +1883,11 @@ class SequenceWindow(QWidget):
             audio_multi, sample_rate = load_audio_preserve_rate(file_path, mono=False)
         except Exception:
             _clear_import_analysis_runtime_state(self)
-            MessageBox.warning(self, "提示", "导入音频失败，请重新选择音频文件。")
+            MessageBox.warning(self, translate("提示"), translate("导入音频失败，请重新选择音频文件。"))
             return
         if audio_multi is None or sample_rate is None:
             _clear_import_analysis_runtime_state(self)
-            MessageBox.warning(self, "提示", "导入音频失败，请重新选择音频文件。")
+            MessageBox.warning(self, translate("提示"), translate("导入音频失败，请重新选择音频文件。"))
             return
         try:
             wav_calibration_metadata = read_wav_calibration_metadata(
@@ -1915,7 +1903,7 @@ class SequenceWindow(QWidget):
         self.data_struct.wav_calibration_metadata_authoritative = True
         self.data_struct.wav_calibration_warning_shown = False
         if wav_calibration_metadata is None:
-            MessageBox.warning(self, "提示", _missing_file_calibration_warning_text())
+            MessageBox.warning(self, translate("提示"), _missing_file_calibration_warning_text())
             self.data_struct.wav_calibration_warning_shown = True
         audio_multi = np.asarray(audio_multi, dtype=np.float32)
         if audio_multi.ndim == 1:
@@ -1936,11 +1924,11 @@ class SequenceWindow(QWidget):
                 )
             except Exception as e:
                 _clear_import_analysis_runtime_state(self)
-                MessageBox.warning(self, "提示", f"加载分析参考激励失败: {str(e)[:200]}")
+                MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败: {0}").format(str(e)[:200]))
                 return
             if not reference_ready:
                 _clear_import_analysis_runtime_state(self)
-                MessageBox.warning(self, "提示", "加载分析参考激励失败，请检查激励配置。")
+                MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败，请检查激励配置。"))
                 return
         # Ensure subsequent exports (CSV/Excel) use this imported file as the current record id,
         # instead of accidentally reusing a stale `recorded_path` from previous recordings.
@@ -2127,7 +2115,7 @@ class SequenceWindow(QWidget):
 
         if self.clicked_player_flag is False:
             if self.tcp_flag and SequenceWindow.tcp_server.client_address is None:
-                MessageBox.warning(self, "提示", "TCP链接异常")
+                MessageBox.warning(self, translate("提示"), translate("TCP链接异常"))
                 return
 
         if self.analysis_window:
@@ -2149,19 +2137,17 @@ class SequenceWindow(QWidget):
         if not self.sequence_config:
             MessageBox.warning(
                 self,
-                "提示",
-                "未找到可用配置。\n"
-                "请先在上方【使用配置】下拉框中选择配置；\n"
-                "如无可选项，请到【功能-测试队列】中保存或导入配置。",
+                translate("提示"),
+                translate("未找到可用配置。\n请先在上方【使用配置】下拉框中选择配置；\n如无可选项，请到【功能-测试队列】中保存或导入配置。"),
             )
             return True
 
         if not getattr(self, "audio_devices_available", True):
             MessageBox.warning(
                 self,
-                "提示",
-                getattr(self, "audio_devices_unavailable_message", "")
-                or "音频设备不可用，请检查设备连接或在【硬件-硬件选择】中重新选择设备。",
+                translate("提示"),
+                translate(getattr(self, "audio_devices_unavailable_message", "") or "")
+                or translate("音频设备不可用，请检查设备连接或在【硬件-硬件选择】中重新选择设备。"),
             )
             return True
 
@@ -2181,23 +2167,23 @@ class SequenceWindow(QWidget):
         if speaker_required and not self.speaker:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return True
 
         sample_rate_result = _resolve_runtime_sample_rate_for_mode(self, acq_mode, acq_detail)
         if sample_rate_result is not None:
             if not sample_rate_result.ok:
-                MessageBox.warning(self, "提示", sample_rate_result.message)
+                MessageBox.warning(self, translate("提示"), sample_rate_result.message)
                 return True
             return False
 
         if not self.mic:
-            MessageBox.warning(self, "提示", "未找到麦克风，请在硬件中设置")
+            MessageBox.warning(self, translate("提示"), translate("未找到麦克风，请在硬件中设置"))
             return True
         if not self.speaker:
-            MessageBox.warning(self, "提示", "未找到扬声器，请在硬件中设置")
+            MessageBox.warning(self, translate("提示"), translate("未找到扬声器，请在硬件中设置"))
             return True
 
         return False
@@ -2243,7 +2229,7 @@ class SequenceWindow(QWidget):
         if result is not None:
             if not result.ok:
                 _clear_sequence_stimulus_runtime_state(self, clear_sample_rate=True)
-                MessageBox.warning(self, "提示", result.message)
+                MessageBox.warning(self, translate("提示"), result.message)
                 return None, None, None
             self.data_struct.sample_rate = result.sample_rate
         total_time = float(acq_detail.get("total_time", 5.0))
@@ -2258,7 +2244,7 @@ class SequenceWindow(QWidget):
         if acq_mode == "PLAY_AND_RECORD":
             preparation = self._prepare_output_calibration(acq_detail)
             if preparation.error:
-                MessageBox.warning(self, "提示", preparation.error)
+                MessageBox.warning(self, translate("提示"), preparation.error)
                 return None, None, None
             output_amplitude = preparation.amplitude
         stimulus_dict, recorded_dict = LoadUiConfig.get_rec_and_play_dict_base_sequence_dict(
@@ -2308,10 +2294,8 @@ class SequenceWindow(QWidget):
             if in_dev.get("hostapi") != out_dev.get("hostapi"):
                 MessageBox.warning(
                     self,
-                    "设备组合不支持",
-                    "播放+录制需要选择同一驱动类型（Host API）的输入/输出设备。\n"
-                    f"当前输入: {in_dev.get('name')} (hostapi={in_dev.get('hostapi')})\n"
-                    f"当前输出: {out_dev.get('name')} (hostapi={out_dev.get('hostapi')})",
+                    translate("设备组合不支持"),
+                    translate("播放+录制需要选择同一驱动类型（Host API）的输入/输出设备。\n当前输入: {0} (hostapi={1})\n当前输出: {2} (hostapi={3})").format(in_dev.get('name'), in_dev.get('hostapi'), out_dev.get('name'), out_dev.get('hostapi')),
                 )
                 return None, None, None
 
@@ -2461,7 +2445,7 @@ class SequenceWindow(QWidget):
         self._awaiting_ok_ng = False
         self._sn_clear_on_next_scan = False
         self.update_player_btn_is_paused()
-        MessageBox.warning(self, "提示", f"录音失败: {error}")
+        MessageBox.warning(self, translate("提示"), translate("录音失败: {0}").format(error))
 
     def _start_blocking_recording(self, stimulus_dict, recorded_dict, sample_rate):
         try:
@@ -2574,7 +2558,7 @@ class SequenceWindow(QWidget):
         if self.checked_work_status_message():
             return
         if is_replay and self.last_play_count is None:
-            MessageBox.warning(self, "提示", "请先进行录音")
+            MessageBox.warning(self, translate("提示"), translate("请先进行录音"))
             return
 
         if self.analysis_window:
@@ -2631,7 +2615,7 @@ class SequenceWindow(QWidget):
                         int(input_channels[0]), cache=self._polarity_setup_cache,
                     )
                 except (ValueError, OSError, KeyError, RuntimeError) as error:
-                    raise ValueError("极性检测" + ": " + reason_text(error)) from error
+                    raise ValueError(translate("极性检测") + ": " + translate(reason_text(error))) from error
         except Exception as e:
             self.default_logger.error(f"reset_work_pram_error: {e}")
             self._clear_pending_recorded_count()
@@ -2641,7 +2625,7 @@ class SequenceWindow(QWidget):
             self.data_btn.setEnabled(data_btn_was_enabled)
             self.replayer_btn.setEnabled(replayer_btn_was_enabled)
             self.update_player_btn_is_paused()
-            MessageBox.warning(self, "提示", f"初始化录音失败: {e}")
+            MessageBox.warning(self, translate("提示"), translate("初始化录音失败: {0}").format(e))
             return
 
         if stimulus_dict is None:
@@ -2670,7 +2654,7 @@ class SequenceWindow(QWidget):
                 self.data_btn.setEnabled(data_btn_was_enabled)
                 self.replayer_btn.setEnabled(replayer_btn_was_enabled)
                 self.update_player_btn_is_paused()
-                MessageBox.warning(self, "提示", f"启动录音失败: {e}")
+                MessageBox.warning(self, translate("提示"), translate("启动录音失败: {0}").format(e))
                 return
             # Return immediately - completion will be handled by _on_streaming_complete()
             # Note: Don't enable buttons yet, that happens in _on_streaming_complete()
@@ -2680,6 +2664,13 @@ class SequenceWindow(QWidget):
         return
 
     def run(self):
+        self.analysis_active = True
+        try:
+            return SequenceWindow._run_analysis(self)
+        finally:
+            self.analysis_active = False
+
+    def _run_analysis(self):
         """
         Executes the analysis tasks and displays the analysis windows.
 
@@ -2786,8 +2777,8 @@ class SequenceWindow(QWidget):
                 if self.mode == "RECORD_ONLY" and uncalibrated_raw_channels:
                     v2pa_warning_text = "\n".join(
                         [
-                            missing_calibration_message,
-                            "未校准通道：",
+                            translate(missing_calibration_message),
+                            translate("未校准通道："),
                             *(
                                 f"• {format_input_channel_label(raw_channel)}"
                                 for raw_channel in uncalibrated_raw_channels
@@ -2796,10 +2787,10 @@ class SequenceWindow(QWidget):
                         ]
                     )
                 elif len(messages) == 1:
-                    v2pa_warning_text = messages[0]
+                    v2pa_warning_text = translate(messages[0])
                 else:
                     v2pa_warning_text = "\n".join(
-                        f"• {message}" for message in messages
+                        f"• {translate(message)}" for message in messages
                     )
                 _show_uncalibrated_microphone_warning(
                     self,
@@ -2814,13 +2805,13 @@ class SequenceWindow(QWidget):
                         f"• {message}" for message in remaining_messages
                     )
                 if v2pa_warning_text:
-                    MessageBox.warning(self, "提示", v2pa_warning_text)
+                    MessageBox.warning(self, translate("提示"), v2pa_warning_text)
             for instance in self.analysis_window:
                 # Bind this instance to its analysis item key (used for geometry restore/persist)
                 instance_key = getattr(instance, "_sequence_analysis_key", None)
                 mismatch_info = getattr(instance, "_channel_mismatch_info", None)
                 if getattr(instance, "_channel_mismatch", False):
-                    self._show_channel_mismatch_warning(instance_key or "分析项", mismatch_info=mismatch_info)
+                    self._show_channel_mismatch_warning(instance_key or translate("分析项"), mismatch_info=mismatch_info)
                     continue
                 if hasattr(instance, "calculate_spl"):
                     result = instance.calculate_spl()
@@ -2905,7 +2896,7 @@ class SequenceWindow(QWidget):
                 # Test mode: decide label from analysis_result_dict summary and auto-finalize.
                 can_output, _reason = self._can_output_ok_ng()
                 if not can_output:
-                    MessageBox.warning(self, "提示", "当前配置无法产出 OK/NG 汇总结果，无法执行测试模式自动判定。")
+                    MessageBox.warning(self, translate("提示"), translate("当前配置无法产出 OK/NG 汇总结果，无法执行测试模式自动判定。"))
                 else:
                     _passed, label = self._summarize_ok_ng()
                     try:
@@ -3265,9 +3256,9 @@ class SequenceWindow(QWidget):
             # If there are failures, show retry dialog
             msg_box = MessageBox(self)
             msg_box.setIcon(MessageBox.Warning)
-            msg_box.setWindowTitle("数据保存失败")
+            msg_box.setWindowTitle(translate("数据保存失败"))
             msg_box.setText(
-                "无法保存数据到文件，可能是文件被占用、保存目录不可达或权限不足。\n请检查保存目录或关闭相关文件后重试。"
+                translate("无法保存数据到文件，可能是文件被占用、保存目录不可达或权限不足。\n请检查保存目录或关闭相关文件后重试。")
             )
             try:
                 if failed_exports:
@@ -3277,8 +3268,8 @@ class SequenceWindow(QWidget):
                     msg_box.setInformativeText("\n".join(detail_lines))
             except Exception:
                 pass
-            retry_btn = msg_box.addButton("重试", MessageBox.AcceptRole)
-            msg_box.addButton("忽略", MessageBox.RejectRole)
+            retry_btn = msg_box.addButton(translate("重试"), MessageBox.AcceptRole)
+            msg_box.addButton(translate("忽略"), MessageBox.RejectRole)
             msg_box.setDefaultButton(retry_btn)
             msg_box.exec_()
 
@@ -3304,16 +3295,12 @@ class SequenceWindow(QWidget):
 
         detail_text = ""
         if err is not None:
-            detail_text = f"\n\n详细信息: {err}"
+            detail_text = translate("\n\n详细信息: {0}").format(err)
 
         MessageBox.warning(
             self,
-            "通道配置不匹配",
-            f"{analysis_name} 配置通道与本次录制通道不一致。\n"
-            f"当前配置通道: {configured_channel_text}\n"
-            f"本次录制通道: {active_channels_text}\n"
-            f"请在分析参数中重新选择通道后再分析。"
-            f"{detail_text}",
+            translate("通道配置不匹配"),
+            translate("{0} 配置通道与本次录制通道不一致。\n当前配置通道: {1}\n本次录制通道: {2}\n请在分析参数中重新选择通道后再分析。{3}").format(analysis_name, configured_channel_text, active_channels_text, detail_text),
         )
 
     def instance_analysis_class(self, key, type, params):
@@ -3327,7 +3314,7 @@ class SequenceWindow(QWidget):
         use_analysis_v2pa_batch = analysis_v2pa_batch is not None and type not in {"PD", "PM", "ED"}
         v2pa_warning_callback = getattr(self, "_analysis_v2pa_warning_callback", None)
         if v2pa_warning_callback is None:
-            v2pa_warning_callback = lambda msg: MessageBox.warning(self, "提示", msg)
+            v2pa_warning_callback = lambda msg: MessageBox.warning(self, translate("提示"), msg)
         analysis_channel_config = params if isinstance(params, dict) else {}
         if type == "ED":
             head = analysis_channel_config.get("head")
@@ -3738,7 +3725,7 @@ class SequenceWindow(QWidget):
         """
         Adds file to the using file combobox.
         """
-        selected_key = None
+        selected_index = None
         using_path = self.registry.get("using_config_path")
 
         keys = [k for k in (self.registry or {}).keys() if k != "using_config_path"]
@@ -3757,20 +3744,18 @@ class SequenceWindow(QWidget):
             value = self.registry.get(key)
             if not isinstance(value, str) or (value and not os.path.exists(value)):
                 continue
-            self.using_file_combobox.addItem(key, value)
+            label = translate(key) if key == "默认配置" else key
+            self.using_file_combobox.addItem(label, value)
             visible_count += 1
             if using_path and value == using_path:
-                selected_key = key
+                selected_index = visible_count - 1
 
         if visible_count == 0:
-            self.using_file_combobox.addItem("无配置", None)
-            selected_key = "无配置"
+            self.using_file_combobox.addItem(translate("无配置"), None)
 
         # Select the item matching the current using_config_path (if any)
-        if selected_key:
-            idx = self.using_file_combobox.findText(selected_key)
-            if idx >= 0:
-                self.using_file_combobox.setCurrentIndex(idx)
+        if selected_index is not None:
+            self.using_file_combobox.setCurrentIndex(selected_index)
 
     def on_using_file_combobox_changed(self, text):
         """
@@ -3780,7 +3765,7 @@ class SequenceWindow(QWidget):
         # `text` may temporarily be empty which would otherwise resolve to None.
         if self.player_status_flag:
             self.restore_previous_configuration()
-            MessageBox.warning(self, "警告", "正在录音，请稍后...")
+            MessageBox.warning(self, translate("警告"), translate("正在录音，请稍后..."))
             return
 
         path = None
@@ -3863,10 +3848,8 @@ class SequenceWindow(QWidget):
             ):
                 MessageBox.warning(
                     self,
-                    "提示",
-                    "当前未找到可用配置文件。\n"
-                    "请在上方【使用配置】下拉框中选择配置；\n"
-                    "如无可选项，请到【功能-测试队列】中保存或导入配置。",
+                    translate("提示"),
+                    translate("当前未找到可用配置文件。\n请在上方【使用配置】下拉框中选择配置；\n如无可选项，请到【功能-测试队列】中保存或导入配置。"),
                 )
                 self._missing_config_prompted = True
 

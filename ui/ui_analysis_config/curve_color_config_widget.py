@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from base.language_manager import translate
 from consts.acoustic_analysis.curve_style_consts import (
     CURVE_COLOR_FIELDS,
     LOWER_LIMIT_COLOR,
@@ -38,8 +39,8 @@ class PresetColorDialog(QDialog):
         self.selected_color = current_color
         self._current_color = current_color
         self._color_buttons = {}
-        self._color_names = {color: name for name, color in PRESET_CURVE_COLORS}
-        self.setWindowTitle("选择预设颜色")
+        self._color_names = {color: translate(name) for name, color in PRESET_CURVE_COLORS}
+        self.setWindowTitle(translate("选择预设颜色"))
         self.setModal(True)
         self._init_ui()
 
@@ -47,8 +48,8 @@ class PresetColorDialog(QDialog):
         layout = QVBoxLayout(self)
         self.palette_layout = self._create_palette_layout()
         layout.addLayout(self.palette_layout)
-        self.cancel_button = PushButton("取消", self)
-        self.confirm_button = PushButton("确认", self)
+        self.cancel_button = PushButton(translate("取消"), self)
+        self.confirm_button = PushButton(translate("确认"), self)
         self.confirm_button.setDefault(True)
         self.cancel_button.clicked.connect(self.reject)
         self.confirm_button.clicked.connect(self.accept)
@@ -62,7 +63,7 @@ class PresetColorDialog(QDialog):
     def _create_palette_layout(self):
         grid = QGridLayout()
         grid.setSpacing(5)
-        for index, (name, color) in enumerate(PRESET_CURVE_COLORS):
+        for index, (color, name) in enumerate(self._color_names.items()):
             button = self._create_color_button(name, color)
             grid.addWidget(button, index // 8, index % 8)
         return grid
@@ -79,7 +80,7 @@ class PresetColorDialog(QDialog):
 
     def _apply_button_state(self, button, name, color, is_selected):
         button.setText("✓" if is_selected else "")
-        button.setToolTip(f"{name} {color}" + ("（当前选择）" if is_selected else ""))
+        button.setToolTip(f"{name} {color}" + (translate("（当前选择）") if is_selected else ""))
         button.setProperty("selectedColor", is_selected)
         button.setStyleSheet(self._color_button_stylesheet(color, is_selected))
 
@@ -185,7 +186,7 @@ class CurveColorConfigWidget(QWidget):
 
     def _create_expand_button(self):
         button = QToolButton(self)
-        button.setText("曲线颜色设置")
+        button.setText(translate("曲线颜色设置"))
         button.setCheckable(True)
         button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         button.setCursor(Qt.PointingHandCursor)
@@ -199,8 +200,8 @@ class CurveColorConfigWidget(QWidget):
         layout.setContentsMargins(16, 2, 0, 0)
         layout.setSpacing(10)
         for key, label in CURVE_COLOR_FIELDS:
-            layout.addLayout(self._create_color_row(key, label))
-        layout.addWidget(self._create_label("示意预览", True))
+            layout.addLayout(self._create_color_row(key, translate(label)))
+        layout.addWidget(self._create_label(translate("示意预览"), True))
         self.preview_widget = CurveColorPreviewWidget(self._colors, content_widget)
         layout.addWidget(self.preview_widget)
         return content_widget
@@ -238,7 +239,7 @@ class CurveColorConfigWidget(QWidget):
         button = QPushButton(self)
         button.setFixedSize(72, 30)
         button.setCursor(Qt.PointingHandCursor)
-        button.setToolTip("点击选择预设颜色")
+        button.setToolTip(translate("点击选择预设颜色"))
         button.clicked.connect(partial(self._choose_color, key))
         self._color_buttons[key] = button
         self._update_button(key)
@@ -264,7 +265,7 @@ class CurveColorConfigWidget(QWidget):
     def _update_button(self, key):
         color = self._colors[key]
         button = self._color_buttons[key]
-        button.setAccessibleName(f"{dict(CURVE_COLOR_FIELDS)[key]} {color}")
+        button.setAccessibleName(f"{translate(dict(CURVE_COLOR_FIELDS)[key])} {color}")
         button.setStyleSheet(
             f"""
             QPushButton {{

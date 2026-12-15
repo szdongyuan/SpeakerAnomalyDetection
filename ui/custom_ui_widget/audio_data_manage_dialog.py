@@ -34,6 +34,7 @@ from re import fullmatch
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout
 
+from base.language_manager import translate
 from base.log_manager import LogManager
 from base.recording_management import RecordingManager
 from consts import error_code
@@ -61,7 +62,7 @@ class AudioDataManageDialog(DataManageDialog):
         self.packaging_progress = None
         self.is_hide_select_not_label = hide_select_not_label
 
-        self.all_selected_checkbox = CheckBox("全选")
+        self.all_selected_checkbox = CheckBox(translate("全选"))
 
         self.init_ui_layout(0, 7, [])
 
@@ -71,7 +72,7 @@ class AudioDataManageDialog(DataManageDialog):
 
     def init_base_ui(self):
         self.set_checkable_of_column([0])
-        self.set_h_header(["", "文件名称", "产品型号", "音频标签", "采样率", "录音时间", "激励信号"])
+        self.set_h_header(["", translate("文件名称"), translate("产品型号"), translate("音频标签"), translate("采样率"), translate("录音时间"), translate("激励信号")])
         self.verticalHeader().setVisible(False)
 
         self.set_top_layout()
@@ -81,7 +82,7 @@ class AudioDataManageDialog(DataManageDialog):
         self.set_select_wave_num_text(0)
 
     def set_top_layout(self):
-        filter_btn = PushButton(" 筛  选 ")
+        filter_btn = PushButton(translate(" 筛  选 "))
 
         self.all_selected_checkbox.clicked.connect(self.on_all_selected_changed)
         filter_btn.clicked.connect(self.on_click_filter_btn)
@@ -201,7 +202,7 @@ class AudioDataManageDialog(DataManageDialog):
             totle_num = len(self.filter_audio_data)
         elif not self.is_filter_flag:
             totle_num = len(self.all_audio_data)
-        text = "已选择 %s 个文件, 共 %s 个文件"
+        text = translate("已选择 %s 个文件, 共 %s 个文件")
         self.set_select_data_num_text(text, (select_num, totle_num))
 
     def on_row_checkbox_toggled(self, item, is_checked):
@@ -260,7 +261,7 @@ class FilterAudioDialog(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("筛选")
+        self.setWindowTitle(translate("筛选"))
         self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
         self.resize(300, 300)
 
@@ -281,7 +282,7 @@ class FilterAudioDialog(QDialog):
         self.setLayout(layout)
 
     def set_date_filter_groupbox(self):
-        date_groupbox = GroupBox("日期")
+        date_groupbox = GroupBox(translate("日期"))
         data_filter_combobox = ComboBox()
         data_filter_combobox.setEditable(True)
         data_filter_combobox.addItem("ALL")
@@ -302,7 +303,7 @@ class FilterAudioDialog(QDialog):
         return date_groupbox
 
     def set_sample_rate_filter_groupbox(self):
-        sample_rate_groupbox = GroupBox("采样率")
+        sample_rate_groupbox = GroupBox(translate("采样率"))
         select_44100_check_box = CheckBox("44100")
         select_48000_check_box = CheckBox("48000")
 
@@ -324,10 +325,10 @@ class FilterAudioDialog(QDialog):
         return sample_rate_groupbox
 
     def set_label_filter_groupbox(self):
-        label_filter_groupbox = GroupBox("标签")
+        label_filter_groupbox = GroupBox(translate("标签"))
         self.select_ok_check_box = CheckBox("OK")
         self.select_ng_check_box = CheckBox("NG")
-        self.select_not_label_check_box = CheckBox("未标记")
+        self.select_not_label_check_box = CheckBox(translate("未标记"))
 
         self.select_ng_check_box.toggled.connect(self.select_ng_check_box_toggled)
         self.select_ok_check_box.toggled.connect(self.select_ok_check_box_toggled)
@@ -361,7 +362,7 @@ class FilterAudioDialog(QDialog):
             self.select_not_label_check_box.show()
 
     def create_product_model_filter_groupbox(self):
-        product_model_filter_groupbox = GroupBox("产品型号")
+        product_model_filter_groupbox = GroupBox(translate("产品型号"))
         product_model_combobox = ComboBox()
         product_model_combobox.setEditable(True)
         product_model_combobox.addItem("ALL")
@@ -381,9 +382,9 @@ class FilterAudioDialog(QDialog):
         return product_model_filter_groupbox
 
     def create_btn_layout(self):
-        ok_btn = PushButton(" 确  认 ")
+        ok_btn = PushButton(translate(" 确  认 "))
         ok_btn.clicked.connect(self.on_click_ok_btn)
-        cancel_btn = PushButton(" 取  消 ")
+        cancel_btn = PushButton(translate(" 取  消 "))
         cancel_btn.clicked.connect(self.on_click_cancel_btn)
         a = PushButton()
         a.setVisible(False)
@@ -420,7 +421,7 @@ class FilterAudioDialog(QDialog):
         else:
             if self.filter_sample_rate_num == 1:
                 sender.setChecked(True)
-                MessageBox.warning(self, "提示", "请至少选择一个采样率")
+                MessageBox.warning(self, translate("提示"), translate("请至少选择一个采样率"))
             else:
                 self.select_sample_rate.remove(44100)
                 self.filter_sample_rate_num -= 1
@@ -434,7 +435,7 @@ class FilterAudioDialog(QDialog):
         else:
             if self.filter_sample_rate_num == 1:
                 sender.setChecked(True)
-                MessageBox.warning(self, "提示", "请至少选择一个采样率")
+                MessageBox.warning(self, translate("提示"), translate("请至少选择一个采样率"))
             else:
                 self.select_sample_rate.remove(48000)
                 self.filter_sample_rate_num -= 1
@@ -448,7 +449,7 @@ class FilterAudioDialog(QDialog):
         else:
             if self.filter_label_num == 1:
                 sender.setChecked(True)
-                MessageBox.warning(self, "提示", "请至少选择一个标签")
+                MessageBox.warning(self, translate("提示"), translate("请至少选择一个标签"))
             else:
                 self.select_labels.remove("NG")
                 self.filter_label_num -= 1
@@ -462,7 +463,7 @@ class FilterAudioDialog(QDialog):
         else:
             if self.filter_label_num == 1:
                 sender.setChecked(True)
-                MessageBox.warning(self, "提示", "请至少选择一个标签")
+                MessageBox.warning(self, translate("提示"), translate("请至少选择一个标签"))
             else:
                 self.select_labels.remove("OK")
                 self.filter_label_num -= 1
@@ -476,7 +477,7 @@ class FilterAudioDialog(QDialog):
         else:
             if self.filter_label_num == 1:
                 sender.setChecked(True)
-                MessageBox.warning(self, "提示", "请至少选择一个标签")
+                MessageBox.warning(self, translate("提示"), translate("请至少选择一个标签"))
             else:
                 self.select_labels.remove("not_labeled")
                 self.filter_label_num -= 1
@@ -494,7 +495,7 @@ class FilterAudioDialog(QDialog):
             return True
         reg = r"\d{4}-\d{2}-\d{2}"
         if not fullmatch(reg, input_str):
-            MessageBox.warning(self, "警告", "时间格式错误，请检查输入!")
+            MessageBox.warning(self, translate("警告"), translate("时间格式错误，请检查输入!"))
             return False
         return True
 

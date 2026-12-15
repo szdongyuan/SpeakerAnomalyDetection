@@ -2,6 +2,7 @@ import re
 from typing import List, Optional
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QSizePolicy, QWidget
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 
 # 确保这里导入的是你项目中正确的 ThresholdConfigWidget 路径
@@ -46,7 +47,7 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def init_ui(self):
         # --- 窗口基本设置 ---
-        self.setWindowTitle("FBA 分析配置")
+        self.setWindowTitle(translate("FBA 分析配置"))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -68,14 +69,15 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
         # =========================================================
         # 1. 频段划分策略 (GroupBox)
         # =========================================================
-        strategy_group = GroupBox("频段划分策略")
+        strategy_group = GroupBox(translate("频段划分策略"))
         strategy_layout = QVBoxLayout()
 
         # 1.1 策略选择下拉框
         row_strat = QHBoxLayout()
-        row_strat.addWidget(Label("划分策略:"))
+        row_strat.addWidget(Label(translate("划分策略:")))
         self.strategy_combo = ComboBox()
-        self.strategy_combo.addItems(self.STRATEGY_LABELS)
+        for strategy in self.STRATEGY_LABELS:
+            self.strategy_combo.addItem(translate(strategy), strategy)
         self._init_strategy_combo()
         self.strategy_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         row_strat.addWidget(self.strategy_combo, 1)  # 1代表拉伸因子，让下拉框尽可能宽
@@ -85,7 +87,7 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
         self.bandwidth_widget = QWidget()
         bw_layout = QHBoxLayout(self.bandwidth_widget)
         bw_layout.setContentsMargins(0, 0, 0, 0)
-        bw_layout.addWidget(Label("频段宽度:"))
+        bw_layout.addWidget(Label(translate("频段宽度:")))
         self.bandwidth_spin = DoubleSpinBox()
         self.bandwidth_spin.setRange(10, 5000)
         self.bandwidth_spin.setDecimals(0)
@@ -98,12 +100,12 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
         self.custom_widget = QWidget()
         cust_layout = QVBoxLayout(self.custom_widget)
         cust_layout.setContentsMargins(0, 0, 0, 0)
-        cust_help = Label("格式: f_low, f_high [, label] (每行一条)")
+        cust_help = Label(translate("格式: f_low, f_high [, label] (每行一条)"))
         cust_help.setObjectName("custhelp")
         cust_help.set_font_size(12)
         cust_layout.addWidget(cust_help)
         self.custom_bands_edit = PlainTextEdit()
-        self.custom_bands_edit.setPlaceholderText("示例:\n20, 200, Low\n200, 1000, Mid")
+        self.custom_bands_edit.setPlaceholderText(translate("示例:\n20, 200, Low\n200, 1000, Mid"))
         self.custom_bands_edit.setPlainText(self.load_config.get("custom_bands_text", ""))
         self.custom_bands_edit.setMaximumHeight(80)  # 限制高度，防止占用过多空间
         cust_layout.addWidget(self.custom_bands_edit)
@@ -115,10 +117,10 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
         # =========================================================
         # 2. 频率范围 (GroupBox)
         # =========================================================
-        range_group = GroupBox("分析频率范围")
+        range_group = GroupBox(translate("分析频率范围"))
         range_layout = QHBoxLayout()
 
-        range_layout.addWidget(Label("最低:"))
+        range_layout.addWidget(Label(translate("最低:")))
         self.f_min_spin = DoubleSpinBox()
         self.f_min_spin.setRange(1, 20000)
         self.f_min_spin.setDecimals(0)
@@ -128,7 +130,7 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
 
         range_layout.addSpacing(20)  # 中间加点间距
 
-        range_layout.addWidget(Label("最高:"))
+        range_layout.addWidget(Label(translate("最高:")))
         self.f_max_spin = DoubleSpinBox()
         self.f_max_spin.setRange(100, 48000)
         self.f_max_spin.setDecimals(0)
@@ -162,18 +164,19 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_semantic_section("judgment", widget=self.threshold_widget)
 
         # --- 信号连接 ---
-        self.strategy_combo.currentTextChanged.connect(self._on_strategy_changed)
+        self.strategy_combo.currentIndexChanged.connect(self._on_strategy_changed)
 
         # --- 初始化界面状态 ---
-        self._on_strategy_changed(self.strategy_combo.currentText())
+        self._on_strategy_changed()
 
     def _init_strategy_combo(self):
         val = self.load_config.get("band_strategy", "1/3 倍频程")
-        idx = self.strategy_combo.findText(val)
+        idx = self.strategy_combo.findData(val)
         self.strategy_combo.setCurrentIndex(idx if idx >= 0 else 0)
 
-    def _on_strategy_changed(self, text):
+    def _on_strategy_changed(self):
         """根据选择的策略，显隐对应的参数控件"""
+        text = self.strategy_combo.currentData()
         is_equal = text == "等宽"
         is_custom = text == "自定义"
 
@@ -213,37 +216,37 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
                     if len(parts) >= 3:
                         label = " ".join(parts[2:]).strip() or None
                 else:
-                    raise ValueError(f"无法解析行: {raw!r}")
+                    raise ValueError(translate("无法解析行: {0!r}").format(raw))
 
                 if not (fl > 0 and fh > 0):
-                    raise ValueError(f"频率必须为正数: {raw!r}")
+                    raise ValueError(translate("频率必须为正数: {0!r}").format(raw))
                 if not (fh > fl):
-                    raise ValueError(f"频段上限必须大于下限: {raw!r}")
+                    raise ValueError(translate("频段上限必须大于下限: {0!r}").format(raw))
                 edges.append((fl, fh, label))
             except Exception:
-                raise ValueError(f"格式错误: {raw!r}")
+                raise ValueError(translate("格式错误: {0!r}").format(raw))
 
         edges.sort(key=lambda x: x[0])
         for i in range(1, len(edges)):
             if edges[i][0] < edges[i - 1][1]:
-                raise ValueError("自定义频段不允许重叠，请检查相邻频段边界。")
+                raise ValueError(translate("自定义频段不允许重叠，请检查相邻频段边界。"))
         return edges
 
     def _validate_custom_bands_if_needed(self) -> bool:
-        if self.strategy_combo.currentText() != "自定义":
+        if self.strategy_combo.currentData() != "自定义":
             return True
         try:
             edges = self._parse_custom_bands_text(self.custom_bands_edit.toPlainText())
             if not edges:
-                raise ValueError("请至少输入一个频段。")
+                raise ValueError(translate("请至少输入一个频段。"))
             return True
         except Exception as e:
-            MessageBox.warning(self, "提示", f"自定义频段格式错误：{str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("自定义频段格式错误：{0}").format(str(e)[:200]))
             return False
 
     def get_default_config(self):
         config = {
-            "band_strategy": self.strategy_combo.currentText(),
+            "band_strategy": self.strategy_combo.currentData(),
             "f_min": int(self.f_min_spin.value()),
             "f_max": int(self.f_max_spin.value()),
             "bandwidth": int(self.bandwidth_spin.value()),
@@ -251,7 +254,7 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
             if self.show_channel_selector and hasattr(self, "channel_selector")
             else int(self.load_config.get("analysis_channel", 0) or 0),
         }
-        if self.strategy_combo.currentText() == "自定义":
+        if self.strategy_combo.currentData() == "自定义":
             config["custom_bands_text"] = self.custom_bands_edit.toPlainText()
 
         config.update(self.weighting_selector.get_config())

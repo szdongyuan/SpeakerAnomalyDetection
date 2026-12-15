@@ -1,8 +1,12 @@
 import sys
 
-from PyQt5.QtCore import QThread, QFile, QTextStream
+from PyQt5.QtCore import QProcess, QThread, QFile, QTextStream
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication
+
+from base.language_manager import RESTART_EXIT_CODE, install_language, translate
+
+
 class MainWindowLauncher(object):
     def __init__(self):
         from consts.running_consts import APP_DISPLAY_NAME
@@ -10,7 +14,7 @@ class MainWindowLauncher(object):
         from ui.ui_src import ui_resources
         self.app = QApplication.instance() or QApplication(sys.argv)
         self.app.setApplicationName(APP_DISPLAY_NAME)
-        self.app.setApplicationDisplayName(APP_DISPLAY_NAME)
+        self.app.setApplicationDisplayName(translate(APP_DISPLAY_NAME))
         self.app.setWindowIcon(QIcon(":/ui/icon/ting.ico"))
         qss = self.load_qss()
         self.app.setStyleSheet(qss)
@@ -44,7 +48,7 @@ class MainWindowLauncher(object):
 
     def run(self):
         self.loader_thread.start()
-        sys.exit(self.app.exec())
+        return self.app.exec()
 
     def on_loader_finished(self):
         from ui.custom_ui_widget.widgets import MessageBox
@@ -55,15 +59,29 @@ class MainWindowLauncher(object):
             self.window = MainWindow()
             self.window.show()
         except Exception as e:
-            msg = f"主界面启动失败：{str(e)}"
-            MessageBox.critical(None, "错误", msg)
+            msg = translate("主界面启动失败：{0}").format(str(e))
+            MessageBox.critical(None, translate("错误"), msg)
             sys.exit(1)
 
     def on_error(self, msg):
         from ui.custom_ui_widget.widgets import MessageBox
-        self.splash.lab.setText(f"启动失败")
-        MessageBox.critical(self.splash, "错误", msg)
+        self.splash.lab.setText(translate("启动失败"))
+        MessageBox.critical(self.splash, translate("错误"), msg)
         sys.exit(1)
+
+
+def _finish_session(result):
+    """Restart only after the event loop has ended and deployment locks are released."""
+    if result != RESTART_EXIT_CODE:
+        return result or 0
+    from pathlib import Path
+    from ui.custom_ui_widget.widgets import MessageBox
+
+    arguments = [] if getattr(sys, "frozen", False) else [str(Path(__file__).resolve())]
+    if QProcess.startDetached(sys.executable, arguments):
+        return 0
+    MessageBox.warning(None, translate("重启失败"), translate("语言设置已保存，请手动重新打开软件。"))
+    return 1
 
 
 def main():
@@ -83,13 +101,15 @@ def main():
         if "--smoke-test" in sys.argv:
             from tools.frozen_smoke import run
             return run()
-        MainWindowLauncher().run()
-        return 0
+        app = QApplication.instance() or QApplication(sys.argv)
+        install_language(app)
+        return _finish_session(MainWindowLauncher().run())
     if "--smoke-test" in sys.argv:
         from tools.deployment_smoke import run
         return run()
     from PyQt5.QtWidgets import QMessageBox
     app = QApplication.instance() or QApplication(sys.argv)
+    install_language(app)
     lock = None
     try:
         from base.deployment.ui import open_deployment
@@ -102,11 +122,11 @@ def main():
         if install_setup:
             return 0
         if "--configure-deployment" in sys.argv:
-            QMessageBox.information(None, "部署配置", "业务数据和账号数据库已就绪，可以正常启动程序。")
+            QMessageBox.information(None, translate("部署配置"), translate("业务数据和账号数据库已就绪，可以正常启动程序。"))
             return 0
-        MainWindowLauncher().run()
+        result = MainWindowLauncher().run()
     except Exception as exc:
-        QMessageBox.critical(None, "部署检查失败", f"{exc}\n\n请保留原数据，按部署说明检查或重新运行安装包完成配置。")
+        QMessageBox.critical(None, translate("部署检查失败"), translate("{0}\n\n请保留原数据，按部署说明检查或重新运行安装包完成配置。").format(exc))
         try:
             from consts.app_paths import AppPaths
             from base.deployment.state import atomic_json
@@ -117,7 +137,7 @@ def main():
     finally:
         if lock is not None:
             lock.close()
-    return 0
+    return _finish_session(result)
 
 
 if __name__ == "__main__":

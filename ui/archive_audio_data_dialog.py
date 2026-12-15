@@ -11,6 +11,7 @@ from PyQt5.QtGui import QStandardItem, QBrush, QColor
 from PyQt5.QtWidgets import QProgressDialog, QFileDialog, QApplication, QWidget, QHBoxLayout
 from scipy.io import wavfile as scipy_wavfile
 
+from base.language_manager import translate
 from base.audio_sample_rate import resolve_output_sample_rate
 from base.file_ops import FileOps
 from base.log_manager import LogManager
@@ -35,8 +36,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.page_jump_btn = None
         self._pagination_row_widget = None
         self._play_btn_col = 6
-        self._play_text = "\u64ad\u653e"
-        self._stop_text = "\u505c\u6b62"
+        self._play_text = translate("播放")
+        self._stop_text = translate("停止")
         self._is_desc_order = False
         self._play_col_debounce_ms = 250
         self._play_col_last_action_ts = 0.0
@@ -60,17 +61,17 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._playback_poll_timer.setInterval(150)
         self._playback_poll_timer.timeout.connect(self._on_playback_poll_timeout)
         # removed blink/flash logic for play column
-        self.order_btn = PushButton(" 倒  序 ")
-        self.package_delete_btn = PushButton(" 打包并删除 ")
-        self.package_btn = PushButton(" 打  包 ")
-        self.delete_btn = PushButton(" 删  除 ")
-        self.prev_page_btn = PushButton(" 上一页 ")
-        self.next_page_btn = PushButton(" 下一页 ")
+        self.order_btn = PushButton(translate(" 倒  序 "))
+        self.package_delete_btn = PushButton(translate(" 打包并删除 "))
+        self.package_btn = PushButton(translate(" 打  包 "))
+        self.delete_btn = PushButton(translate(" 删  除 "))
+        self.prev_page_btn = PushButton(translate(" 上一页 "))
+        self.next_page_btn = PushButton(translate(" 下一页 "))
         self.page_status_label = Label()
         self.page_jump_spinbox = SpinBox()
-        self.page_jump_btn = PushButton(" 跳  转 ")
+        self.page_jump_btn = PushButton(translate(" 跳  转 "))
 
-        self.set_h_header(["", "文件名称", "产品型号", "音频标签", "采样率", "录音时间", "播放"])
+        self.set_h_header(["", translate("文件名称"), translate("产品型号"), translate("音频标签"), translate("采样率"), translate("录音时间"), translate("播放")])
 
         # 而是在模型里放“播放/停止”文本项，并用 view.clicked 响应点击。
         self.data_view.clicked.connect(self._on_data_view_clicked)
@@ -90,7 +91,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._on_play_button_clicked(index.row())
 
     def init_ui(self):
-        self.setWindowTitle("音频数据管理")
+        self.setWindowTitle(translate("音频数据管理"))
 
         self.set_bottom_layout()
         self._setup_status_row_with_remaining_label()
@@ -170,7 +171,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         return product_model_set, record_date_set
 
     def set_bottom_layout(self):
-        all_show_btn = PushButton("全部显示")
+        all_show_btn = PushButton(translate("全部显示"))
 
         all_show_btn.clicked.connect(self.show_all_wave)
         self.order_btn.clicked.connect(self.on_clicked_order_btn)
@@ -212,9 +213,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         pagination_layout.setContentsMargins(0, 0, 0, 0)
         pagination_layout.addWidget(self.page_status_label)
         pagination_layout.addStretch()
-        pagination_layout.addWidget(Label("跳转到"))
+        pagination_layout.addWidget(Label(translate("跳转到")))
         pagination_layout.addWidget(self.page_jump_spinbox)
-        pagination_layout.addWidget(Label("页"))
+        pagination_layout.addWidget(Label(translate("页")))
         pagination_layout.addWidget(self.page_jump_btn)
         pagination_layout.addSpacing(12)
         pagination_layout.addWidget(self.prev_page_btn)
@@ -264,11 +265,11 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.remaining_time_label.hide()
 
     def _set_remaining_label_seconds(self, seconds: int):
-        self.remaining_time_label.setText(f"正在播放-剩余时长：{self._format_hhmmss(seconds)}")
+        self.remaining_time_label.setText(translate("正在播放-剩余时长：{0}").format(self._format_hhmmss(seconds)))
         self.remaining_time_label.show()
 
     def _update_order_button_text(self):
-        self.order_btn.setText(" 正  序 " if self._is_desc_order else " 倒  序 ")
+        self.order_btn.setText(translate(" 正  序 ") if self._is_desc_order else translate(" 倒  序 "))
 
     def _get_active_audio_data(self):
         return self.filter_audio_data if self.is_filter_flag else self.all_audio_data
@@ -369,7 +370,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         page_count = self._get_page_count()
         has_multiple_pages = len(self._get_active_audio_data()) > self.PAGE_SIZE
         if self.page_status_label is not None:
-            self.page_status_label.setText(f"第 {self._current_page_index + 1} / {page_count} 页")
+            self.page_status_label.setText(translate("第 {0} / {1} 页").format(self._current_page_index + 1, page_count))
         if self.page_jump_spinbox is not None:
             old_is_blocked = self.page_jump_spinbox.blockSignals(True)
             try:
@@ -408,7 +409,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         page_number = self.page_jump_spinbox.value() if self.page_jump_spinbox is not None else 1
         page_count = self._get_page_count()
         if page_number < 1 or page_number > page_count:
-            MessageBox.warning(self, "提示", "请输入有效页码")
+            MessageBox.warning(self, translate("提示"), translate("请输入有效页码"))
             self._update_page_buttons()
             return
         self._current_page_index = page_number - 1
@@ -598,10 +599,10 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
     def _show_switch_playback_blocked_popup(self):
         msg_box = MessageBox(self)
-        msg_box.setWindowTitle("提示")
-        msg_box.setText("当前有音频正在播放，请先停止后再播放其他音频。")
+        msg_box.setWindowTitle(translate("提示"))
+        msg_box.setText(translate("当前有音频正在播放，请先停止后再播放其他音频。"))
         msg_box.setIcon(MessageBox.NoIcon)
-        msg_box.addButton("确定", MessageBox.AcceptRole)
+        msg_box.addButton(translate("确定"), MessageBox.AcceptRole)
         msg_box.exec_()
 
     def _clear_playing_state(self):
@@ -625,9 +626,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         file_name = "audio_data_export_%s" % datetime.now().strftime("%Y%m%d")
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "选择保存位置",
+            translate("选择保存位置"),
             os.path.join(model_consts.STORED_PACKAGE_PATH, file_name),
-            "压缩文件 (*.zip)",
+            translate("压缩文件 (*.zip)"),
         )
         if not file_path:
             return None
@@ -725,45 +726,45 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         failure_report_zip_name=None,
     ):
         if database_package_error:
-            title = "打包失败"
+            title = translate("打包失败")
             lines = [
-                "数据库快照写入失败，未删除任何音频或数据库记录。",
-                "错误信息：%s" % str(database_package_error)[:120],
+                translate("数据库快照写入失败，未删除任何音频或数据库记录。"),
+                translate("错误信息：%s") % str(database_package_error)[:120],
             ]
         elif archive_finalize_error:
-            title = "打包并删除异常"
+            title = translate("打包并删除异常")
             if packaged_deleted:
                 lines = [
-                    "压缩包最终写入失败，压缩包可能不完整或不可用。",
-                    "已删除源文件：%s 个" % len(packaged_deleted),
-                    "数据库删除：0 条（数据库记录已保留）",
+                    translate("压缩包最终写入失败，压缩包可能不完整或不可用。"),
+                    translate("已删除源文件：%s 个") % len(packaged_deleted),
+                    translate("数据库删除：0 条（数据库记录已保留）"),
                 ]
             else:
                 lines = [
-                    "压缩包创建或写入失败，未删除任何源音频。",
-                    "数据库删除：0 条（数据库记录已保留）",
+                    translate("压缩包创建或写入失败，未删除任何源音频。"),
+                    translate("数据库删除：0 条（数据库记录已保留）"),
                 ]
         else:
-            title = "打包并删除结果"
+            title = translate("打包并删除结果")
             lines = [
-                "打包并删除完成",
-                "成功打包并删除原文件：%s 个" % len(packaged_deleted),
-                "数据库删除：%s 条" % db_deleted_count,
+                translate("打包并删除完成"),
+                translate("成功打包并删除原文件：%s 个") % len(packaged_deleted),
+                translate("数据库删除：%s 条") % db_deleted_count,
             ]
         if package_failed:
-            lines.append("打包失败：%s 个" % len(package_failed))
+            lines.append(translate("打包失败：%s 个") % len(package_failed))
         if source_delete_failed:
-            lines.append("原文件删除失败：%s 个" % len(source_delete_failed))
+            lines.append(translate("原文件删除失败：%s 个") % len(source_delete_failed))
         if db_delete_error:
-            lines.append("数据库删除失败：%s" % str(db_delete_error)[:120])
+            lines.append(translate("数据库删除失败：%s") % str(db_delete_error)[:120])
         if failure_report_zip_name:
-            lines.append("失败清单已加入压缩包：%s" % failure_report_zip_name)
+            lines.append(translate("失败清单已加入压缩包：%s") % failure_report_zip_name)
         if failure_report_path:
-            lines.append("失败清单已保存：%s" % failure_report_path)
+            lines.append(translate("失败清单已保存：%s") % failure_report_path)
         if failure_report_error:
-            lines.append("失败清单保存失败：%s" % str(failure_report_error)[:120])
+            lines.append(translate("失败清单保存失败：%s") % str(failure_report_error)[:120])
         if failure_report_zip_error:
-            lines.append("失败清单加入压缩包失败：%s" % str(failure_report_zip_error)[:120])
+            lines.append(translate("失败清单加入压缩包失败：%s") % str(failure_report_zip_error)[:120])
 
         msg_box = MessageBox(self)
         msg_box.setIcon(MessageBox.Information)
@@ -781,18 +782,18 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
     ):
         if not package_failed and not failure_report_error and not failure_report_zip_error:
             return
-        lines = ["打包完成", "打包失败：%s 个" % len(package_failed)]
+        lines = [translate("打包完成"), translate("打包失败：%s 个") % len(package_failed)]
         if failure_report_zip_name:
-            lines.append("失败清单已加入压缩包：%s" % failure_report_zip_name)
+            lines.append(translate("失败清单已加入压缩包：%s") % failure_report_zip_name)
         if failure_report_path:
-            lines.append("失败清单已保存：%s" % failure_report_path)
+            lines.append(translate("失败清单已保存：%s") % failure_report_path)
         if failure_report_error:
-            lines.append("失败清单保存失败：%s" % str(failure_report_error)[:120])
+            lines.append(translate("失败清单保存失败：%s") % str(failure_report_error)[:120])
         if failure_report_zip_error:
-            lines.append("失败清单加入压缩包失败：%s" % str(failure_report_zip_error)[:120])
+            lines.append(translate("失败清单加入压缩包失败：%s") % str(failure_report_zip_error)[:120])
         msg_box = MessageBox(self)
         msg_box.setIcon(MessageBox.Information)
-        msg_box.setWindowTitle("打包结果")
+        msg_box.setWindowTitle(translate("打包结果"))
         msg_box.setText("\n".join(lines))
         msg_box.exec_()
 
@@ -819,7 +820,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         try:
             row_path = self._resolve_row_file_path(row)
             if not row_path:
-                MessageBox.warning(self, "提示", "未找到该行对应音频文件路径")
+                MessageBox.warning(self, translate("提示"), translate("未找到该行对应音频文件路径"))
                 self._clear_playing_state()
                 return
 
@@ -837,7 +838,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
             code, msg = self._start_resolved_audio_playback(row_path)
             if code != error_code.OK:
-                MessageBox.warning(self, "提示", msg)
+                MessageBox.warning(self, translate("提示"), msg)
                 self._clear_playing_state()
                 return
 
@@ -859,7 +860,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if self.speaker is None:
             return (
                 error_code.INVALID_PLAY,
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
         raw_device = self.speaker.get("index") if isinstance(self.speaker, dict) else None
         if isinstance(raw_device, bool):
@@ -876,7 +877,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if device is None or device < 0:
             return (
                 error_code.INVALID_PLAY,
-                "输出设备信息无效，请在硬件管理中重新选择设备。",
+                translate("输出设备信息无效，请在硬件管理中重新选择设备。"),
             )
         result = resolve_output_sample_rate(self.speaker)
         if not result.ok:
@@ -904,7 +905,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._update_current_playing_remaining_text()
 
     def _warn_cannot_close_while_playing(self):
-        MessageBox.warning(self, "提示", "正在播放，请先停止播放后再退出")
+        MessageBox.warning(self, translate("提示"), translate("正在播放，请先停止播放后再退出"))
 
     def on_clicked_package_delete_btn(self):
         selected_audio_data = list(self.select_wave_data.values())
@@ -922,8 +923,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         db_snapshot_path = os.path.join(DEFAULT_DIR, "database/audio_data.db")
         db_delete_step_count = max(1, (selected_count + 499) // 500)
         progress_total = 1 + selected_count + db_delete_step_count + 1
-        package_delete_progress = QProgressDialog("正在打包并删除音频数据...", None, 0, progress_total, self)
-        package_delete_progress.setWindowTitle("打包并删除进度")
+        package_delete_progress = QProgressDialog(translate("正在打包并删除音频数据..."), None, 0, progress_total, self)
+        package_delete_progress.setWindowTitle(translate("打包并删除进度"))
         package_delete_progress.setWindowModality(Qt.WindowModal)
         package_delete_progress.setWindowFlags(package_delete_progress.windowFlags() & ~Qt.WindowCloseButtonHint)
         package_delete_progress.show()
@@ -956,7 +957,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                             db_snapshot_path,
                             FileOps.get_zip_arcname(db_snapshot_path, base_dir=DEFAULT_DIR),
                         )
-                        update_package_delete_progress(1, "已写入数据库快照")
+                        update_package_delete_progress(1, translate("已写入数据库快照"))
                     except Exception as e:
                         database_package_error = e
                         self.logger.error(e)
@@ -981,7 +982,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                             if index % 100 == 0 or index == selected_count:
                                 update_package_delete_progress(
                                     1 + index,
-                                    f"正在打包并删除源文件... {index}/{selected_count}",
+                                    translate("正在打包并删除源文件... {0}/{1}").format(index, selected_count),
                                 )
             except Exception as e:
                 if database_package_error is None:
@@ -998,7 +999,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                         batch_index = min(db_delete_step_count, (processed_count + 499) // 500)
                         update_package_delete_progress(
                             db_progress_base + batch_index,
-                            f"正在删除数据库记录... {processed_count}/{total_count}",
+                            translate("正在删除数据库记录... {0}/{1}").format(processed_count, total_count),
                         )
 
                     code, result = self.recording_manager.delete_audio_at_id_list(
@@ -1009,7 +1010,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                         self.logger.info("success delete audio with package delete workflow")
                         update_package_delete_progress(
                             progress_total - 1,
-                            "正在刷新列表...",
+                            translate("正在刷新列表..."),
                         )
                         self._refresh_after_audio_data_deleted(will_delete_in_db_list)
                     else:
@@ -1017,15 +1018,15 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                         self.logger.error(result)
                         update_package_delete_progress(
                             progress_total - 1,
-                            "数据库记录删除失败",
+                            translate("数据库记录删除失败"),
                         )
                 else:
                     update_package_delete_progress(
                         progress_total - 1,
-                        "无可删除的数据库记录",
+                        translate("无可删除的数据库记录"),
                     )
 
-                update_package_delete_progress(progress_total, "打包并删除完成")
+                update_package_delete_progress(progress_total, translate("打包并删除完成"))
         finally:
             package_delete_progress.close()
 
@@ -1073,10 +1074,10 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._stop_playback_if_needed()
         if not self.select_wave_data:
             msg_box = MessageBox(self)
-            msg_box.setWindowTitle("提示")
-            msg_box.setText("您未选择任何音频进行导出，程序将仅导出数据库，是否确定？")
-            confirm_btn = msg_box.addButton(" 确  认 ", MessageBox.AcceptRole)
-            cancel_btn = msg_box.addButton(" 取  消 ", MessageBox.RejectRole)
+            msg_box.setWindowTitle(translate("提示"))
+            msg_box.setText(translate("您未选择任何音频进行导出，程序将仅导出数据库，是否确定？"))
+            confirm_btn = msg_box.addButton(translate(" 确  认 "), MessageBox.AcceptRole)
+            cancel_btn = msg_box.addButton(translate(" 取  消 "), MessageBox.RejectRole)
             msg_box.exec_()
             if msg_box.clickedButton() != confirm_btn:
                 return
@@ -1087,8 +1088,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
         file_path_list = [i[1] for i in self.select_wave_data.values()]
         file_path_list.append("database/audio_data.db")
-        self.packaging_progress = QProgressDialog("正在打包...", None, 0, len(file_path_list), self)
-        self.packaging_progress.setWindowTitle("打包进度")
+        self.packaging_progress = QProgressDialog(translate("正在打包..."), None, 0, len(file_path_list), self)
+        self.packaging_progress.setWindowTitle(translate("打包进度"))
         self.packaging_progress.setWindowModality(Qt.WindowModal)
         self.packaging_progress.setWindowFlags(self.packaging_progress.windowFlags() & ~Qt.WindowCloseButtonHint)
         self.packaging_progress.show()
@@ -1146,8 +1147,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
         batch_count = max(1, (selected_count + 499) // 500)
         progress_total = selected_count + batch_count + 4
-        delete_progress = QProgressDialog("正在删除音频数据...", None, 0, progress_total, self)
-        delete_progress.setWindowTitle("删除进度")
+        delete_progress = QProgressDialog(translate("正在删除音频数据..."), None, 0, progress_total, self)
+        delete_progress.setWindowTitle(translate("删除进度"))
         delete_progress.setWindowModality(Qt.WindowModal)
         delete_progress.setWindowFlags(delete_progress.windowFlags() & ~Qt.WindowCloseButtonHint)
         delete_progress.show()
@@ -1175,11 +1176,11 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                         os.remove(file_path)
                         will_delete_in_db_list.append(value[0])
                     except Exception as e:
-                        MessageBox.warning(self, "警告", "%s" % str(e)[:40])
+                        MessageBox.warning(self, translate("警告"), "%s" % str(e)[:40])
                 else:
                     will_delete_in_db_list.append(value[0])
                 if index % 100 == 0 or index == selected_count:
-                    update_delete_progress(index, f"正在处理文件... {index}/{selected_count}")
+                    update_delete_progress(index, translate("正在处理文件... {0}/{1}").format(index, selected_count))
 
             db_progress_base = selected_count
             db_batch_count = max(1, (len(will_delete_in_db_list) + 499) // 500)
@@ -1188,7 +1189,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 batch_index = min(db_batch_count, (processed_count + 499) // 500)
                 update_delete_progress(
                     db_progress_base + batch_index,
-                    f"正在删除数据库记录... {processed_count}/{total_count}",
+                    translate("正在删除数据库记录... {0}/{1}").format(processed_count, total_count),
                 )
 
             code, result = self.recording_manager.delete_audio_at_id_list(
@@ -1198,24 +1199,24 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 self.logger.info("success delete audio with will_delete_in_db_list")
             else:
                 self.logger.error(result)
-                MessageBox.warning(self, "警告", result)
+                MessageBox.warning(self, translate("警告"), result)
                 return
 
-            update_delete_progress(selected_count + db_batch_count + 1, "正在更新选择状态...")
+            update_delete_progress(selected_count + db_batch_count + 1, translate("正在更新选择状态..."))
             self._selected_audio_data_by_id.clear()
             self._rebuild_select_wave_data()
             self.delete_audio_data_with_id(will_delete_in_db_list)
             self._clamp_current_page()
 
-            update_delete_progress(selected_count + db_batch_count + 2, "正在更新筛选条件...")
+            update_delete_progress(selected_count + db_batch_count + 2, translate("正在更新筛选条件..."))
             self.update_filter_sets_after_deletion()
 
-            update_delete_progress(selected_count + db_batch_count + 3, "正在刷新列表...")
+            update_delete_progress(selected_count + db_batch_count + 3, translate("正在刷新列表..."))
             self.load_audio_data_to_view()
             self.set_select_wave_num_text(len(self.select_wave_data))
             self._rebuild_play_buttons()
 
-            update_delete_progress(progress_total, "删除完成")
+            update_delete_progress(progress_total, translate("删除完成"))
         finally:
             delete_progress.close()
 

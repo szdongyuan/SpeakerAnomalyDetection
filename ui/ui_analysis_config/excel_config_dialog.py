@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from base.language_manager import translate
 from base.excel_export_selection import (
     available_excel_outputs,
     normalize_save_item_outputs,
@@ -38,6 +39,7 @@ from ui.custom_ui_widget.widgets import (
     SpinBox,
     TreeWidget,
 )
+from ui.sequence.item_labels import analysis_display_name
 from ui.ui_analysis_config.common_widgets import SemanticAnalysisConfigDialogBase
 
 
@@ -82,47 +84,47 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_semantic_section("output", widget=output_widget)
 
     def _create_excel_save_group(self):
-        basic_box = GroupBox("Excel 保存设置")
+        basic_box = GroupBox(translate("Excel 保存设置"))
         basic_layout = QVBoxLayout()
 
         # Save directory
         dir_layout = QHBoxLayout()
-        dir_layout.addWidget(Label("保存目录:"))
+        dir_layout.addWidget(Label(translate("保存目录:")))
         self.save_dir_edit = LineEdit()
         self.save_dir_edit.setText(self.load_config.get("save_dir") or "")
         self.save_dir_edit.editingFinished.connect(self.on_save_dir_editing_finished)
-        browse_btn = PushButton("浏览…")
+        browse_btn = PushButton(translate("浏览…"))
         browse_btn.clicked.connect(self.on_browse_dir)
         dir_layout.addWidget(self.save_dir_edit)
         dir_layout.addWidget(browse_btn)
         basic_layout.addLayout(dir_layout)
 
         # Optional: add product model as a subdirectory under save_dir
-        self.add_model_dir_chk = CheckBox("根据型号分类")
+        self.add_model_dir_chk = CheckBox(translate("根据型号分类"))
         self.add_model_dir_chk.setChecked(bool(self.load_config.get("add_model_dir", False)))
         basic_layout.addWidget(self.add_model_dir_chk)
 
         # File base name
         name_layout = QHBoxLayout()
-        name_layout.addWidget(Label("文件名:"))
+        name_layout.addWidget(Label(translate("文件名:")))
         self.file_base_edit = LineEdit()
         self.file_base_edit.setText(self.load_config.get("file_base") or "analysis_results")
         name_layout.addWidget(self.file_base_edit)
         basic_layout.addLayout(name_layout)
 
         # Append date
-        self.append_date_chk = CheckBox("文件名添加日期(每日新建)")
+        self.append_date_chk = CheckBox(translate("文件名添加日期(每日新建)"))
         self.append_date_chk.setChecked(bool(self.load_config.get("add_date", True)))
         basic_layout.addWidget(self.append_date_chk)
 
         # Runtime file lock (CSV spool + daily XLSX)
-        self.lock_files_chk = CheckBox("运行中锁定CSV/Excel文件")
+        self.lock_files_chk = CheckBox(translate("运行中锁定CSV/Excel文件"))
         self.lock_files_chk.setChecked(bool(self.load_config.get("lock_files", True)))
         basic_layout.addWidget(self.lock_files_chk)
 
         # Max points
         max_points_layout = QHBoxLayout()
-        max_points_layout.addWidget(Label("最大保存点数:"))
+        max_points_layout.addWidget(Label(translate("最大保存点数:")))
         self.max_points_spin = SpinBox()
         self.max_points_spin.setRange(10, 16382)  # Excel max columns 16384, reserve 2 cols for SN/日期
         self.max_points_spin.setValue(int(self.load_config.get("max_points", 2000) or 2000))
@@ -130,7 +132,7 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         basic_layout.addLayout(max_points_layout)
 
         csv_decimal_places_layout = QHBoxLayout()
-        csv_decimal_places_layout.addWidget(Label("CSV 数据小数位数:"))
+        csv_decimal_places_layout.addWidget(Label(translate("CSV 数据小数位数:")))
         self.csv_decimal_places_spin = SpinBox()
         self.csv_decimal_places_spin.setRange(
             MIN_CSV_DECIMAL_PLACES,
@@ -153,12 +155,12 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         basic_layout.addLayout(csv_decimal_places_layout)
 
         # Item selection
-        select_box = GroupBox("选择需要保存的分析项")
+        select_box = GroupBox(translate("选择需要保存的分析项"))
         select_layout = QVBoxLayout()
 
         btn_row = QHBoxLayout()
-        select_all_btn = PushButton("全选")
-        clear_all_btn = PushButton("全不选")
+        select_all_btn = PushButton(translate("全选"))
+        clear_all_btn = PushButton(translate("全不选"))
         select_all_btn.clicked.connect(self.on_select_all)
         clear_all_btn.clicked.connect(self.on_clear_all)
         btn_row.addWidget(select_all_btn)
@@ -180,9 +182,9 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         self.output_tree.setSelectionMode(TreeWidget.NoSelection)
 
         output_labels = {
-            EXCEL_OUTPUT_TEST_CURVE: "测试曲线",
+            EXCEL_OUTPUT_TEST_CURVE: translate("测试曲线"),
             EXCEL_OUTPUT_MARGIN: "Margin",
-            EXCEL_OUTPUT_DEVIATION: "偏差曲线",
+            EXCEL_OUTPUT_DEVIATION: translate("偏差曲线"),
         }
         for name in available_items:
             item_config = analysis_config.get(name, {})
@@ -196,7 +198,7 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
             if not supported_outputs:
                 continue
 
-            root = QTreeWidgetItem([name])
+            root = QTreeWidgetItem([analysis_display_name(name, item_config.get("type"))])
             root.setFlags(root.flags() | Qt.ItemIsUserCheckable)
             self.output_tree.addTopLevelItem(root)
             children: dict[str, QTreeWidgetItem] = {}
@@ -223,28 +225,28 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         return basic_box
 
     def _create_mes_save_group(self):
-        mes_box = GroupBox("MES 保存设置")
+        mes_box = GroupBox(translate("MES 保存设置"))
         mes_layout = QVBoxLayout()
 
-        self.mes_chk = CheckBox("保存MES结果")
+        self.mes_chk = CheckBox(translate("保存MES结果"))
         self.mes_chk.setChecked(bool(self.load_config.get("save_mes_enabled", False)))
         mes_layout.addWidget(self.mes_chk)
 
         mes_dir_layout = QHBoxLayout()
-        mes_dir_layout.addWidget(Label("MES目录:"))
+        mes_dir_layout.addWidget(Label(translate("MES目录:")))
         self.mes_file_base_edit = LineEdit()
         if "mes_file_base" in self.load_config:
             self.mes_file_base_edit.setText(self.load_config.get("mes_file_base") or "")
         else:
             self.mes_file_base_edit.setText("D:/dataMES")
-        mes_browse_btn = PushButton("浏览…")
+        mes_browse_btn = PushButton(translate("浏览…"))
         mes_browse_btn.clicked.connect(self.on_browse_mes_dir)
         mes_dir_layout.addWidget(self.mes_file_base_edit)
         mes_dir_layout.addWidget(mes_browse_btn)
         mes_layout.addLayout(mes_dir_layout)
 
         mes_name_layout = QHBoxLayout()
-        mes_name_layout.addWidget(Label("MES文件名:"))
+        mes_name_layout.addWidget(Label(translate("MES文件名:")))
         self.mes_file_name_edit = LineEdit()
         if "mes_file_name" in self.load_config:
             self.mes_file_name_edit.setText(self.load_config.get("mes_file_name") or "")
@@ -278,14 +280,14 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         init_dir = self.save_dir_edit.text().strip()
         if not init_dir:
             init_dir = os.path.join(DEFAULT_DIR, "audio_data")
-        path = QFileDialog.getExistingDirectory(self, "选择保存目录", init_dir)
+        path = QFileDialog.getExistingDirectory(self, translate("选择保存目录"), init_dir)
         if path:
             self.save_dir_edit.setText(path)
             self.on_save_dir_editing_finished()
 
     def on_browse_mes_dir(self):
         init_dir = self.mes_file_base_edit.text().strip() or "D:/dataMES"
-        path = QFileDialog.getExistingDirectory(self, "选择MES保存目录", init_dir)
+        path = QFileDialog.getExistingDirectory(self, translate("选择MES保存目录"), init_dir)
         if path:
             self.mes_file_base_edit.setText(path)
 
@@ -306,7 +308,7 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
             if drive:
                 root = drive + os.sep
                 if not os.path.exists(root):
-                    return False, f"保存目录不可达：{root} 不存在或未映射"
+                    return False, translate("保存目录不可达：{0} 不存在或未映射").format(root)
         except Exception:
             pass
 
@@ -314,12 +316,12 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
             try:
                 os.makedirs(path, exist_ok=True)
             except Exception as e:
-                return False, f"保存目录不可达或无权限：\n{path}\n{e}"
+                return False, translate("保存目录不可达或无权限：\n{0}\n{1}").format(path, e)
             try:
                 if not os.path.isdir(path):
-                    return False, f"保存目录不是有效文件夹：\n{path}"
+                    return False, translate("保存目录不是有效文件夹：\n{0}").format(path)
             except Exception:
-                return False, f"保存目录不可达：\n{path}"
+                return False, translate("保存目录不可达：\n{0}").format(path)
 
         return True, ""
 
@@ -327,23 +329,23 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         raw = "" if text is None else str(text)
         trimmed = raw.strip()
         if not trimmed:
-            return False, "MES 文件名不能为空"
+            return False, translate("MES 文件名不能为空")
         if raw[-1] in {" ", "."}:
-            return False, "MES 文件名不能以空格或点结尾"
+            return False, translate("MES 文件名不能以空格或点结尾")
         if any(ord(ch) < 32 for ch in raw):
-            return False, "MES 文件名不能包含控制字符"
+            return False, translate("MES 文件名不能包含控制字符")
         drive, _tail = os.path.splitdrive(raw)
         if drive:
-            return False, "MES 文件名不能包含盘符或绝对路径"
+            return False, translate("MES 文件名不能包含盘符或绝对路径")
         if trimmed in {".", ".."}:
-            return False, "MES 文件名不能包含路径"
+            return False, translate("MES 文件名不能包含路径")
         if any(ch in raw for ch in '<>:"/\\|?*'):
-            return False, "MES 文件名不能包含非法字符"
+            return False, translate("MES 文件名不能包含非法字符")
         normalized_basename = trimmed.split(".", 1)[0].rstrip(" .").upper()
         if os.path.basename(raw) != raw:
-            return False, "MES 文件名不能包含路径"
+            return False, translate("MES 文件名不能包含路径")
         if any(sep in raw for sep in ("/", "\\")):
-            return False, "MES 文件名不能包含路径"
+            return False, translate("MES 文件名不能包含路径")
         return True, ""
 
     def _validate_mes_config(self) -> tuple[bool, str]:
@@ -353,7 +355,7 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         mes_file_base = self.mes_file_base_edit.text()
         mes_file_name = self.mes_file_name_edit.text()
         if not mes_file_base:
-            return False, "MES 保存目录不能为空"
+            return False, translate("MES 保存目录不能为空")
         ok, msg = self._validate_save_dir_text(mes_file_base, create=True)
         if not ok:
             return False, msg
@@ -363,7 +365,7 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
         ok, msg = self._validate_save_dir_text(self.save_dir_edit.text(), create=False)
         if ok:
             return
-        MessageBox.warning(self, "保存目录不可用", msg)
+        MessageBox.warning(self, translate("保存目录不可用"), msg)
 
     def on_select_all(self):
         self._set_all_output_children(Qt.Checked)
@@ -410,9 +412,9 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def create_btn(self):
         btn_layout = QHBoxLayout()
-        default_btn = PushButton("设为默认")
+        default_btn = PushButton(translate("设为默认"))
         default_btn.clicked.connect(self.on_default_btn_clicked)
-        ok_btn = PushButton("确定")
+        ok_btn = PushButton(translate("确定"))
         ok_btn.clicked.connect(self.on_click_ok_btn)
         btn_layout.addWidget(default_btn)
         btn_layout.addStretch()
@@ -458,11 +460,11 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
     def on_default_btn_clicked(self):
         ok, msg = self._validate_save_dir_text(self.save_dir_edit.text(), create=True)
         if not ok:
-            MessageBox.warning(self, "保存目录不可用", msg)
+            MessageBox.warning(self, translate("保存目录不可用"), msg)
             return
         ok, msg = self._validate_mes_config()
         if not ok:
-            MessageBox.warning(self, "MES配置不可用", msg)
+            MessageBox.warning(self, translate("MES配置不可用"), msg)
             return
         config_data = self.get_default_config()
         save_flag = self.config_manager.save_default_config("Excel", config_data)
@@ -479,11 +481,11 @@ class ExcelConfigWindow(SemanticAnalysisConfigDialogBase):
     def on_click_ok_btn(self):
         ok, msg = self._validate_save_dir_text(self.save_dir_edit.text(), create=True)
         if not ok:
-            MessageBox.warning(self, "保存目录不可用", msg)
+            MessageBox.warning(self, translate("保存目录不可用"), msg)
             return None
         ok, msg = self._validate_mes_config()
         if not ok:
-            MessageBox.warning(self, "MES配置不可用", msg)
+            MessageBox.warning(self, translate("MES配置不可用"), msg)
             return None
         config_data = self.get_default_config()
         self.accept()

@@ -7,6 +7,7 @@ from typing import List, Optional
 
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from base.language_manager import translate
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import CheckBox, ComboBox, DoubleSpinBox, GroupBox, Label, RadioButton, SpinBox
 from ui.ui_analysis_config.common_widgets import (
@@ -48,8 +49,8 @@ class SplWindowLengthWidget(QWidget):
         super().__init__(parent)
         config = cfg or {}
         self.unit_combo = ComboBox(self)
-        self.unit_combo.addItem("时间(秒)", "time")
-        self.unit_combo.addItem("格点数", "points")
+        self.unit_combo.addItem(translate("时间(秒)"), "time")
+        self.unit_combo.addItem(translate("格点数"), "points")
         self.unit_combo.setMaximumWidth(120)
         unit = str(config.get("spl_window_unit", "points") or "points").lower()
         unit_idx = self.unit_combo.findData(unit if unit in ("time", "points") else "points")
@@ -71,7 +72,7 @@ class SplWindowLengthWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         value_row = QHBoxLayout()
-        value_row.addWidget(Label("单位:"))
+        value_row.addWidget(Label(translate("单位:")))
         value_row.addWidget(self.unit_combo)
         value_row.addWidget(self.time_spin)
         value_row.addWidget(self.points_spin)
@@ -137,9 +138,9 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         # SPLF: calculation mode (fundamental-only vs total RMS SPL)
         self.splf_mode_group_box = None
         if self.model_type == "SPLF":
-            self.splf_mode_group_box = GroupBox("SPLF 计算方式")
-            self.radio_fundamental = RadioButton("仅基频")
-            self.radio_total = RadioButton("总SPL")
+            self.splf_mode_group_box = GroupBox(translate("SPLF 计算方式"))
+            self.radio_fundamental = RadioButton(translate("仅基频"))
+            self.radio_total = RadioButton(translate("总SPL"))
 
             mode = str(self.load_config.get("splf_calc_mode", "fundamental") or "fundamental").lower()
             if mode == "total":
@@ -174,7 +175,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.weighting_selector = WeightingSelectorWidget(self.load_config, parent=self)
         self.show_overall_spl_box = None
         if self.model_type != "SPLF":
-            self.show_overall_spl_box = CheckBox("显示总体声压级", self)
+            self.show_overall_spl_box = CheckBox(translate("显示总体声压级"), self)
             self.show_overall_spl_box.setChecked(bool(self.load_config.get("show_overall_spl", False)))
 
         if self.show_channel_selector:
@@ -187,10 +188,10 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
             preprocess_layout.setContentsMargins(0, 0, 0, 0)
             preprocess_layout.setSpacing(10)
 
-            preprocess_layout.addWidget(ConfigSubsectionWidget("SPL计算窗长", self.spl_window_widget, parent=self))
+            preprocess_layout.addWidget(ConfigSubsectionWidget(translate("SPL计算窗长"), self.spl_window_widget, parent=self))
 
             self.smoothing_section = ConfigSubsectionWidget(
-                "平滑",
+                translate("平滑"),
                 self.time_smoothing_widget,
                 checkable=True,
                 checked=self.time_smoothing_widget.enabled_checkbox.isChecked(),
@@ -200,7 +201,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
             preprocess_layout.addWidget(self.smoothing_section)
 
             self.analysis_time_range_section = ConfigSubsectionWidget(
-                "限制分析时间范围",
+                translate("限制分析时间范围"),
                 self.analysis_time_range_widget,
                 checkable=True,
                 checked=self.analysis_time_range_widget.enabled_checkbox.isChecked(),

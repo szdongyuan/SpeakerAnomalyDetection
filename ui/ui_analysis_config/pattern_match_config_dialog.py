@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QFileDialog,
 )
 
+from base.language_manager import translate
 from base.file_ops import FileOps
 from base.load_audio import load_audio_simple
 from base.load_config import LoadUiConfig
@@ -63,7 +64,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
 
     def init_ui(self):
         self.setObjectName("PatternMatchConfigWindow")
-        self.setWindowTitle("模式匹配参数配置")
+        self.setWindowTitle(translate("模式匹配参数配置"))
         self.setMinimumSize(800, 750)
         self.resize(800, 750)
         self.main_layout = QVBoxLayout(self)
@@ -89,14 +90,14 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
 
     def create_pattern_group_box(self):
         self.data_view = DataView(len(self.pattern_list), 2, [])
-        self.data_view.set_h_header(["模板文件", "模板时长 (s)"])
-        extract_btn = PushButton("提取模板")
+        self.data_view.set_h_header([translate("模板文件"), translate("模板时长 (s)")])
+        extract_btn = PushButton(translate("提取模板"))
         extract_btn.clicked.connect(self.on_click_extract_btn)
-        add_btn = PushButton("添加模板")
+        add_btn = PushButton(translate("添加模板"))
         add_btn.clicked.connect(self.on_click_add_btn)
-        remove_btn = PushButton("删除模板")
+        remove_btn = PushButton(translate("删除模板"))
         remove_btn.clicked.connect(self.on_click_remove_btn)
-        self.n_chosen_pattern_label = Label("已加载模板： 0")
+        self.n_chosen_pattern_label = Label(translate("已加载模板： 0"))
 
         btn_layout = QVBoxLayout()
         btn_layout.addWidget(extract_btn)
@@ -107,7 +108,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         layout = QHBoxLayout()
         layout.addWidget(self.data_view)
         layout.addLayout(btn_layout)
-        group = GroupBox("模板选择")
+        group = GroupBox(translate("模板选择"))
         group.setLayout(layout)
         return group
 
@@ -122,10 +123,10 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         return layout
 
     def create_processing_and_feature_group(self):
-        group = GroupBox("特征与预处理")
+        group = GroupBox(translate("特征与预处理"))
         layout = QVBoxLayout()
 
-        feature_label = Label("<b>特征类型</b>")
+        feature_label = Label(translate("<b>特征类型</b>"))
         layout.addWidget(feature_label)
 
         combo_layout = QHBoxLayout()
@@ -135,7 +136,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         self.feature_combo.currentIndexChanged.connect(self.on_feature_type_changed)
         combo_layout.addWidget(self.feature_combo)
 
-        self.feature_params_btn = PushButton("特征参数")
+        self.feature_params_btn = PushButton(translate("特征参数"))
         self.feature_params_btn.clicked.connect(self.on_click_feature_params)
         combo_layout.addWidget(self.feature_params_btn)
         layout.addLayout(combo_layout)
@@ -146,9 +147,9 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         separator.setFrameShadow(QFrame.Sunken)
         layout.addWidget(separator)
 
-        filter_label = Label("<b>带阻滤波</b>")
+        filter_label = Label(translate("<b>带阻滤波</b>"))
         layout.addWidget(filter_label)
-        self.filter_checkbox = CheckBox("启用")
+        self.filter_checkbox = CheckBox(translate("启用"))
         self.filter_checkbox.toggled.connect(self.on_filter_toggled)
         layout.addWidget(self.filter_checkbox)
 
@@ -157,8 +158,8 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         self.low_freq_edit.setValidator(QIntValidator(0, 20000, self))
         self.high_freq_edit = LineEdit("5000")
         self.high_freq_edit.setValidator(QIntValidator(0, 20000, self))
-        low_freq_label = Label("最低频率 (Hz):")
-        high_freq_label = Label("最高频率 (Hz):")
+        low_freq_label = Label(translate("最低频率 (Hz):"))
+        high_freq_label = Label(translate("最高频率 (Hz):"))
         filter_range_layout.addRow(low_freq_label, self.low_freq_edit)
         filter_range_layout.addRow(high_freq_label, self.high_freq_edit)
 
@@ -169,14 +170,14 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         return group
 
     def create_strategy_group(self):
-        group = GroupBox("匹配策略")
+        group = GroupBox(translate("匹配策略"))
         main_layout = QVBoxLayout()
 
         metric_layout = QHBoxLayout()
-        metric_label = Label("<b>相似度度量:</b>")
+        metric_label = Label(translate("<b>相似度度量:</b>"))
         self.similarity_metric_combo = ComboBox()
-        self.similarity_metric_combo.addItem("欧氏距离 (Euclidean)", "euclidean")
-        self.similarity_metric_combo.addItem("余弦相似度 (Cosine)", "cosine")
+        self.similarity_metric_combo.addItem(translate("欧氏距离 (Euclidean)"), "euclidean")
+        self.similarity_metric_combo.addItem(translate("余弦相似度 (Cosine)"), "cosine")
         metric_layout.addWidget(metric_label)
         metric_layout.addWidget(self.similarity_metric_combo)
         main_layout.addLayout(metric_layout)
@@ -187,17 +188,17 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         separator.setFrameShadow(QFrame.Sunken)
         main_layout.addWidget(separator)
 
-        return_label = Label("<b>匹配点返回策略:</b>")
+        return_label = Label(translate("<b>匹配点返回策略:</b>"))
         main_layout.addWidget(return_label)
         fixed_threshold_layout = QHBoxLayout()
-        self.fixed_threshold_radio = RadioButton("固定阈值:")
+        self.fixed_threshold_radio = RadioButton(translate("固定阈值:"))
         self.fixed_threshold_radio.setChecked(True)
         self.fixed_threshold_radio.toggled.connect(self.on_strategy_radio_changed)
         self.threshold_edit = LineEdit("0.9")
         self.threshold_edit.setValidator(QDoubleValidator(0.0, 100, 5, self))
         fixed_threshold_layout.addWidget(self.fixed_threshold_radio)
         fixed_threshold_layout.addWidget(self.threshold_edit)
-        self.adaptive_threshold_radio = RadioButton("自适应阈值")
+        self.adaptive_threshold_radio = RadioButton(translate("自适应阈值"))
         self.adaptive_threshold_radio.toggled.connect(self.on_strategy_radio_changed)
         main_layout.addLayout(fixed_threshold_layout)
         main_layout.addWidget(self.adaptive_threshold_radio)
@@ -209,7 +210,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         return self.create_standard_button_layout(self.on_click_default_btn, self.on_click_ok_btn)
 
     def on_click_extract_btn(self):
-        dlg = AudioClipExtractionDialog(save_clip=True, dialog_title="选择模板片段")
+        dlg = AudioClipExtractionDialog(save_clip=True, dialog_title=translate("选择模板片段"))
         _, clip_path, clip_len = dlg.on_exec()
         if clip_path is not None:
             self.pattern_list.append({"clip_path": clip_path, "clip_len": clip_len})
@@ -217,7 +218,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
 
     def on_click_add_btn(self):
         file_names, _ = QFileDialog.getOpenFileNames(
-            self, "选择音频文件", DEFAULT_DIR + "audio_data/pattern/", "音频文件 (*.wav)"
+            self, translate("选择音频文件"), DEFAULT_DIR + "audio_data/pattern/", translate("音频文件 (*.wav)")
         )
         for file_name in file_names:
             relative_path = FileOps.get_relative_path(file_name, DEFAULT_DIR)
@@ -242,7 +243,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
     def on_click_feature_params(self):
         feature_key = self.feature_combo.currentData()
         if not feature_key or not self.feature_registry[feature_key].get("params"):
-            MessageBox.information(self, "提示", "当前特征类型没有可配置的参数。")
+            MessageBox.information(self, translate("提示"), translate("当前特征类型没有可配置的参数。"))
             return
 
         param_definitions = self.feature_registry[feature_key]["params"]
@@ -308,7 +309,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
             self.data_view.model().setItem(idx, 0, QStandardItem(pattern["clip_path"]))
             pattern_len = np.round(pattern["clip_len"] / self.sample_rate, 3)
             self.data_view.model().setItem(idx, 1, QStandardItem(str(pattern_len)))
-        self.n_chosen_pattern_label.setText("已加载模板： %s" % len(self.pattern_list))
+        self.n_chosen_pattern_label.setText(translate("已加载模板： %s") % len(self.pattern_list))
         self.data_view.horizontalHeader().setSectionResizeMode(3)
         width = self.data_view.columnWidth(0)
         self.data_view.horizontalHeader().setSectionResizeMode(0)
@@ -376,7 +377,7 @@ class PatternMatchConfigWindow(AnalysisConfigDialogBase):
         if config["apply_filter"]:
             low, high = config["filter_range_hz"]
             if low is None or high is None or low >= high:
-                MessageBox.warning(self, "提示", "输入的频率范围无效，最低频率必须小于最高频率。")
+                MessageBox.warning(self, translate("提示"), translate("输入的频率范围无效，最低频率必须小于最高频率。"))
                 return False
         return True
 

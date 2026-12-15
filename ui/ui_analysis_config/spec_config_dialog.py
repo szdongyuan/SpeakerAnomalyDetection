@@ -3,6 +3,7 @@ from typing import List, Optional
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout
 
+from base.language_manager import translate
 from consts.acoustic_analysis.specific_consts import spec_consts
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import CheckBox, GroupBox, Label, ComboBox, SpinBox, MessageBox
@@ -32,16 +33,16 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         if self.show_channel_selector:
             self.channel_selector = ChannelSelectorWidget(self.load_config, self.available_channels, self)
             self.add_semantic_section("input", widget=self.channel_selector)
-        compute_group_box = GroupBox("频谱计算参数")
+        compute_group_box = GroupBox(translate("频谱计算参数"))
         compute_group_box.setLayout(self.create_compute_param())
-        display_group_box = GroupBox("频谱显示参数")
+        display_group_box = GroupBox(translate("频谱显示参数"))
         display_group_box.setLayout(self.create_display_param())
         self.add_semantic_section("compute", widget=compute_group_box)
         self.add_semantic_section("display", widget=display_group_box)
 
     def create_compute_param(self):
         param_layout = QVBoxLayout()
-        spectrum_mode_label = Label("频谱模式")
+        spectrum_mode_label = Label(translate("频谱模式"))
         self.freq_scale_box = ComboBox()
         for mode, label, tooltip in spec_consts.SPEC_SPECTRUM_MODES:
             self.freq_scale_box.addItem(label, mode)
@@ -55,7 +56,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         param_layout.addLayout(spectrum_mode_layout)
         param_layout.addStretch()
 
-        fft_size_label = Label("FFT 窗长")
+        fft_size_label = Label(translate("FFT 窗长"))
         self.fft_size_box = ComboBox()
         self.fft_size_box.addItems([str(value) for value in spec_consts.SPEC_FFT_SIZE_PRESETS])
         fft_size = str(self.load_config.get("n_fft", spec_consts.DEFAULT_SPEC_N_FFT))
@@ -64,7 +65,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         fft_layout.addWidget(fft_size_label)
         fft_layout.addWidget(self.fft_size_box)
 
-        hop_length_label = Label("时间步长")
+        hop_length_label = Label(translate("时间步长"))
         self.hop_length_box = ComboBox()
         self.hop_length_box.addItems([str(value) for value in spec_consts.SPEC_HOP_LENGTH_PRESETS])
         hop_length = str(self.load_config.get("hop_length", spec_consts.DEFAULT_SPEC_HOP_LENGTH))
@@ -73,7 +74,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         hop_layout.addWidget(hop_length_label)
         hop_layout.addWidget(self.hop_length_box)
 
-        window_func_label = Label("窗函数")
+        window_func_label = Label(translate("窗函数"))
         self.window_func_box = ComboBox()
         self.window_func_box.addItems(spec_consts.SPEC_WINDOW_OPTIONS)
         window_func = self.load_config.get("window_func", spec_consts.DEFAULT_SPEC_WINDOW)
@@ -107,11 +108,11 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self._refresh_section_container_minimum_height()
 
     def _create_mel_param_group(self):
-        group = GroupBox("Mel 参数")
+        group = GroupBox(translate("Mel 参数"))
         layout = QVBoxLayout()
 
         n_mels_layout = QHBoxLayout()
-        n_mels_layout.addWidget(Label("Mel 频带数量"))
+        n_mels_layout.addWidget(Label(translate("Mel 频带数量")))
         self.mel_n_mels_spinbox = SpinBox()
         self.mel_n_mels_spinbox.setRange(
             spec_consts.MIN_MEL_BAND_COUNT,
@@ -124,7 +125,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         layout.addLayout(n_mels_layout)
 
         fmin_layout = QHBoxLayout()
-        fmin_layout.addWidget(Label("频率下限"))
+        fmin_layout.addWidget(Label(translate("频率下限")))
         self.mel_fmin_spinbox = SpinBox()
         self.mel_fmin_spinbox.setRange(
             spec_consts.MIN_MEL_FREQUENCY_HZ,
@@ -138,7 +139,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         layout.addLayout(fmin_layout)
 
         fmax_layout = QHBoxLayout()
-        fmax_layout.addWidget(Label("频率上限"))
+        fmax_layout.addWidget(Label(translate("频率上限")))
         self.mel_fmax_spinbox = SpinBox()
         self.mel_fmax_spinbox.setRange(
             spec_consts.MEL_FMAX_NYQUIST_SPINBOX_VALUE,
@@ -164,7 +165,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         return group
 
     def create_display_param(self):
-        colormap_label = Label("配色")
+        colormap_label = Label(translate("配色"))
         self.colormap_box = ComboBox()
         self.colormap_box.addItems(spec_consts.SPEC_COLOR_MAP_OPTIONS)
         color_map = self.load_config.get("color_map", spec_consts.DEFAULT_SPEC_COLOR_MAP)
@@ -173,7 +174,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         colormap_layout.addWidget(colormap_label)
         colormap_layout.addWidget(self.colormap_box)
 
-        top_limit_label = Label("上限")
+        top_limit_label = Label(translate("上限"))
         top_limit_label.setObjectName("toplimitlabel")
         self.top_limit_spinbox = SpinBox()
         self.top_limit_spinbox.setRange(
@@ -186,7 +187,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         top_limit_layout.addWidget(top_limit_label)
         top_limit_layout.addWidget(self.top_limit_spinbox)
 
-        bottom_limit_label = Label("下限")
+        bottom_limit_label = Label(translate("下限"))
         bottom_limit_label.setObjectName("bottomlimitlabel")
         self.bottom_limit_spinbox = SpinBox()
         self.bottom_limit_spinbox.setRange(
@@ -208,7 +209,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.limit_group_box = GroupBox()
         self.limit_group_box.setLayout(layout)
 
-        self.custom_limit_checkbox = CheckBox("自定义")
+        self.custom_limit_checkbox = CheckBox(translate("自定义"))
         self.on_custom_limit_checkbox_changed(self.custom_limit_checkbox.isChecked())
         self.custom_limit_checkbox.stateChanged.connect(self.on_custom_limit_checkbox_changed)
         self.custom_limit_checkbox.setChecked(
@@ -270,10 +271,10 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
                 mel_fmax_mode == spec_consts.MEL_FMAX_MODE_MANUAL
                 and mel_fmax_hz <= default_config["mel_fmin_hz"]
             ):
-                MessageBox.warning(self, "设置警告", "Mel 频率上限必须大于频率下限!")
+                MessageBox.warning(self, translate("设置警告"), translate("Mel 频率上限必须大于频率下限!"))
                 return
         if default_config["custom_limit"] and default_config["top_limit"] <= default_config["bottom_limit"]:
-            MessageBox.warning(self, "设置警告", "上下限配置数据错误，请检查配置!")
+            MessageBox.warning(self, translate("设置警告"), translate("上下限配置数据错误，请检查配置!"))
             return
         return default_config
 

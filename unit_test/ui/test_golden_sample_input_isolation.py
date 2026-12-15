@@ -36,6 +36,8 @@ from consts.acoustic_analysis.common_consts import (
 
 
 def _source_functions(path, names, namespace, *, class_name=None):
+    from base.language_manager import translate
+    namespace["translate"] = translate
     tree = ast.parse((REPO_ROOT / path).read_text(encoding="utf-8"))
     body = tree.body if class_name is None else next(
         n.body for n in tree.body if isinstance(n, ast.ClassDef) and n.name == class_name

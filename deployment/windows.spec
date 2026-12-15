@@ -11,6 +11,7 @@ hidden = [module for _, module in modules if module]
 hidden += ["tools.deployment_smoke", "base.deployment.ui"]
 from PyInstaller.utils.hooks import collect_data_files
 data = collect_data_files("librosa")
+data += [(str(root / "translations/app_en_US.qm"), "translations")]
 data += [(str(root / "deployment/defaults"), "deployment/defaults")]
 data += [(str(root / "deployment" / name), "deployment") for name in ("version.json", "system_schema.sql", "audio_schema.sql")]
 analysis = Analysis([str(root / "main_window_Launcher.py")], pathex=[str(root)],

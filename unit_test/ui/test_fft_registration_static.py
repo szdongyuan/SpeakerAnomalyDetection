@@ -4,7 +4,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SEQUENCE_WIDGET_PATH = REPO_ROOT / "ui" / "sequence" / "sequence_widget.py"
-OPERATION_SEQUENCE_PATH = REPO_ROOT / "ui" / "operation_sequence.py"
+ITEM_LABELS_PATH = REPO_ROOT / "ui" / "sequence" / "item_labels.py"
 SIGNAL_ANALYSIS_PATH = REPO_ROOT / "ui" / "signal_analysis_window.py"
 
 
@@ -33,7 +33,7 @@ def test_sequence_marks_fft_as_v2pa_required():
 
 
 def test_operation_sequence_exposes_single_fft_item():
-    source = OPERATION_SEQUENCE_PATH.read_text(encoding="utf-8")
+    source = ITEM_LABELS_PATH.read_text(encoding="utf-8")
     labels = [
         node.value
         for node in ast.walk(ast.parse(source))

@@ -15,6 +15,7 @@
 
 from PyQt5.QtCore import Qt
 
+from base.language_manager import translate
 from base.log_manager import LogManager
 from ui.custom_ui_widget.audio_data_manage_dialog import AudioDataManageDialog
 from ui.custom_ui_widget.widgets import PushButton
@@ -79,9 +80,9 @@ class SelectAudioDataView(AudioDataManageDialog):
             self.all_select_flag = True
 
     def set_bottom_layout(self):
-        all_show_btn = PushButton("全部显示")
-        ok_btn = PushButton(" 确  定 ")
-        cancel_btn = PushButton(" 取  消 ")
+        all_show_btn = PushButton(translate("全部显示"))
+        ok_btn = PushButton(translate(" 确  定 "))
+        cancel_btn = PushButton(translate(" 取  消 "))
 
         all_show_btn.clicked.connect(self.show_all_wave)
         ok_btn.clicked.connect(self.on_click_ok_btn)

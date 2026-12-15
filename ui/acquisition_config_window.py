@@ -1,6 +1,7 @@
 import sys
 from copy import deepcopy
 
+from base.language_manager import translate
 from base.log_manager import LogManager
 
 from PyQt5.QtCore import Qt
@@ -46,14 +47,14 @@ class BaseConfigWindow(QDialog):
 
     def create_cancel_ok_buttons(self, include_default=False, *, default_first=False):
         btn_layout = QHBoxLayout()
-        self.cancel_btn = PushButton(" 取  消 ")
+        self.cancel_btn = PushButton(translate(" 取  消 "))
         self.cancel_btn.clicked.connect(self.on_click_cancel_btn)
-        self.ok_btn = PushButton(" 确  认 ")
+        self.ok_btn = PushButton(translate(" 确  认 "))
         self.ok_btn.setDefault(True)
         self.ok_btn.clicked.connect(self.on_click_ok_btn)
 
         if include_default:
-            default_btn = PushButton(" 设为默认 ")
+            default_btn = PushButton(translate(" 设为默认 "))
             default_btn.clicked.connect(self.on_default_btn_clicked)
         if include_default and default_first:
             btn_layout.addWidget(default_btn)
@@ -79,9 +80,9 @@ class BaseConfigWindow(QDialog):
 
     def _show_default_save_result(self, ok):
         if ok:
-            MessageBox.information(self, "保存配置", "默认配置保存成功.")
+            MessageBox.information(self, translate("保存配置"), translate("默认配置保存成功."))
         else:
-            MessageBox.warning(self, "保存配置", "默认配置保存失败.")
+            MessageBox.warning(self, translate("保存配置"), translate("默认配置保存失败."))
 
     def _device_display_name(self, device, empty_text):
         get_value = getattr(device, "get", None)
@@ -111,7 +112,7 @@ class BaseConfigWindow(QDialog):
 class PlayRecordConfigWindow(BaseConfigWindow):
     def __init__(self, stimulus_config_data, mic=None, speaker=None):
         super().__init__(mic=mic, speaker=speaker)
-        self.setWindowTitle("播放与录制")
+        self.setWindowTitle(translate("播放与录制"))
         self.stimulus_config_data = normalize_play_record_detail(stimulus_config_data)
         self.clicked_stimulus_btn_flag = False
         self.stimulus_signal = None
@@ -128,27 +129,27 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         self.main_layout.addLayout(btn_layout)
 
     def create_in_group(self):
-        in_group_box = GroupBox("输入")
+        in_group_box = GroupBox(translate("输入"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
         grid_layout.setVerticalSpacing(15)
-        label_time = Label("音频时长:")
+        label_time = Label(translate("音频时长:"))
 
         self.time_input = LineEdit()
         total_time = self.stimulus_config_data["stimulus_info"]["total_time"]
-        self.time_input.setText(f"{total_time:.1f} 秒")
+        self.time_input.setText(translate("{0:.1f} 秒").format(total_time))
         self.time_input.setReadOnly(True)
 
-        label_input_device = Label("输入设备:")
+        label_input_device = Label(translate("输入设备:"))
         self.input_device_display = LineEdit()
         self.input_device_display.setReadOnly(True)
-        self.input_device_display.setText(self._device_display_name(self.mic, "未选择输入设备"))
-        label_streaming_recording = Label("流式录制:")
-        self.streaming_recording_checkbox = CheckBox("启用")
+        self.input_device_display.setText(self._device_display_name(self.mic, translate("未选择输入设备")))
+        label_streaming_recording = Label(translate("流式录制:"))
+        self.streaming_recording_checkbox = CheckBox(translate("启用"))
         self.streaming_recording_checkbox.setChecked(
             bool(self.stimulus_config_data.get("use_streaming_recording", False))
         )
-        label_delay = Label("启动延迟:")
+        label_delay = Label(translate("启动延迟:"))
         self.recording_start_delay_ms_input = DoubleSpinBox()
         self.recording_start_delay_ms_input.setRange(0.0, 1000.0)
         self.recording_start_delay_ms_input.setDecimals(1)
@@ -172,16 +173,16 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         return in_group_box
 
     def create_out_group(self):
-        out_group_box = GroupBox("输出")
+        out_group_box = GroupBox(translate("输出"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
         grid_layout.setVerticalSpacing(15)
 
-        label_output_device = Label("输出设备:")
+        label_output_device = Label(translate("输出设备:"))
         self.output_device_display = LineEdit()
         self.output_device_display.setReadOnly(True)
-        self.output_device_display.setText(self._device_display_name(self.speaker, "未选择输出设备"))
-        self.config_button = PushButton("激励信号配置")
+        self.output_device_display.setText(self._device_display_name(self.speaker, translate("未选择输出设备")))
+        self.config_button = PushButton(translate("激励信号配置"))
         self.config_button.clicked.connect(self.open_stimulus_window)
 
         grid_layout.addWidget(label_output_device, 0, 0)
@@ -213,7 +214,7 @@ class PlayRecordConfigWindow(BaseConfigWindow):
                     logger=self.logger,
                 )
             except Exception as exc:
-                MessageBox.warning(self, "采样率配置", f"激励信号采样率同步失败: {exc}")
+                MessageBox.warning(self, translate("采样率配置"), translate("激励信号采样率同步失败: {0}").format(exc))
                 return False
         else:
             stimulus_info["sample_rate"] = int(sample_rate)
@@ -226,15 +227,15 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         if self.speaker is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         if not self._has_device_name(self.speaker):
             return
         sample_rate_result = resolve_duplex_sample_rate(self.mic, self.speaker)
         if not sample_rate_result.ok:
-            MessageBox.warning(self, "采样率配置", sample_rate_result.message)
+            MessageBox.warning(self, translate("采样率配置"), sample_rate_result.message)
             return
         if not self._synchronize_stimulus_payload_sample_rate(sample_rate_result.sample_rate):
             return
@@ -245,21 +246,21 @@ class PlayRecordConfigWindow(BaseConfigWindow):
 
     def on_default_btn_clicked(self):
         if not self._has_device_name(self.mic):
-            MessageBox.warning(self, "采样率配置", "未选择输入设备，请在硬件管理中选择设备。")
+            MessageBox.warning(self, translate("采样率配置"), translate("未选择输入设备，请在硬件管理中选择设备。"))
             return
         if self.speaker is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         if not self._has_device_name(self.speaker):
-            MessageBox.warning(self, "采样率配置", "未选择输出设备，请在硬件管理中选择设备。")
+            MessageBox.warning(self, translate("采样率配置"), translate("未选择输出设备，请在硬件管理中选择设备。"))
             return
         sample_rate_result = resolve_duplex_sample_rate(self.mic, self.speaker)
         if not sample_rate_result.ok:
-            MessageBox.warning(self, "采样率配置", sample_rate_result.message)
+            MessageBox.warning(self, translate("采样率配置"), sample_rate_result.message)
             return
         ok = save_acquisition_default(
             "PLAY_AND_RECORD",
@@ -275,13 +276,13 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         if self.speaker is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         sample_rate_result = resolve_output_sample_rate(self.speaker)
         if not sample_rate_result.ok:
-            MessageBox.warning(self, "采样率配置", sample_rate_result.message)
+            MessageBox.warning(self, translate("采样率配置"), sample_rate_result.message)
             return
         self.clicked_stimulus_btn_flag = True
         streaming_recording = bool(self.streaming_recording_checkbox.isChecked())
@@ -297,7 +298,7 @@ class PlayRecordConfigWindow(BaseConfigWindow):
             self.stimulus_config_data["recording_start_delay_ms"] = recording_start_delay_ms
             self.stimulus_signal = self.stimulus_window.stimulus_data
             total_time = self.update_ui_total_time(self.stimulus_config_data["stimulus_info"])
-            self.time_input.setText(f"{total_time:.1f} 秒")
+            self.time_input.setText(translate("{0:.1f} 秒").format(total_time))
 
     def update_ui_total_time(self, stimulus_info):
         if stimulus_info.get("use_custom_stimulus", True) or self.stimulus_signal is None:
@@ -311,7 +312,7 @@ class PlayRecordConfigWindow(BaseConfigWindow):
 class RecordConfigWindow(BaseConfigWindow):
     def __init__(self, input_data, mic=None, speaker=None, available_channels=None):
         super().__init__(mic=mic, speaker=speaker)
-        self.setWindowTitle("录制音频")
+        self.setWindowTitle(translate("录制音频"))
         self.input_data = normalize_record_only_detail(input_data)
         self.available_channels = self._normalize_available_channels(available_channels)
         self.init_ui()
@@ -332,45 +333,45 @@ class RecordConfigWindow(BaseConfigWindow):
         self.main_layout.addLayout(btn_layout)
 
     def create_in_group(self):
-        in_group_box = GroupBox("输入")
+        in_group_box = GroupBox(translate("输入"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
         grid_layout.setVerticalSpacing(15)
-        label_time = Label("音频时长:")
+        label_time = Label(translate("音频时长:"))
 
         self.time_input = DoubleSpinBox()
         self.time_input.setRange(0.1, 600)
         self.time_input.setDecimals(1)
         self.time_input.setValue(self.input_data.get("total_time"))
         self.time_input.setSingleStep(0.1)
-        self.time_input.setSuffix(" 秒")
+        self.time_input.setSuffix(translate(" 秒"))
 
-        label_samplerate = Label("采样率:")
+        label_samplerate = Label(translate("采样率:"))
         self.samplerate_lineedit = LineEdit()
         self.samplerate_lineedit.setText(str(self._input_sample_rate_for_display()))
         self.samplerate_lineedit.setReadOnly(True)
-        self.samplerate_lineedit.setToolTip("采样率由硬件管理中选定的输入设备决定。")
+        self.samplerate_lineedit.setToolTip(translate("采样率由硬件管理中选定的输入设备决定。"))
 
-        label_input_device = Label("输入设备:")
+        label_input_device = Label(translate("输入设备:"))
         self.input_device_display = LineEdit()
         self.input_device_display.setReadOnly(True)
-        self.input_device_display.setText(self._device_display_name(self.mic, "未选择输入设备"))
+        self.input_device_display.setText(self._device_display_name(self.mic, translate("未选择输入设备")))
 
-        label_monitor = Label("实时监听播放:")
-        self.monitor_checkbox = CheckBox("启用")
+        label_monitor = Label(translate("实时监听播放:"))
+        self.monitor_checkbox = CheckBox(translate("启用"))
         self.monitor_checkbox.setChecked(bool(self.input_data.get("monitor_playback", False)))
-        label_streaming_recording = Label("流式录制:")
-        self.streaming_recording_checkbox = CheckBox("启用")
+        label_streaming_recording = Label(translate("流式录制:"))
+        self.streaming_recording_checkbox = CheckBox(translate("启用"))
         self.streaming_recording_checkbox.setChecked(bool(self.input_data.get("use_streaming_recording", False)))
         self.streaming_recording_checkbox.toggled.connect(self._on_streaming_recording_toggled)
-        label_delay = Label("启动延迟:")
+        label_delay = Label(translate("启动延迟:"))
         self.recording_start_delay_ms_input = DoubleSpinBox()
         self.recording_start_delay_ms_input.setRange(0.0, 1000.0)
         self.recording_start_delay_ms_input.setDecimals(1)
         self.recording_start_delay_ms_input.setSingleStep(10.0)
         self.recording_start_delay_ms_input.setSuffix(" ms")
         self.recording_start_delay_ms_input.setValue(float(self.input_data.get("recording_start_delay_ms", 100.0)))
-        label_monitor_gain = Label("监听增益:")
+        label_monitor_gain = Label(translate("监听增益:"))
         self.monitor_gain_db_input = DoubleSpinBox()
         self.monitor_gain_db_input.setRange(-60.0, 50.0)
         self.monitor_gain_db_input.setDecimals(1)
@@ -379,7 +380,7 @@ class RecordConfigWindow(BaseConfigWindow):
         self.monitor_gain_db_input.setValue(float(self.input_data.get("monitor_gain_db", 0.0)))
         self.monitor_checkbox.toggled.connect(self._on_monitor_toggled)
 
-        label_monitor_channel = Label("监听通道:")
+        label_monitor_channel = Label(translate("监听通道:"))
         self.monitor_channel_combo = ComboBox()
         for ch in self.available_channels:
             self.monitor_channel_combo.addItem(f"In{int(ch) + 1}", int(ch))
@@ -434,7 +435,7 @@ class RecordConfigWindow(BaseConfigWindow):
         result = resolve_input_sample_rate(self.mic)
         if result.ok:
             return result.sample_rate
-        return result.message or "输入设备采样率无效，请在硬件管理中设置采样率。"
+        return result.message or translate("输入设备采样率无效，请在硬件管理中设置采样率。")
 
     def _collect_record_detail(self):
         result = resolve_input_sample_rate(self.mic)
@@ -455,19 +456,19 @@ class RecordConfigWindow(BaseConfigWindow):
             return
         result = resolve_input_sample_rate(self.mic)
         if not result.ok:
-            MessageBox.warning(self, "采样率配置", result.message)
+            MessageBox.warning(self, translate("采样率配置"), result.message)
             return
         if self.monitor_checkbox.isChecked():
             if self.speaker is None:
                 MessageBox.warning(
                     self,
-                    "提示",
-                    "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                    translate("提示"),
+                    translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
                 )
                 return
             duplex_result = resolve_duplex_sample_rate(self.mic, self.speaker)
             if not duplex_result.ok:
-                MessageBox.warning(self, "采样率配置", duplex_result.message)
+                MessageBox.warning(self, translate("采样率配置"), duplex_result.message)
                 return
         self.final_data = self._collect_record_detail()
         self.accept()
@@ -475,19 +476,19 @@ class RecordConfigWindow(BaseConfigWindow):
     def on_default_btn_clicked(self):
         result = resolve_input_sample_rate(self.mic)
         if not result.ok:
-            MessageBox.warning(self, "采样率配置", result.message)
+            MessageBox.warning(self, translate("采样率配置"), result.message)
             return
         if self.monitor_checkbox.isChecked():
             if self.speaker is None:
                 MessageBox.warning(
                     self,
-                    "提示",
-                    "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                    translate("提示"),
+                    translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
                 )
                 return
             duplex_result = resolve_duplex_sample_rate(self.mic, self.speaker)
             if not duplex_result.ok:
-                MessageBox.warning(self, "采样率配置", duplex_result.message)
+                MessageBox.warning(self, translate("采样率配置"), duplex_result.message)
                 return
         ok = save_acquisition_default("RECORD_ONLY", self._collect_record_detail(), logger=self.logger)
         self._show_default_save_result(ok)
@@ -501,7 +502,7 @@ class RecordConfigWindow(BaseConfigWindow):
 class ImportAudioConfigWindow(BaseConfigWindow):
     def __init__(self, input_data, mic=None):
         super().__init__(mic=mic)
-        self.setWindowTitle("导入音频")
+        self.setWindowTitle(translate("导入音频"))
         self.input_data = input_data or {}
         self.init_ui()
 
@@ -513,21 +514,21 @@ class ImportAudioConfigWindow(BaseConfigWindow):
         self.main_layout.addLayout(btn_layout)
 
     def create_in_group(self):
-        in_group_box = GroupBox("导入音频设置")
+        in_group_box = GroupBox(translate("导入音频设置"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
         grid_layout.setVerticalSpacing(15)
 
-        label_samplerate = Label("采样率:")
+        label_samplerate = Label(translate("采样率:"))
         self.samplerate_lineedit = LineEdit()
-        self.samplerate_lineedit.setText("导入文件解码后确定")
+        self.samplerate_lineedit.setText(translate("导入文件解码后确定"))
         self.samplerate_lineedit.setReadOnly(True)
-        self.samplerate_lineedit.setToolTip("导入分析采样率来自导入录音文件。")
+        self.samplerate_lineedit.setToolTip(translate("导入分析采样率来自导入录音文件。"))
 
-        label_input_device = Label("输入设备:")
+        label_input_device = Label(translate("输入设备:"))
         self.input_device_display = LineEdit()
         self.input_device_display.setReadOnly(True)
-        self.input_device_display.setText(self._device_display_name(self.mic, "未选择输入设备"))
+        self.input_device_display.setText(self._device_display_name(self.mic, translate("未选择输入设备")))
 
         grid_layout.addWidget(label_input_device, 0, 0)
         grid_layout.addWidget(self.input_device_display, 0, 1)
@@ -550,7 +551,7 @@ class ImportAudioConfigWindow(BaseConfigWindow):
 class ImportStimulusAudioConfigWindow(BaseConfigWindow):
     def __init__(self, stimulus_config_data, mic=None, speaker=None):
         super().__init__(mic=mic, speaker=speaker)
-        self.setWindowTitle("导入激励与音频")
+        self.setWindowTitle(translate("导入激励与音频"))
         self.setMinimumSize(220, 150)
         self.resize(220, 150)
         self.stimulus_config_data = deepcopy(stimulus_config_data or {})
@@ -567,12 +568,12 @@ class ImportStimulusAudioConfigWindow(BaseConfigWindow):
         self.main_layout.addLayout(btn_layout)
 
     def create_out_group(self):
-        out_group_box = GroupBox("导入激励与音频设置")
+        out_group_box = GroupBox(translate("导入激励与音频设置"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
         grid_layout.setVerticalSpacing(15)
 
-        self.config_button = PushButton("激励信号配置")
+        self.config_button = PushButton(translate("激励信号配置"))
         self.config_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)  # 放这里
         self.config_button.setMinimumHeight(35)
 

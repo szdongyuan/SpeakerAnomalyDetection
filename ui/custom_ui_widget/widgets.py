@@ -1,5 +1,5 @@
-from PyQt5.QtCore import QSize
-from PyQt5.QtGui import QFont, QFontMetrics
+from PyQt5.QtCore import QPointF, QRect, QSize
+from PyQt5.QtGui import QFontMetrics, QIcon, QPainter, QPainterPath
 from PyQt5.QtWidgets import (
     QLabel,
     QCheckBox,
@@ -13,6 +13,9 @@ from PyQt5.QtWidgets import (
     QMenu,
     QListView,
     QRadioButton,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QTabWidget,
     QTextEdit,
     QTableView,
@@ -25,18 +28,13 @@ from PyQt5.QtWidgets import (
     QTableWidget,
 )
 
+from base.font_manager import YAHEI_UI, menu_font, ui_font
+from base.language_manager import english_active, translate
 from consts.ui_style_const import (
     CUSTOM_WIDGET_BUTTON_VERTICAL_PADDING_PX,
     CUSTOM_WIDGET_CONTROL_VERTICAL_PADDING_PX,
     scale_size_px,
 )
-
-
-def _build_font(pixel_size):
-    font = QFont()
-    font.setFamily("SimSun")
-    font.setPixelSize(scale_size_px(pixel_size))
-    return font
 
 
 def _font_safe_height(widget, vertical_padding_px=CUSTOM_WIDGET_CONTROL_VERTICAL_PADDING_PX):
@@ -50,8 +48,8 @@ def _font_safe_height(widget, vertical_padding_px=CUSTOM_WIDGET_CONTROL_VERTICAL
 
 
 def _apply_font(widget, pixel_size):
-    widget.font_size = scale_size_px(pixel_size)
-    widget._font = _build_font(pixel_size)
+    widget._font = ui_font(pixel_size)
+    widget.font_size = widget._font.pixelSize()
     widget.setFont(widget._font)
     if hasattr(widget, "_safe_height"):
         widget.setMinimumHeight(widget._safe_height())
@@ -73,16 +71,14 @@ class _FontSafeHeightMixin:
 
 
 class Label(QLabel):
-    def __init__(self, *args):
+    def __init__(self, *args, heading=False):
         super(Label, self).__init__(*args)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font(heading=heading)
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
     def set_font_size(self, font_size):
-        self.font_size = scale_size_px(20)
+        self.font_size = ui_font().pixelSize()
         self.font.setPixelSize(self.font_size)
         self.setFont(self.font)
 
@@ -114,10 +110,8 @@ class DoubleSpinBox(_FontSafeHeightMixin, QDoubleSpinBox):
 class GroupBox(QGroupBox):
     def __init__(self, *args):
         super(GroupBox, self).__init__(*args)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
@@ -139,70 +133,96 @@ class LineEdit(_FontSafeHeightMixin, QLineEdit):
 class MarkPushButton(QPushButton):
     def __init__(self, *args):
         super(MarkPushButton, self).__init__(*args)
-        self.font_size = scale_size_px(70)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font(70, result=True)
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
+
+    def paintEvent(self, event):
+        # Center the label on the full button, independent of the status dot.
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.icon = QIcon()
+        option.text = option.text.strip()
+        letters = option.text if english_active() and option.text in ("OK", "NG") else ""
+        if letters:
+            option.text = ""
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.CE_PushButton, option)
+        if letters:
+            self._draw_mark_letters(painter, letters, option.palette.buttonText())
+        dot = QRect(
+            scale_size_px(8),
+            (self.height() - option.iconSize.height()) // 2,
+            option.iconSize.width(),
+            option.iconSize.height(),
+        )
+        mode = QIcon.Normal if self.isEnabled() else QIcon.Disabled
+        self.icon().paint(painter, dot, mode=mode)
+
+    def _draw_mark_letters(self, painter, letters, brush):
+        # Align the visible outlines, excluding each glyph's unequal side bearings.
+        half_spacing = scale_size_px(25 if painter.font().family() == YAHEI_UI else 24)
+        painter.setRenderHint(QPainter.Antialiasing)
+        for letter, offset in zip(letters, (-half_spacing, half_spacing)):
+            path = QPainterPath()
+            path.addText(0, 0, painter.font(), letter)
+            center = QPointF(self.width() / 2 + offset, self.height() / 2)
+            path.translate(center - path.boundingRect().center())
+            painter.fillPath(path, brush)
 
 
 class MenuBar(QMenuBar):
     def __init__(self, parent=None):
         super(MenuBar, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
+
+    def addMenu(self, *args):
+        # Qt creates a system QMenu when given a title instead of a menu widget.
+        item = super().addMenu(*args)
+        if isinstance(item, QMenu) and english_active():
+            item.setFont(menu_font())
+        return item
 
 
 class Menu(QMenu):
     def __init__(self, *args):
         super(Menu, self).__init__(*args)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = menu_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class ListView(QListView):
     def __init__(self, parent=None):
         super(ListView, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class RadioButton(QRadioButton):
     def __init__(self, *args):
         super(RadioButton, self).__init__(*args)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class TabWidget(QTabWidget):
     def __init__(self, parent=None):
         super(TabWidget, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class TextEdit(QTextEdit):
     def __init__(self, *args):
         super(TextEdit, self).__init__(*args)
-        self.font_size = scale_size_px(30)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font(30)
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
     def set_font_size(self, font_size):
@@ -214,10 +234,8 @@ class TextEdit(QTextEdit):
 class TableView(QTableView):
     def __init__(self, parent=None):
         super(TableView, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
         self.horizontalHeader().setFont(self.font)
         self.verticalHeader().setFont(self.font)
@@ -226,20 +244,16 @@ class TableView(QTableView):
 class TreeView(QTreeView):
     def __init__(self, parent=None):
         super(TreeView, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class TreeWidget(QTreeWidget):
     def __init__(self, parent=None):
         super(TreeWidget, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
     def set_font_size(self, font_size):
@@ -251,40 +265,32 @@ class TreeWidget(QTreeWidget):
 class ToolButton(QToolButton):
     def __init__(self, parent=None):
         super(ToolButton, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class Action(QAction):
     def __init__(self, *args):
         super(Action, self).__init__(*args)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = menu_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class PlainTextEdit(QPlainTextEdit):
     def __init__(self, *args):
         super(PlainTextEdit, self).__init__(*args)
-        self.font_size = scale_size_px(12)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font(12)
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
 
 class MessageBox(QMessageBox):
     def __init__(self, *args):
         super(MessageBox, self).__init__(*args)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self.setFont(self.font)
 
     def _sync_buttons_style_and_text(self):
@@ -296,10 +302,10 @@ class MessageBox(QMessageBox):
             button.setFont(self.font)
             standard_button = self.standardButton(button)
             if standard_button in (QMessageBox.Ok, QMessageBox.Yes):
-                button.setText("确认")
+                button.setText(translate("确认"))
                 button.setObjectName("okbtn")
             elif standard_button in (QMessageBox.Cancel, QMessageBox.No):
-                button.setText("取消")
+                button.setText(translate("取消"))
                 button.setObjectName("cancelbtn")
 
     @classmethod
@@ -354,10 +360,8 @@ class MessageBox(QMessageBox):
 class TableWidget(QTableWidget):
     def __init__(self, parent=None):
         super(TableWidget, self).__init__(parent)
-        self.font_size = scale_size_px(20)
-        self.font = QFont()
-        self.font.setFamily("SimSun")
-        self.font.setPixelSize(self.font_size)
+        self.font = ui_font()
+        self.font_size = self.font.pixelSize()
         self._apply_font()
 
     def _apply_font(self):

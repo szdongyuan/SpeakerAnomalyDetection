@@ -1,6 +1,7 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout
 
+from base.language_manager import translate
 from ui.ui_analysis_config.ai_config_dialog import AIConfigWindow
 from ui.ui_analysis_config.fr_config_dialog import FrConfigWindow
 from ui.ui_analysis_config.hd_config_dialog import HdConfigWindow
@@ -43,10 +44,10 @@ class PipelineConfigWindow(AnalysisConfigDialogBase):
         root_layout = QVBoxLayout()
 
         # two buttons (set by subclass)
-        select_group = GroupBox("管道节点配置")
+        select_group = GroupBox(translate("管道节点配置"))
         col_btns = QVBoxLayout()
-        self.btn_head_cfg = PushButton("配置前项…")
-        self.btn_tail_cfg = PushButton("配置后项…")
+        self.btn_head_cfg = PushButton(translate("配置前项…"))
+        self.btn_tail_cfg = PushButton(translate("配置后项…"))
         self.btn_head_cfg.setEnabled(False)
         self.btn_tail_cfg.setEnabled(False)
         arrow_label = Label("↓")
@@ -65,7 +66,7 @@ class PipelineConfigWindow(AnalysisConfigDialogBase):
 
         # bottom buttons
         btn_layout = QHBoxLayout()
-        ok_btn = PushButton(" 确  认 ")
+        ok_btn = PushButton(translate(" 确  认 "))
         ok_btn.clicked.connect(self.on_click_ok_btn)
         btn_layout.addStretch()
         btn_layout.addWidget(ok_btn)
@@ -197,7 +198,7 @@ class PipelineConfigWindow(AnalysisConfigDialogBase):
         # 按类型打开，名称使用临时占位
         a_type = self.head_local_type if slot == "head" else self.tail_local_type
         if not a_type:
-            MessageBox.information(self, "提示", "未设置该节点的分析类型。请在子类中调用 set_types 设置。")
+            MessageBox.information(self, translate("提示"), translate("未设置该节点的分析类型。请在子类中调用 set_types 设置。"))
             return
         self._open_and_capture_local(a_type, slot)
 
@@ -250,9 +251,9 @@ class PipelinePdPmConfigWindow(PipelineConfigWindow):
     def __init__(self, config_manager, model_type):
         super().__init__(config_manager, model_type)
         self.set_types("PD", "PM")
-        self.set_button_texts("配置峰值检测参数", "配置模式匹配参数")
-        self.set_child_window_titles("峰值检测参数", "模式匹配参数")
-        self.set_group_title("峰值检测 -> 模式匹配")
+        self.set_button_texts(translate("配置峰值检测参数"), translate("配置模式匹配参数"))
+        self.set_child_window_titles(translate("峰值检测参数"), translate("模式匹配参数"))
+        self.set_group_title(translate("峰值检测 -> 模式匹配"))
         self._init_length_group()
         self._init_pass_condition_group()
 
@@ -261,10 +262,10 @@ class PipelinePdPmConfigWindow(PipelineConfigWindow):
         root_layout = self.layout()
         if not root_layout:
             return
-        pass_group = GroupBox("通过条件")
+        pass_group = GroupBox(translate("通过条件"))
         row = QHBoxLayout()
-        label_prefix = Label("通过条件：")
-        label_mid = Label("≤ 匹配点数 ≤")
+        label_prefix = Label(translate("通过条件："))
+        label_mid = Label(translate("≤ 匹配点数 ≤"))
         self._n1_spin = SpinBox()
         self._n2_spin = SpinBox()
         for sp in (self._n1_spin, self._n2_spin):
@@ -316,13 +317,13 @@ class PipelinePdPmConfigWindow(PipelineConfigWindow):
         root_layout = self.layout()
         if not root_layout:
             return
-        length_group = GroupBox("长度控制")
+        length_group = GroupBox(translate("长度控制"))
         vbox = QVBoxLayout()
 
         # first row: left/right grid points (include peak point)
         row1 = QHBoxLayout()
-        lbl_l = Label("左侧格点数")
-        lbl_r = Label("右侧格点数")
+        lbl_l = Label(translate("左侧格点数"))
+        lbl_r = Label(translate("右侧格点数"))
         self._left_grid_spin = SpinBox()
         self._right_grid_spin = SpinBox()
         for sp in (self._left_grid_spin, self._right_grid_spin):
@@ -337,7 +338,7 @@ class PipelinePdPmConfigWindow(PipelineConfigWindow):
 
         # second row: auto match template length
         row2 = QHBoxLayout()
-        self._auto_equal_chk = CheckBox("自动匹配模板长度（对齐模板峰值）")
+        self._auto_equal_chk = CheckBox(translate("自动匹配模板长度（对齐模板峰值）"))
         row2.addWidget(self._auto_equal_chk)
         row2.addStretch()
 
@@ -394,7 +395,7 @@ class PipelinePdPmConfigWindow(PipelineConfigWindow):
         n1 = int(self._n1_spin.value()) if hasattr(self, "_n1_spin") else 1
         n2 = int(self._n2_spin.value()) if hasattr(self, "_n2_spin") else 1
         if n2 < n1:
-            MessageBox.warning(self, "设置警告", "n2 应该大于等于 n1")
+            MessageBox.warning(self, translate("设置警告"), translate("n2 应该大于等于 n1"))
             return None
         config_data = self.get_default_config()
         self.accept()

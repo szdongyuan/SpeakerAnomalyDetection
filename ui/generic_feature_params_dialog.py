@@ -1,13 +1,14 @@
 from PyQt5.QtGui import QIntValidator, QDoubleValidator
 from PyQt5.QtWidgets import QFormLayout, QVBoxLayout, QDialog, QHBoxLayout
 
+from base.language_manager import translate
 from ui.custom_ui_widget.widgets import LineEdit, PushButton
 
 
 class GenericFeatureParamsDialog(QDialog):
     def __init__(self, param_definitions, current_values):
         super().__init__()
-        self.setWindowTitle("特征参数配置")
+        self.setWindowTitle(translate("特征参数配置"))
         self.param_definitions = param_definitions
         self.current_values = current_values
         self.editors = {}
@@ -15,7 +16,7 @@ class GenericFeatureParamsDialog(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("特征参数配置")
+        self.setWindowTitle(translate("特征参数配置"))
 
         self.main_layout = QVBoxLayout()
         form_layout = QFormLayout()
@@ -40,8 +41,8 @@ class GenericFeatureParamsDialog(QDialog):
 
     def create_button(self):
         button_layout = QHBoxLayout()
-        ok_button = PushButton("确认")
-        cancel_button = PushButton("取消")
+        ok_button = PushButton(translate("确认"))
+        cancel_button = PushButton(translate("取消"))
         ok_button.clicked.connect(self.accept)
         cancel_button.clicked.connect(self.reject)
         button_layout.addWidget(cancel_button)

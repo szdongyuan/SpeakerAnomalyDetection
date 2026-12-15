@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from base.language_manager import translate
 from base.core_algorithm.response import ReferenceSpectrumAnalyzer, ReferenceSpectrumParams
 from base.reference_spectrum_cache import (
     REFERENCE_DATA_NOT_GENERATED,
@@ -89,15 +90,15 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_semantic_section("display", widget=self._create_channel_name_group())
 
     def _create_reference_group(self):
-        group = GroupBox("参考样本")
+        group = GroupBox(translate("参考样本"))
         layout = QVBoxLayout()
 
         source_path_row = QHBoxLayout()
-        source_path_row.addWidget(Label("参考样本"))
+        source_path_row.addWidget(Label(translate("参考样本")))
         self.reference_source_path_edit = LineEdit()
         self.reference_source_path_edit.setReadOnly(True)
-        self.reference_source_path_edit.setPlaceholderText("请导入参考样本")
-        browse_btn = PushButton("选择")
+        self.reference_source_path_edit.setPlaceholderText(translate("请导入参考样本"))
+        browse_btn = PushButton(translate("选择"))
         browse_btn.clicked.connect(self._on_reference_file_browse)
         source_path_row.addWidget(self.reference_source_path_edit)
         source_path_row.addWidget(browse_btn)
@@ -107,10 +108,10 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         return group
 
     def _create_band_group(self):
-        group = GroupBox("分析频段（可选）")
+        group = GroupBox(translate("分析频段（可选）"))
         layout = QVBoxLayout()
 
-        self.custom_band_checkbox = CheckBox("自定义分析频段")
+        self.custom_band_checkbox = CheckBox(translate("自定义分析频段"))
         self.custom_band_checkbox.setChecked(False)
         self.custom_band_checkbox.stateChanged.connect(self._on_band_visibility_changed)
         layout.addWidget(self.custom_band_checkbox)
@@ -120,20 +121,20 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         band_layout.setContentsMargins(0, 0, 0, 0)
 
         start_row = QHBoxLayout()
-        start_row.addWidget(Label("起始频率 (Hz)"))
+        start_row.addWidget(Label(translate("起始频率 (Hz)")))
         self.start_freq_spinbox = SpinBox()
         self.start_freq_spinbox.setRange(1, 200000)
         self.start_freq_spinbox.setValue(500)
         start_row.addWidget(self.start_freq_spinbox)
 
         end_row = QHBoxLayout()
-        end_row.addWidget(Label("结束频率 (Hz)"))
+        end_row.addWidget(Label(translate("结束频率 (Hz)")))
         self.end_freq_spinbox = SpinBox()
         self.end_freq_spinbox.setRange(1, 200000)
         self.end_freq_spinbox.setValue(8000)
         end_row.addWidget(self.end_freq_spinbox)
 
-        self.highlight_band_checkbox = CheckBox("图中高亮分析频段")
+        self.highlight_band_checkbox = CheckBox(translate("图中高亮分析频段"))
         self.highlight_band_checkbox.setChecked(True)
 
         band_layout.addLayout(start_row)
@@ -146,10 +147,10 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         return group
 
     def _create_threshold_group(self):
-        group = GroupBox("阈值判定（可选）")
+        group = GroupBox(translate("阈值判定（可选）"))
         layout = QVBoxLayout()
 
-        self.enable_threshold_checkbox = CheckBox("启用阈值判定")
+        self.enable_threshold_checkbox = CheckBox(translate("启用阈值判定"))
         self.enable_threshold_checkbox.setChecked(True)
         self.enable_threshold_checkbox.stateChanged.connect(self._on_threshold_visibility_changed)
         layout.addWidget(self.enable_threshold_checkbox)
@@ -159,7 +160,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         threshold_layout.setContentsMargins(0, 0, 0, 0)
 
         lower_row = QHBoxLayout()
-        lower_row.addWidget(Label("下偏移 (dB)"))
+        lower_row.addWidget(Label(translate("下偏移 (dB)")))
         self.lower_offset_spinbox = DoubleSpinBox()
         self.lower_offset_spinbox.setDecimals(2)
         self.lower_offset_spinbox.setRange(-120.0, 120.0)
@@ -167,7 +168,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         lower_row.addWidget(self.lower_offset_spinbox)
 
         upper_row = QHBoxLayout()
-        upper_row.addWidget(Label("上偏移 (dB)"))
+        upper_row.addWidget(Label(translate("上偏移 (dB)")))
         self.upper_offset_spinbox = DoubleSpinBox()
         self.upper_offset_spinbox.setDecimals(2)
         self.upper_offset_spinbox.setRange(-120.0, 120.0)
@@ -182,9 +183,9 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         return group
 
     def _create_channel_name_group(self):
-        self.channel_name_group = GroupBox("通道名称（可选）")
+        self.channel_name_group = GroupBox(translate("通道名称（可选）"))
         group_layout = QVBoxLayout()
-        self.custom_channel_name_checkbox = CheckBox("自定义通道名称")
+        self.custom_channel_name_checkbox = CheckBox(translate("自定义通道名称"))
         self.custom_channel_name_checkbox.setChecked(False)
         self.custom_channel_name_checkbox.stateChanged.connect(self._on_channel_name_visibility_changed)
         group_layout.addWidget(self.custom_channel_name_checkbox)
@@ -201,10 +202,10 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         return self.channel_name_group
 
     def _create_advanced_group(self):
-        group = GroupBox("频谱估计参数（可选）")
+        group = GroupBox(translate("频谱估计参数（可选）"))
         layout = QVBoxLayout()
 
-        self.show_advanced_checkbox = CheckBox("调整频谱估计参数")
+        self.show_advanced_checkbox = CheckBox(translate("调整频谱估计参数"))
         self.show_advanced_checkbox.setChecked(False)
         self.show_advanced_checkbox.stateChanged.connect(self._on_advanced_visibility_changed)
         layout.addWidget(self.show_advanced_checkbox)
@@ -213,21 +214,21 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         advanced_layout = QVBoxLayout()
 
         window_row = QHBoxLayout()
-        window_row.addWidget(Label("窗函数"))
+        window_row.addWidget(Label(translate("窗函数")))
         self.window_combo_box = ComboBox()
         self.window_combo_box.addItems(self.WINDOW_OPTIONS)
         self.window_combo_box.currentIndexChanged.connect(self._on_generation_relevant_value_changed)
         window_row.addWidget(self.window_combo_box)
 
         nperseg_row = QHBoxLayout()
-        nperseg_row.addWidget(Label("分段长度"))
+        nperseg_row.addWidget(Label(translate("分段长度")))
         self.nperseg_combo_box = ComboBox()
         self.nperseg_combo_box.addItems(self.NPERSEG_OPTIONS)
         self.nperseg_combo_box.currentIndexChanged.connect(self._on_generation_relevant_value_changed)
         nperseg_row.addWidget(self.nperseg_combo_box)
 
         overlap_row = QHBoxLayout()
-        overlap_row.addWidget(Label("重叠比例"))
+        overlap_row.addWidget(Label(translate("重叠比例")))
         self.overlap_combo_box = ComboBox()
         for text, value in self.OVERLAP_OPTIONS:
             self.overlap_combo_box.addItem(text, float(value))
@@ -346,7 +347,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def _probe_audio_file(self, file_path: str):
         if not file_path:
-            raise ValueError("未选择参考音频文件")
+            raise ValueError(translate("未选择参考音频文件"))
         try:
             import soundfile as sf
 
@@ -362,12 +363,12 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
             elif audio_data.ndim == 2:
                 audio_data = audio_data.T
             else:
-                raise ValueError(f"不支持的音频形状: {audio_data.shape}")
+                raise ValueError(translate("不支持的音频形状: {0}").format(audio_data.shape))
 
         if audio_data.ndim != 2:
-            raise ValueError(f"参考音频需为单通道或多通道波形，当前形状: {audio_data.shape}")
+            raise ValueError(translate("参考音频需为单通道或多通道波形，当前形状: {0}").format(audio_data.shape))
         if audio_data.shape[0] <= 0:
-            raise ValueError("参考音频为空")
+            raise ValueError(translate("参考音频为空"))
         return audio_data, int(sample_rate)
 
     def _probe_and_refresh_reference_meta(self, file_path: str):
@@ -406,9 +407,9 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
             row_widget = QWidget()
             row_layout = QHBoxLayout()
             row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.addWidget(Label(f"CH{channel_index + 1} 名称"))
+            row_layout.addWidget(Label(translate("CH{0} 名称").format(channel_index + 1)))
             line_edit = LineEdit()
-            line_edit.setPlaceholderText(f"默认显示为 CH{channel_index + 1}")
+            line_edit.setPlaceholderText(translate("默认显示为 CH{0}").format(channel_index + 1))
             if channel_index in previous_values:
                 line_edit.setText(previous_values[channel_index])
             row_layout.addWidget(line_edit)
@@ -457,7 +458,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
     def _on_reference_file_browse(self):
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择参考音频文件",
+            translate("选择参考音频文件"),
             DEFAULT_DIR + "audio_data/stored_data",
             "WAV Files (*.wav)",
         )
@@ -472,7 +473,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         except Exception as e:
             self._reference_audio_meta = None
             self._refresh_reference_info_labels(None)
-            MessageBox.warning(self, "提示", f"参考音频读取失败：{str(e)[:200]}")
+            MessageBox.warning(self, translate("提示"), translate("参考音频读取失败：{0}").format(str(e)[:200]))
         self._refresh_reference_data_status()
 
     def _on_generation_relevant_value_changed(self):
@@ -501,7 +502,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
     def _generate_reference_data(self):
         source_path = self.reference_source_path_edit.text().strip()
         if not source_path:
-            raise ValueError("请先导入参考样本")
+            raise ValueError(translate("请先导入参考样本"))
         audio_data, sample_rate = self._probe_audio_file(source_path)
         analyzer = ReferenceSpectrumAnalyzer(sample_rate=sample_rate)
         params = self._current_params()
@@ -517,7 +518,7 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         target_path = self._reference_data_path or self._build_default_reference_data_path(source_path)
         self._reference_data_path = target_path
         if not save_reference_data(target_path, payload):
-            raise ValueError("参考样本内部数据保存失败")
+            raise ValueError(translate("参考样本内部数据保存失败"))
         self._reference_audio_meta = {
             "sample_rate": int(sample_rate),
             "channel_count": int(audio_data.shape[1]),
@@ -538,25 +539,25 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         except Exception as e:
             self._refresh_reference_data_status()
             if show_error_message:
-                MessageBox.warning(self, "提示", f"参考样本准备失败：{str(e)[:200]}")
+                MessageBox.warning(self, translate("提示"), translate("参考样本准备失败：{0}").format(str(e)[:200]))
             return False
 
     def validate(self, *, save_reference_sample_data: bool = False) -> bool:
         source_path = self.reference_source_path_edit.text().strip()
         if not source_path:
-            MessageBox.warning(self, "提示", "请先导入参考样本")
+            MessageBox.warning(self, translate("提示"), translate("请先导入参考样本"))
             return False
         if not os.path.exists(source_path):
-            MessageBox.warning(self, "提示", "参考样本文件不存在，请重新选择")
+            MessageBox.warning(self, translate("提示"), translate("参考样本文件不存在，请重新选择"))
             return False
         if self.custom_band_checkbox.isChecked() and self.end_freq_spinbox.value() <= self.start_freq_spinbox.value():
-            MessageBox.warning(self, "提示", "分析频段配置错误，请检查起始频率和结束频率")
+            MessageBox.warning(self, translate("提示"), translate("分析频段配置错误，请检查起始频率和结束频率"))
             return False
         if (
             self.enable_threshold_checkbox.isChecked()
             and self.lower_offset_spinbox.value() > self.upper_offset_spinbox.value()
         ):
-            MessageBox.warning(self, "提示", "阈值范围配置错误，请检查上下偏移")
+            MessageBox.warning(self, translate("提示"), translate("阈值范围配置错误，请检查上下偏移"))
             return False
         if save_reference_sample_data and not self._ensure_reference_data_ready(show_error_message=True):
             return False

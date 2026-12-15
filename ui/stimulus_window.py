@@ -1,3 +1,4 @@
+from base.language_manager import english_active, translate
 from consts.app_paths import resolve_data_path
 import json
 import math
@@ -183,11 +184,11 @@ class StimulusWindow(QDialog):
     STEP_SC_LEGACY_EXTERNAL_WAV_KEYS = {
         "load_stimulus_signal_path",
     }
-    SAMPLE_RATE_UNRESOLVED_DISPLAY = "采样率未解析"
+    SAMPLE_RATE_UNRESOLVED_DISPLAY = translate("采样率未解析")
     OFFLINE_REFERENCE_SAMPLE_RATE_TOOLTIP = (
-        "离线参考激励的定义采样率用于生成/保存参考定义；最终分析运行采样率将在导入录音文件后由导入录音决定。"
+        translate("离线参考激励的定义采样率用于生成/保存参考定义；最终分析运行采样率将在导入录音文件后由导入录音决定。")
     )
-    OUTPUT_SAMPLE_RATE_TOOLTIP = "采样率由硬件管理中选定的输出设备决定。"
+    OUTPUT_SAMPLE_RATE_TOOLTIP = translate("采样率由硬件管理中选定的输出设备决定。")
     SUPPORTED_STIMULUS_METHODS = {"chirp", "step", "noise", "frequency_stepped"}
 
     def __init__(self, stimulus_config_data=None, speaker=None, offline_reference_authoring=False):
@@ -262,7 +263,7 @@ class StimulusWindow(QDialog):
     def init_ui(self):
         # set window titlebar style
         self.setObjectName("StimulusWindow")
-        self.setWindowTitle("激励信号")
+        self.setWindowTitle(translate("激励信号"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         # if ui_style_const._FONT_SCALE < 0.8:
         #     self.setFixedSize(
@@ -292,22 +293,24 @@ class StimulusWindow(QDialog):
         #     )
 
         self.plot_stimulus = pyqtgraph.PlotWidget()
+        if english_active():
+            self.plot_stimulus.setMinimumHeight(ui_style_const.scale_size_px(205))
         self.plot_stimulus.setDownsampling(auto=True, mode="peak")
         self.plot_stimulus.setClipToView(True)
         self.plot_stimulus.setBackground("white")
 
         # create layout to strore custom button layout
         custom_stimulus_layout = QGridLayout()
-        self.custom_chk_box = CheckBox("自定义")
+        self.custom_chk_box = CheckBox(translate("自定义"))
         self.custom_chk_box.stateChanged.connect(lambda: self.change_custom_chk_box(self.custom_chk_box.isChecked()))
-        load_config_btn = PushButton("导入配置")
+        load_config_btn = PushButton(translate("导入配置"))
         load_config_btn.clicked.connect(self.load_config_btn_clicked)
-        save_config_btn = PushButton("保存配置")
+        save_config_btn = PushButton(translate("保存配置"))
         save_config_btn.clicked.connect(self.save_config_btn_clicked)
-        load_wav_btn = PushButton("导入音频")
+        load_wav_btn = PushButton(translate("导入音频"))
         load_wav_btn.clicked.connect(self.load_wav_btn_clicked)
         load_wav_btn.setDisabled(True)
-        save_wav_btn = PushButton("保存音频")
+        save_wav_btn = PushButton(translate("保存音频"))
         save_wav_btn.clicked.connect(self.save_wav_btn_clicked)
         custom_stimulus_layout.addWidget(self.custom_chk_box, 0, 0)
         custom_stimulus_layout.addWidget(load_config_btn, 0, 1)
@@ -439,8 +442,9 @@ class StimulusWindow(QDialog):
         Returns:
             GroupBox: Configured group box containing stimulus type selection components.
         """
-        stimulus_type_group_box = GroupBox("激励信号类型")
-        self.stimulus_method_combo_box.addItems(["啁啾", "步进", self.STEP_SC_METHOD_DISPLAY_LABEL, "噪音"])
+        stimulus_type_group_box = GroupBox(translate("激励信号类型"))
+        for label in self.STIMULUS_DICT:
+            self.stimulus_method_combo_box.addItem(translate(label), label)
         stimulus_type_layout = QHBoxLayout()
         stimulus_type_layout.addWidget(self.stimulus_method_combo_box)
         stimulus_type_layout.addWidget(self.stimulus_type_combo_box)
@@ -463,13 +467,13 @@ class StimulusWindow(QDialog):
         Returns:
             GroupBox: Configured group box with frequency range widgets
         """
-        frequency_group_box = GroupBox("频率范围 (10 - 24000Hz)")
-        start_freq_label = Label("起始频率:")
+        frequency_group_box = GroupBox(translate("频率范围 (10 - 24000Hz)"))
+        start_freq_label = Label(translate("起始频率:"))
         self.start_freq_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.start_freq_box.setSuffix(" Hz")
         self.start_freq_box.setRange(10, 24000)
         self.start_freq_box.setMinimumWidth(100)
-        stop_freq_label = Label("截止频率:")
+        stop_freq_label = Label(translate("截止频率:"))
         self.stop_freq_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.stop_freq_box.setSuffix(" Hz")
         self.stop_freq_box.setRange(10, 24000)
@@ -494,15 +498,15 @@ class StimulusWindow(QDialog):
             GroupBox: Container widget with horizontal layout of time configuration controls
         """
         time_group_box = GroupBox()
-        total_time_label = Label("信号时长:")
+        total_time_label = Label(translate("信号时长:"))
         self.total_time_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.total_time_box.setSuffix(" s")
         self._configure_legacy_total_time_box()
         self.total_time_box.setMinimumWidth(100)
-        repeat_label = Label("信号重复:")
+        repeat_label = Label(translate("信号重复:"))
         self.repeat_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.repeat_box.setRange(1, 10)
-        self.repeat_box.setSuffix(" 次")
+        self.repeat_box.setSuffix(translate(" 次"))
         self.repeat_box.setMinimumWidth(100)
         time_layout = QHBoxLayout()
         time_layout.addWidget(total_time_label)
@@ -539,7 +543,7 @@ class StimulusWindow(QDialog):
             The editingFinished signal of step_box is connected to the stimulus_changed method
         """
         step_group_box = GroupBox()
-        step_label = Label("步进数量")
+        step_label = Label(translate("步进数量"))
         self.step_box.setMinimumWidth(100)
         self.step_box.setRange(*self.LEGACY_STEP_COUNT_RANGE)
         step_layout = QHBoxLayout()
@@ -552,7 +556,7 @@ class StimulusWindow(QDialog):
     def create_step_sc_group_box(self):
         step_sc_group_box = GroupBox(FREQUENCY_STEPPED_LABEL)
 
-        min_duration_label = Label("最短时长:")
+        min_duration_label = Label(translate("最短时长:"))
         self.min_duration_box.setSuffix(" s")
         self.min_duration_box.setDecimals(4)
         self.min_duration_box.setRange(0.0001, sys.float_info.max)
@@ -560,19 +564,19 @@ class StimulusWindow(QDialog):
         self.min_duration_box.setValue(self.STEP_SC_DEFAULT_MIN_DURATION)
         self.min_duration_box.setMinimumWidth(90)
 
-        min_cycles_label = Label("最少周期:")
+        min_cycles_label = Label(translate("最少周期:"))
         self.min_cycles_box.setDecimals(1)
         self.min_cycles_box.setRange(0.1, sys.float_info.max)
         self.min_cycles_box.setSingleStep(0.5)
         self.min_cycles_box.setValue(self.STEP_SC_DEFAULT_MIN_CYCLES)
         self.min_cycles_box.setMinimumWidth(90)
 
-        resolution_label = Label("分 辨 率:")
+        resolution_label = Label(translate("分 辨 率:"))
         for code, label in self.STEP_SC_RESOLUTION_LABELS.items():
             self.resolution_combo_box.addItem(label, code)
         self._set_step_sc_resolution_code(self.STEP_SC_DEFAULT_RESOLUTION)
 
-        transition_label = Label("转换频率:")
+        transition_label = Label(translate("转换频率:"))
         self.transition_hz_box.setSuffix(" Hz")
         self.transition_hz_box.setDecimals(1)
         self.transition_hz_box.setRange(0.0, 1000000.0)
@@ -606,7 +610,7 @@ class StimulusWindow(QDialog):
             Returns:
                 GroupBox: Returns a configured GroupBox containing the controls for setting the output voltage.
         """
-        voltage_group_box = GroupBox("输出电压")
+        voltage_group_box = GroupBox(translate("输出电压"))
         self.voltage_combo_box.addItems(["RMS", "Peak"])
         self.voltage_spin_box.setSuffix(" V")
         max_input_voltage = self.get_max_input_voltage()
@@ -630,7 +634,7 @@ class StimulusWindow(QDialog):
         Returns:
             GroupBox: A GroupBox object containing the sample rate display.
         """
-        sample_rate_group_box = GroupBox("采样率")
+        sample_rate_group_box = GroupBox(translate("采样率"))
         self.sample_rate_lineedit.setReadOnly(True)
         self.sample_rate_lineedit.setToolTip(
             self.OFFLINE_REFERENCE_SAMPLE_RATE_TOOLTIP
@@ -692,7 +696,7 @@ class StimulusWindow(QDialog):
 
     def _set_unresolved_sample_rate_display(self):
         result = getattr(self, "output_sample_rate_resolution", None)
-        tooltip = getattr(result, "message", None) or "采样率未解析，请检查硬件管理中的输出设备采样率。"
+        tooltip = getattr(result, "message", None) or translate("采样率未解析，请检查硬件管理中的输出设备采样率。")
         self._set_sample_rate_display(self.SAMPLE_RATE_UNRESOLVED_DISPLAY, tooltip)
 
     def _apply_output_sample_rate_authority(self):
@@ -727,13 +731,13 @@ class StimulusWindow(QDialog):
         if result.ok:
             return False
         self._set_unresolved_sample_rate_display()
-        MessageBox.warning(self, "采样率配置", result.message)
+        MessageBox.warning(self, translate("采样率配置"), result.message)
         return True
 
     def _current_authoritative_sample_rate_or_warn(self):
         if self.offline_reference_authoring:
             if not self._apply_output_sample_rate_authority():
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 return None
         else:
             if self._warn_if_missing_output_sample_rate():
@@ -742,7 +746,7 @@ class StimulusWindow(QDialog):
         try:
             return int(self.stimulus_info["sample_rate"])
         except (KeyError, TypeError, ValueError):
-            MessageBox.warning(self, "采样率配置", "激励信号缺少有效采样率。")
+            MessageBox.warning(self, translate("采样率配置"), translate("激励信号缺少有效采样率。"))
             return None
 
     def _current_playback_sample_rate_or_warn(self):
@@ -840,13 +844,13 @@ class StimulusWindow(QDialog):
             QHBoxLayout: A horizontal layout object containing the functional buttons.
         """
         function_btn_layout = QHBoxLayout()
-        default_config_btn = PushButton(" 默认配置 ")
+        default_config_btn = PushButton(translate(" 默认配置 "))
         default_config_btn.clicked.connect(self.default_config_btn_clicked)
-        play_btn = PushButton(" 试  播 ")
+        play_btn = PushButton(translate(" 试  播 "))
         play_btn.clicked.connect(self.play_btn_clicked)
-        ok_btn = PushButton(" 确  认 ")
+        ok_btn = PushButton(translate(" 确  认 "))
         ok_btn.clicked.connect(self.ok_btn_clicked)
-        cancel_btn = PushButton(" 取  消 ")
+        cancel_btn = PushButton(translate(" 取  消 "))
         cancel_btn.clicked.connect(self.cancel_btn_clicked)
         function_btn_layout.addWidget(default_config_btn)
         function_btn_layout.addStretch(20)
@@ -873,8 +877,8 @@ class StimulusWindow(QDialog):
     def _unsupported_stimulus_method_fallback(self, method):
         MessageBox.warning(
             self,
-            "导入配置",
-            f"不支持的激励信号类型 {method}，已切换为默认激励。",
+            translate("导入配置"),
+            translate("不支持的激励信号类型 {0}，已切换为默认激励。").format(method),
         )
         self._step_sc_retained_frequencies = None
         self._step_sc_retained_frequency_state = "none"
@@ -1016,11 +1020,11 @@ class StimulusWindow(QDialog):
         try:
             for label, stimulus_item in self.STIMULUS_DICT.items():
                 if stimulus_item["name"] == restored_info.get("stimulus_method"):
-                    self.stimulus_method_combo_box.setCurrentText(label)
+                    self.stimulus_method_combo_box.setCurrentText(translate(label))
                     break
             for label, stimulus_type in self.STIMULUS_DICT_2.items():
                 if stimulus_type == restored_info.get("stimulus_type"):
-                    self.stimulus_type_combo_box.setCurrentText(label)
+                    self.stimulus_type_combo_box.setCurrentText(translate(label))
                     break
             self.start_freq_box.setValue(int(restored_info.get("start_freq", 80)))
             self.stop_freq_box.setValue(int(restored_info.get("stop_freq", 2000)))
@@ -1206,7 +1210,7 @@ class StimulusWindow(QDialog):
     def _sync_current_legacy_stimulus_type(self):
         if self._is_step_sc_active() or self.stimulus_type_combo_box.count() == 0:
             return
-        stimulus_type = self.STIMULUS_DICT_2.get(self.stimulus_type_combo_box.currentText())
+        stimulus_type = self.STIMULUS_DICT_2.get(self.stimulus_type_combo_box.currentData())
         if stimulus_type is not None:
             self.stimulus_info["stimulus_type"] = stimulus_type
 
@@ -1612,7 +1616,7 @@ class StimulusWindow(QDialog):
 
     def _set_step_sc_combo_from_mode(self, mode):
         label = self.STEP_SC_MODE_LABELS.get(mode, "倍频程")
-        self.stimulus_type_combo_box.setCurrentText(label)
+        self.stimulus_type_combo_box.setCurrentText(translate(label))
 
     def _update_step_sc_derived_controls(self):
         self.transition_hz_box.blockSignals(True)
@@ -1672,7 +1676,7 @@ class StimulusWindow(QDialog):
         self.stimulus_info["num_steps"] = int(self.step_box.value())
 
     def update_stimulus_info_from_stimulus_type_combo_box(self):
-        stimulus_type = self.stimulus_type_combo_box.currentText()
+        stimulus_type = self.stimulus_type_combo_box.currentData()
         snapshot = self._step_sc_snapshot() if self._is_step_sc_active() else None
         if self._is_step_sc_active():
             self._set_step_sc_frequency_mode(self.STIMULUS_DICT_2.get(stimulus_type))
@@ -1688,7 +1692,7 @@ class StimulusWindow(QDialog):
             self.graph_stimulus()
 
     def _sync_step_sc_frequency_drivers_from_controls(self):
-        mode = self.STIMULUS_DICT_2.get(self.stimulus_type_combo_box.currentText())
+        mode = self.STIMULUS_DICT_2.get(self.stimulus_type_combo_box.currentData())
         if mode not in self.STEP_SC_VALID_MODES:
             mode = self.stimulus_info.get("frequency_mode")
         if mode not in self.STEP_SC_VALID_MODES:
@@ -1697,7 +1701,7 @@ class StimulusWindow(QDialog):
         self.stimulus_info["num_steps"] = int(self.step_box.value())
         sample_rate = self._current_step_sc_sample_rate()
         if sample_rate is None:
-            MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+            MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
             return False
         self.stimulus_info["sample_rate"] = sample_rate
         if mode == "octave":
@@ -1723,7 +1727,7 @@ class StimulusWindow(QDialog):
         if data_type == "sample_rate":
             sample_rate = self._current_step_sc_sample_rate()
             if sample_rate is None:
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 return
             self.stimulus_info[data_type] = sample_rate
         elif data_type == "resolution":
@@ -1790,7 +1794,7 @@ class StimulusWindow(QDialog):
         self.update_amplitude()
 
     def switch_group_box_availability(self, enable_status=True):
-        stimulus_method = self.STIMULUS_DICT[self.stimulus_method_combo_box.currentText()]["name"]
+        stimulus_method = self.STIMULUS_DICT[self.stimulus_method_combo_box.currentData()]["name"]
         for widgets in self.box_checked_enable_dict.values():
             for widget in widgets:
                 widget.setDisabled(True)
@@ -1821,7 +1825,7 @@ class StimulusWindow(QDialog):
         if custom_box_checked:
             if self.offline_reference_authoring:
                 if not self._apply_output_sample_rate_authority():
-                    MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                    MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                     return
             else:
                 if self._warn_if_missing_output_sample_rate():
@@ -1836,7 +1840,7 @@ class StimulusWindow(QDialog):
                     sample_rate = self._authoring_sample_rate()
                     if sample_rate is None:
                         self.load_wav_path = previous_load_wav_path
-                        MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                        MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                         self.custom_chk_box.blockSignals(True)
                         self.custom_chk_box.setChecked(True)
                         self.custom_chk_box.blockSignals(False)
@@ -1851,7 +1855,7 @@ class StimulusWindow(QDialog):
                     self._stimulus_data_sample_rate = sample_rate
                     self._sync_external_wav_duration_metadata(sample_rate)
                 elif self._warn_on_missing_legacy_wav:
-                    MessageBox.warning(self, "导入配置", "缺少已加载的外部音频路径，已切换为自定义激励。")
+                    MessageBox.warning(self, translate("导入配置"), translate("缺少已加载的外部音频路径，已切换为自定义激励。"))
                     self.custom_chk_box.blockSignals(True)
                     self.custom_chk_box.setChecked(True)
                     self.custom_chk_box.blockSignals(False)
@@ -1872,7 +1876,7 @@ class StimulusWindow(QDialog):
         enables or disables related controls and sets their styles based on the selected stimulus method.
         """
         # Get the currently selected stimulus method
-        stimulus_method = self.stimulus_method_combo_box.currentText()
+        stimulus_method = self.stimulus_method_combo_box.currentData()
         previous_method = normalize_stimulus_method(self.stimulus_info.get("stimulus_method"))
         target_method = self.STIMULUS_DICT[stimulus_method]["name"]
         legacy_switch_from_step_sc = previous_method == FREQUENCY_STEPPED_METHOD and target_method != FREQUENCY_STEPPED_METHOD
@@ -1887,7 +1891,8 @@ class StimulusWindow(QDialog):
         self.stimulus_type_combo_box.clear()
         # Fetch the corresponding sublist from the dictionary and add it to the stimulus type combo box
         stimulus_item = self.STIMULUS_DICT.get(stimulus_method, {})
-        self.stimulus_type_combo_box.addItems(stimulus_item.get("sub_list", []))
+        for label in stimulus_item.get("sub_list", []):
+            self.stimulus_type_combo_box.addItem(translate(label), label)
         self.stimulus_type_combo_box.blockSignals(False)
         if self.stimulus_info["stimulus_method"] != FREQUENCY_STEPPED_METHOD:
             self.stimulus_info = self._strip_step_sc_rich_metadata(self.stimulus_info)
@@ -2021,7 +2026,7 @@ class StimulusWindow(QDialog):
         """
         self._normalize_stimulus_info_method(self.stimulus_info)
         if not self._apply_output_sample_rate_authority():
-            MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+            MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
             return False
         if self.stimulus_info["stimulus_method"] == FREQUENCY_STEPPED_METHOD:
             return self._create_frequency_stepped_signal_from_info()
@@ -2179,7 +2184,7 @@ class StimulusWindow(QDialog):
             try:
                 stimulus_info, retained, retained_state = self._prepare_frequency_stepped_info(stimulus_info)
             except ValueError as exc:
-                MessageBox.warning(self, "导入配置", str(exc))
+                MessageBox.warning(self, translate("导入配置"), str(exc))
                 return False
             self.stimulus_info = stimulus_info
             self._step_sc_retained_frequencies = retained
@@ -2191,7 +2196,7 @@ class StimulusWindow(QDialog):
         self.switch_connection_off()
         for k, v in self.STIMULUS_DICT.items():
             if v["name"] == stimulus_info.get("stimulus_method"):
-                self.stimulus_method_combo_box.setCurrentText(k)
+                self.stimulus_method_combo_box.setCurrentText(translate(k))
                 self.set_stimulus_type_connection()
                 break
         for k, v in self.STIMULUS_DICT_2.items():
@@ -2200,7 +2205,7 @@ class StimulusWindow(QDialog):
             else:
                 target_type = stimulus_info.get("stimulus_type")
             if v == target_type:
-                self.stimulus_type_combo_box.setCurrentText(k)
+                self.stimulus_type_combo_box.setCurrentText(translate(k))
                 break
         self._sync_current_legacy_stimulus_type()
         octave_mode = (
@@ -2300,7 +2305,7 @@ class StimulusWindow(QDialog):
                 signal_duration, display_samples, pen=pyqtgraph.mkPen("b", width=2)
             ))
             self.plot_stimulus.setLabel(
-                "left", "目标电压" if is_voltage else "原始幅度",
+                "left", translate("目标电压") if is_voltage else translate("原始幅度"),
                 units="V" if is_voltage else "", **{"font-size": "20px"}
             )
             self.plot_stimulus.setLabel("bottom", "Time (s)", **{"font-size": "20px"})
@@ -2336,13 +2341,13 @@ class StimulusWindow(QDialog):
             try:
                 candidate, retained, retained_state = self._prepare_frequency_stepped_info(loaded_stimulus)
                 if not self._apply_output_sample_rate_to_candidate(candidate):
-                    MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                    MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                     return
                 candidate, data, retained, retained_state = self._generate_frequency_stepped_candidate(
                     candidate, retained, retained_state
                 )
             except Exception as exc:
-                MessageBox.warning(self, "导入配置", str(exc))
+                MessageBox.warning(self, translate("导入配置"), str(exc))
                 return
             self._clear_imported_step_sc_legacy_external_authority()
             self._commit_frequency_stepped_candidate(candidate, data, retained, retained_state)
@@ -2355,7 +2360,7 @@ class StimulusWindow(QDialog):
                 self._clear_loaded_legacy_external_paths()
         is_legacy_load = self.stimulus_info.get("stimulus_method") != FREQUENCY_STEPPED_METHOD
         if is_legacy_load and not self._apply_output_sample_rate_authority():
-            MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+            MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
             self._restore_stimulus_state_snapshot(snapshot, update_ui=False)
             return
         previous_warn_on_missing_legacy_wav = self._warn_on_missing_legacy_wav
@@ -2401,16 +2406,16 @@ class StimulusWindow(QDialog):
         save_code, msg = StimulusSignalManagement().save_stimulus_info_to_db(self.stimulus_info)
         if save_code == error_code.OK:
             self.default_logger.info("Successfully saving stimulus info to database.")
-            MessageBox.information(self, "保存配置", "激励信号保存成功.")
+            MessageBox.information(self, translate("保存配置"), translate("激励信号保存成功."))
         elif save_code == error_code.INVALID_INSERT:
             self.default_logger.error("This stimulus signals info already exists.")
-            MessageBox.warning(self, "保存配置", "激励信号已存在.")
+            MessageBox.warning(self, translate("保存配置"), translate("激励信号已存在."))
         elif save_code == error_code.INVALID_SAVE:
             self.default_logger.error("Failed to save stimulus info to database.")
-            MessageBox.warning(self, "保存配置", "保存激励信号信息到数据库失败.")
+            MessageBox.warning(self, translate("保存配置"), translate("保存激励信号信息到数据库失败."))
         elif save_code == error_code.INVALID_NAME:
             self.default_logger.error("Invalid stimulus name.")
-            MessageBox.warning(self, "保存配置", "配置名称已存在.")
+            MessageBox.warning(self, translate("保存配置"), translate("配置名称已存在."))
 
     def load_wav_btn_clicked(self):
         """
@@ -2426,12 +2431,12 @@ class StimulusWindow(QDialog):
         load_wav_path = self.load_wav_path
         self.load_stimulus_signal_path = self.load_wav_path
         self.load_wav_path, _ = QFileDialog.getOpenFileName(
-            self, "打开音频", DEFAULT_DIR + "audio_data/stimulus", "WAV Files (*.wav)"
+            self, translate("打开音频"), DEFAULT_DIR + "audio_data/stimulus", "WAV Files (*.wav)"
         )
         if self.load_wav_path:
             sample_rate = self._authoring_sample_rate()
             if sample_rate is None:
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 self.load_stimulus_signal_path = load_stimulus_signal_path
                 self.load_wav_path = load_wav_path
                 return
@@ -2469,7 +2474,7 @@ class StimulusWindow(QDialog):
                 try:
                     info, _, _ = self._prepare_frequency_stepped_info(info)
                 except ValueError as exc:
-                    MessageBox.warning(self, "导入配置", str(exc))
+                    MessageBox.warning(self, translate("导入配置"), str(exc))
                     return {}
             else:
                 info = self._strip_step_sc_rich_metadata(info)
@@ -2516,7 +2521,7 @@ class StimulusWindow(QDialog):
                 self.stimulus_info.get("stimulus_method")
             )
             if not self._apply_output_sample_rate_authority():
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 if snapshot is not None:
                     self._restore_stimulus_state_snapshot(snapshot, update_ui=False)
                 return
@@ -2524,14 +2529,14 @@ class StimulusWindow(QDialog):
             self._stimulus_data_sample_rate = int(self.stimulus_info["sample_rate"])
         elif self.stimulus_info.get("stimulus_method") == FREQUENCY_STEPPED_METHOD:
             if not sample_rate_authority_ok:
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 if snapshot is not None:
                     self._restore_stimulus_state_snapshot(snapshot)
                 return
             try:
                 candidate, retained, retained_state = self._prepare_frequency_stepped_info(self.stimulus_info)
                 if not self._apply_output_sample_rate_to_candidate(candidate):
-                    MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                    MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                     if snapshot is not None:
                         self._restore_stimulus_state_snapshot(snapshot)
                     return
@@ -2540,10 +2545,10 @@ class StimulusWindow(QDialog):
                 )
                 self._stimulus_data_sample_rate = int(self.stimulus_info["sample_rate"])
             except Exception as exc:
-                MessageBox.warning(self, "导入配置", str(exc))
+                MessageBox.warning(self, translate("导入配置"), str(exc))
                 self.stimulus_info = self._fallback_stimulus_info()
                 if not self._apply_output_sample_rate_authority():
-                    MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                    MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                     return
                 self.stimulus_data, _ = StimulusSignal().generate_chirps(**self.stimulus_info)
                 self._stimulus_data_sample_rate = int(self.stimulus_info["sample_rate"])
@@ -2554,7 +2559,7 @@ class StimulusWindow(QDialog):
             self._step_sc_retained_frequency_state = retained_state
         else:
             if not self.offline_reference_authoring and not sample_rate_authority_ok:
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 if snapshot is not None:
                     self._restore_stimulus_state_snapshot(snapshot, update_ui=False)
                 return
@@ -2572,13 +2577,13 @@ class StimulusWindow(QDialog):
         else:
             self.load_wav_path = stimulus_data.get("stimulus_signal_path")
         if self._uses_legacy_external_wav_branch() and not self.load_wav_path:
-            MessageBox.warning(self, "导入配置", "缺少已加载的外部音频路径，已切换为自定义激励。")
+            MessageBox.warning(self, translate("导入配置"), translate("缺少已加载的外部音频路径，已切换为自定义激励。"))
             self.stimulus_info["use_custom_stimulus"] = True
             self.create_signal_from_stimulus_info()
         if self.stimulus_data is None:
             sample_rate = self._authoring_sample_rate()
             if sample_rate is None:
-                MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                 return
             self.stimulus_info["sample_rate"] = sample_rate
             self.stimulus_data, _ = load_audio_simple(self.load_wav_path, sample_rate)
@@ -2630,14 +2635,14 @@ class StimulusWindow(QDialog):
             try:
                 candidate, retained, retained_state = self._prepare_frequency_stepped_info(candidate)
                 if not self._apply_output_sample_rate_to_candidate(candidate):
-                    MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+                    MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
                     self._restore_stimulus_state_snapshot(snapshot)
                     return
                 candidate, data, retained, retained_state = self._generate_frequency_stepped_candidate(
                     candidate, retained, retained_state
                 )
             except Exception as exc:
-                MessageBox.warning(self, "导入配置", str(exc))
+                MessageBox.warning(self, translate("导入配置"), str(exc))
                 self._restore_stimulus_state_snapshot(snapshot)
                 return
             self._clear_imported_step_sc_legacy_external_authority()
@@ -2646,7 +2651,7 @@ class StimulusWindow(QDialog):
             self.stimulus_info = self._strip_step_sc_rich_metadata(candidate)
         is_legacy_default = self.stimulus_info.get("stimulus_method") != FREQUENCY_STEPPED_METHOD
         if is_legacy_default and not self._apply_output_sample_rate_authority():
-            MessageBox.warning(self, "采样率配置", self.output_sample_rate_resolution.message)
+            MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
             self._restore_stimulus_state_snapshot(snapshot, update_ui=False)
             return
         previous_warn_on_missing_legacy_wav = self._warn_on_missing_legacy_wav
@@ -2681,7 +2686,7 @@ class StimulusWindow(QDialog):
         stimulus signal is saved as a WAV audio file.
         """
         file_name, _ = QFileDialog.getSaveFileName(
-            self, "保存音频", DEFAULT_DIR + "audio_data/stimulus", "WAV Files (*.wav)"
+            self, translate("保存音频"), DEFAULT_DIR + "audio_data/stimulus", "WAV Files (*.wav)"
         )
         if file_name:
             if not self._ensure_stimulus_data_matches_authoritative_sample_rate():
@@ -2699,8 +2704,8 @@ class StimulusWindow(QDialog):
         if self.speaker is None:
             MessageBox.warning(
                 self,
-                "提示",
-                "未选择扬声器，请在【硬件-硬件选择】中选择扬声器。",
+                translate("提示"),
+                translate("未选择扬声器，请在【硬件-硬件选择】中选择扬声器。"),
             )
             return
         raw_device_idx = self.speaker.get("index") if isinstance(self.speaker, dict) else None
@@ -2718,13 +2723,13 @@ class StimulusWindow(QDialog):
         if device_idx is None or device_idx < 0:
             MessageBox.warning(
                 self,
-                "提示",
-                "输出设备信息无效，请在硬件管理中重新选择设备。",
+                translate("提示"),
+                translate("输出设备信息无效，请在硬件管理中重新选择设备。"),
             )
             return
         self.update_amplitude()
         if self._output_preparation.error is not None:
-            MessageBox.warning(self, "输出校准", self._output_preparation.error)
+            MessageBox.warning(self, translate("输出校准"), self._output_preparation.error)
             return
         amplitude = self._output_preparation.amplitude
         if self.offline_reference_authoring:
@@ -2815,8 +2820,8 @@ class StimulusWindow(QDialog):
     def miss_popup(self):
         error_msg = MessageBox(self)
         error_msg.setIcon(MessageBox.Warning)
-        error_msg.setText("请先配置激励信号！")
-        error_msg.setWindowTitle("未配置激励信号")
+        error_msg.setText(translate("请先配置激励信号！"))
+        error_msg.setWindowTitle(translate("未配置激励信号"))
         error_msg.setStandardButtons(MessageBox.Ok)
         button = error_msg.exec_()
         return button == MessageBox.Ok
@@ -2824,8 +2829,8 @@ class StimulusWindow(QDialog):
     def set_ai_popup(self):
         error_msg = MessageBox(self)
         error_msg.setIcon(MessageBox.Warning)
-        error_msg.setText("激励信号变化, 请重新配置AI分析模型!")
-        error_msg.setWindowTitle("配置AI模型")
+        error_msg.setText(translate("激励信号变化, 请重新配置AI分析模型!"))
+        error_msg.setWindowTitle(translate("配置AI模型"))
         error_msg.setStandardButtons(MessageBox.Ok)
         button = error_msg.exec_()
         return button == MessageBox.Ok
@@ -2890,7 +2895,7 @@ class SetConfigName(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("设置配置名称")
+        self.setWindowTitle(translate("设置配置名称"))
 
         congfig_name_layout = self.config_name_layout()
         btn_layout = self.btn_layout()
@@ -2902,9 +2907,9 @@ class SetConfigName(QDialog):
 
     @staticmethod
     def config_name_layout():
-        name_label = Label("配置名称:")
+        name_label = Label(translate("配置名称:"))
         name_edit = LineEdit()
-        name_edit.setPlaceholderText("请输入配置名称")
+        name_edit.setPlaceholderText(translate("请输入配置名称"))
         name_layout = QHBoxLayout()
         name_layout.addWidget(name_label)
         name_layout.addWidget(name_edit)
@@ -2912,8 +2917,8 @@ class SetConfigName(QDialog):
         return name_layout
 
     def btn_layout(self):
-        ok_btn = PushButton("确定")
-        cancel_btn = PushButton("取消")
+        ok_btn = PushButton(translate("确定"))
+        cancel_btn = PushButton(translate("取消"))
         ok_btn.clicked.connect(self.on_click_ok_btn)
         cancel_btn.clicked.connect(self.on_click_cancel_btn)
         btn_layout = QHBoxLayout()
@@ -2925,7 +2930,7 @@ class SetConfigName(QDialog):
     def on_click_ok_btn(self):
         self.stimulus_name = self.findChild(LineEdit).text()
         if not self.stimulus_name:
-            MessageBox.warning(self, "警告", "请输入配置名称")
+            MessageBox.warning(self, translate("警告"), translate("请输入配置名称"))
             return
         self.clicked_ok_close = True
         self.close()

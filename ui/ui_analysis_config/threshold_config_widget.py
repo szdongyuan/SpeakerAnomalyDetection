@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
 )
 from pyqtgraph import PlotWidget, mkPen
 
+from base.language_manager import translate
 from consts.running_consts import DEFAULT_DIR
 from consts.acoustic_analysis.common_consts import LIMIT_VALUE_SEMANTICS_BOUNDS
 from consts.acoustic_analysis.curve_style_consts import (
@@ -111,8 +112,8 @@ class _ManualLimitEditorWidget(QWidget):
         self._syncing_manual_table = False
         self._active_manual_table = None
 
-        self.manual_upper_check = CheckBox("上限", self)
-        self.manual_lower_check = CheckBox("下限", self)
+        self.manual_upper_check = CheckBox(translate("上限"), self)
+        self.manual_lower_check = CheckBox(translate("下限"), self)
         self.manual_upper_table = self._create_manual_segment_table()
         self.manual_lower_table = self._create_manual_segment_table()
 
@@ -216,7 +217,7 @@ class _ManualLimitEditorWidget(QWidget):
         table.setColumnCount(1)
         table.setSelectionMode(table.SingleSelection)
         table.setSelectionBehavior(table.SelectItems)
-        table.setVerticalHeaderLabels(self.MANUAL_SEGMENT_ROW_LABELS)
+        table.setVerticalHeaderLabels([translate(label) for label in self.MANUAL_SEGMENT_ROW_LABELS])
         self._configure_manual_table_columns(table)
         table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         table.setMinimumWidth(360)
@@ -452,9 +453,9 @@ class _ManualLimitEditorWidget(QWidget):
         self._activate_manual_table_column(table, row, column)
 
         menu = Menu(self)
-        clear_table_action = menu.addAction("清空表格数据")
-        delete_column_action = menu.addAction("删除列")
-        insert_column_action = menu.addAction("添加列")
+        clear_table_action = menu.addAction(translate("清空表格数据"))
+        delete_column_action = menu.addAction(translate("删除列"))
+        insert_column_action = menu.addAction(translate("添加列"))
 
         delete_column_action.setEnabled(True)
 
@@ -565,12 +566,12 @@ class _ManualLimitEditorWidget(QWidget):
             column_label = column + 1
             if state == "blank":
                 if self._manual_table_has_nonblank_column_after(table, column):
-                    raise _ManualTableValidationError(f"{label}第{column_label}列为空，但后续列存在数据")
+                    raise _ManualTableValidationError(translate("{0}第{1}列为空，但后续列存在数据").format(label, column_label))
                 continue
             if state == "partial":
-                raise _ManualTableValidationError(f"{label}第{column_label}列未填写完整")
+                raise _ManualTableValidationError(translate("{0}第{1}列未填写完整").format(label, column_label))
             if state == "invalid":
-                raise _ManualTableValidationError(f"{label}第{column_label}列必须填写有限数字")
+                raise _ManualTableValidationError(translate("{0}第{1}列必须填写有限数字").format(label, column_label))
             segments.append(segment)
         return segments
 
@@ -603,7 +604,7 @@ class _ManualLimitEditorDialog(QDialog):
         super().__init__(parent)
         self._accepted_manual_config = {}
         self.value_semantics = value_semantics
-        self.setWindowTitle("编辑上下限")
+        self.setWindowTitle(translate("编辑上下限"))
         self.setModal(True)
 
         self.editor = _ManualLimitEditorWidget(self)
@@ -614,9 +615,9 @@ class _ManualLimitEditorDialog(QDialog):
         self.limit_graph.setMinimumSize(180, 180)
         _set_graph_label_until(self.limit_graph, model_type)
 
-        self.export_button = PushButton("导出CSV", self)
+        self.export_button = PushButton(translate("导出CSV"), self)
         self.export_button.clicked.connect(self._on_export_clicked)
-        self.confirm_button = PushButton("确定", self)
+        self.confirm_button = PushButton(translate("确定"), self)
         self.confirm_button.clicked.connect(self._on_confirm_clicked)
 
         button_layout = QHBoxLayout()
@@ -648,7 +649,7 @@ class _ManualLimitEditorDialog(QDialog):
                 value_semantics=self.value_semantics,
             )
         except (_ManualTableValidationError, ManualLimitValidationError) as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             return
         self._accepted_manual_config = self.editor.manual_config()
         self.accept()
@@ -660,14 +661,14 @@ class _ManualLimitEditorDialog(QDialog):
                 value_semantics=self.value_semantics,
             )
         except (_ManualTableValidationError, ManualLimitValidationError) as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
             return
 
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "导出阈值CSV",
+            translate("导出阈值CSV"),
             DEFAULT_DIR + "ui/ui_config",
-            "CSV 文件 (*.csv)",
+            translate("CSV 文件 (*.csv)"),
         )
         if not file_path:
             return
@@ -679,9 +680,9 @@ class _ManualLimitEditorDialog(QDialog):
                 value_semantics=self.value_semantics,
             )
         except ThresholdCsvManualError as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, translate("提示"), str(exc))
         except OSError as exc:
-            MessageBox.warning(self, "提示", f"导出CSV失败：{exc}")
+            MessageBox.warning(self, translate("提示"), translate("导出CSV失败：{0}").format(exc))
 
     def manual_config(self) -> dict:
         return dict(self._accepted_manual_config)
@@ -734,12 +735,12 @@ class ThresholdConfigWidget(QWidget):
         self
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         # 创建阈值复选框
-        self.limit_checkbox = CheckBox("阈值", self)
+        self.limit_checkbox = CheckBox(translate("阈值"), self)
         self.limit_checkbox.setChecked(self.load_config.get("limit_checked", False))
         self.limit_checkbox.stateChanged.connect(self._on_limit_checkbox_changed)
 
         # 创建阈值选项组
-        self.limit_group_box = GroupBox("选择阈值", self)
+        self.limit_group_box = GroupBox(translate("选择阈值"), self)
         self.limit_group_box.setMinimumWidth(400)
         self.limit_group_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
 
@@ -793,16 +794,16 @@ class ThresholdConfigWidget(QWidget):
         icon_path = ":/ui/icon/folder-s.png"
         config_dir_icon = QIcon(icon_path)
         config_dir_action = self.config_dir_box.addAction(config_dir_icon, LineEdit.TrailingPosition)
-        config_dir_action.setToolTip("选择配置文件")
+        config_dir_action.setToolTip(translate("选择配置文件"))
         config_dir_action.triggered.connect(self._on_config_dir_btn_clicked)
 
         if self.load_config.get("limit_data", None):
-            self.config_dir_box.setText("已加载")
+            self.config_dir_box.setText(translate("已加载"))
 
     def _create_manual_limit_controls(self) -> None:
         limit_mode = str(self.load_config.get("limit_mode", "csv") or "csv").lower()
-        self.csv_mode_radio = RadioButton("CSV阈值曲线")
-        self.manual_mode_radio = RadioButton("手动上下限")
+        self.csv_mode_radio = RadioButton(translate("CSV阈值曲线"))
+        self.manual_mode_radio = RadioButton(translate("手动上下限"))
         if limit_mode == "manual":
             self.manual_mode_radio.setChecked(True)
         else:
@@ -818,7 +819,7 @@ class ThresholdConfigWidget(QWidget):
         self.manual_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         manual_layout = QHBoxLayout(self.manual_widget)
         manual_layout.setContentsMargins(0, 0, 0, 0)
-        self.manual_edit_button = PushButton("编辑上下限", self.manual_widget)
+        self.manual_edit_button = PushButton(translate("编辑上下限"), self.manual_widget)
         self.manual_edit_button.clicked.connect(self._on_manual_edit_clicked)
         manual_layout.addWidget(self.manual_edit_button)
         manual_layout.addStretch()
@@ -904,7 +905,7 @@ class ThresholdConfigWidget(QWidget):
     def _on_config_dir_btn_clicked(self):
         """配置文件选择按钮点击处理"""
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "选择配置文件路径", DEFAULT_DIR + "ui/ui_config", filter="CSV 文件 (*.csv)"
+            self, translate("选择配置文件路径"), DEFAULT_DIR + "ui/ui_config", filter=translate("CSV 文件 (*.csv)")
         )
         if file_path:
             # 如果提供了验证函数，则进行验证
@@ -919,9 +920,9 @@ class ThresholdConfigWidget(QWidget):
                 self.limit_data = result
                 self._pending_manual_seed_data = result if self.allow_manual_limits else None
                 self._refresh_current_limit_preview()
-                self.config_dir_box.setText("已加载")
+                self.config_dir_box.setText(translate("已加载"))
             else:
-                self.config_dir_box.setText("未加载")
+                self.config_dir_box.setText(translate("未加载"))
 
     def _seed_manual_from_pending_limit_data_if_needed(self) -> None:
         if not self.allow_manual_limits or self.current_limit_mode() != "manual":
@@ -934,7 +935,7 @@ class ThresholdConfigWidget(QWidget):
                 value_semantics=self.current_limit_value_semantics(),
             )
         except ThresholdCsvManualError as exc:
-            MessageBox.warning(self, "提示", f"CSV阈值无法自动转换为手动分段：{exc}")
+            MessageBox.warning(self, translate("提示"), translate("CSV阈值无法自动转换为手动分段：{0}").format(exc))
             return
         self._manual_state_editor.load_manual_config(manual_config)
         self._pending_manual_seed_data = None
@@ -1020,10 +1021,10 @@ class ThresholdConfigWidget(QWidget):
                         value_semantics=self.current_limit_value_semantics(),
                     )
                 except (_ManualTableValidationError, ManualLimitValidationError) as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, translate("提示"), str(exc))
                     return False
             elif not self.limit_data:
-                MessageBox.warning(self, "提示", "请先选择 CSV 配置文件！")
+                MessageBox.warning(self, translate("提示"), translate("请先选择 CSV 配置文件！"))
                 return False
             else:
                 try:
@@ -1032,7 +1033,7 @@ class ThresholdConfigWidget(QWidget):
                         value_semantics=self.current_limit_value_semantics(),
                     )
                 except ThresholdCsvManualError as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, translate("提示"), str(exc))
                     return False
         return True
 
@@ -1052,7 +1053,7 @@ class ThresholdConfigWidget(QWidget):
         value_semantics: str = LIMIT_VALUE_SEMANTICS_BOUNDS,
     ):
         if not excel_path:
-            MessageBox.warning(None, "提示", f"未选择配置文件，请选择一个配置文件！")
+            MessageBox.warning(None, translate("提示"), translate("未选择配置文件，请选择一个配置文件！"))
             return None
         ext = os.path.splitext(excel_path)[1].lower()
         if ext == ".csv":
@@ -1062,8 +1063,8 @@ class ThresholdConfigWidget(QWidget):
                     value_semantics=value_semantics,
                 )
             except ThresholdCsvManualError as exc:
-                MessageBox.warning(None, "提示", str(exc))
+                MessageBox.warning(None, translate("提示"), str(exc))
                 return None
         else:
-            MessageBox.warning(None, "提示", f"不支持对这种Excel格式的分析:\n{excel_path}")
+            MessageBox.warning(None, translate("提示"), translate("不支持对这种Excel格式的分析:\n{0}").format(excel_path))
             return None
