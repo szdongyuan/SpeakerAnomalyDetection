@@ -918,7 +918,10 @@ def test_real_audio_manager_updates_while_open_and_reloads_committed_label(
         dialog.deleteLater()
 
     monkeypatch.setattr(archive_audio_data_dialog.ArchiveAudioDataDialog, "exec", execute)
+    monkeypatch.setattr("main_window.confirm_audio_manager_open", Mock(return_value=True))
     try:
+        # Opening the library must wait for startup relocation discovery.
+        wait_until(window.function_audio_manager.isEnabled)
         window.on_audio_manager_init()
         assert bridge.receivers(bridge.changed) == 0
         window.on_audio_manager_init()

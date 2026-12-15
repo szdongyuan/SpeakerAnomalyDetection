@@ -40,6 +40,7 @@ def audio_manager_window(ui_qapp, monkeypatch):
     recording_bridge = SimpleNamespace(service=object(), shutdown=lambda: None)
     raw_audio_csv_bridge = SimpleNamespace(service=object())
     dialog_factory = Mock()
+    monkeypatch.setattr(module, "confirm_audio_manager_open", Mock(return_value=True))
     monkeypatch.setattr(module, "ArchiveAudioDataDialog", dialog_factory)
     login_factory = Mock()
     login_factory.return_value.on_exec.return_value = (None, None)

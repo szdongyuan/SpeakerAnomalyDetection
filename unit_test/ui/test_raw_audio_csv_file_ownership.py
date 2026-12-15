@@ -30,7 +30,7 @@ def test_main_archive_entry_injects_shared_services(monkeypatch):
     host = SimpleNamespace(raw_audio_csv_service=CsvTaskLedger(), recording_bridge=SimpleNamespace(service=object()))
     factory = Mock()
     monkeypatch.setattr(module, 'ArchiveAudioDataDialog', factory)
-    module.MainWindow.on_audio_manager_init(host)
+    module.MainWindow._exec_audio_manager_dialog(host)
     assert factory.call_args.kwargs['raw_audio_csv_service'] is host.raw_audio_csv_service
     assert factory.call_args.kwargs['recording_service'] is host.recording_bridge.service
 

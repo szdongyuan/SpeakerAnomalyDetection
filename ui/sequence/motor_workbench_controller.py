@@ -226,6 +226,16 @@ class MotorWorkbenchController:
     def automatic_execution_busy(self) -> bool:
         return self._full_cycle is not None
 
+    @property
+    def audio_tasks_pending(self) -> bool:
+        # Registration stays live across the handoff to analysis. A result may
+        # also be out of the worker queue but still awaiting GUI delivery.
+        return self.recording_busy or bool(self._registering_wavs or self._analysis_tasks)
+
+    @property
+    def has_unfinished_round(self) -> bool:
+        return self._condition_index > 0 and self._recording_round is not None
+
     def bind_execution_timer(self, schedule, cancel, *, clock=monotonic):
         """MainWindow owns the timer; only this controller decides its action."""
         self._schedule_execution = schedule

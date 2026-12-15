@@ -1631,6 +1631,99 @@ def daily_round_window(startup, config_files, tmp_path, monkeypatch):
                            start=start, finish=finish, record=record, deliver=deliver)
 
 
+@pytest.mark.parametrize("start_during_confirm", [False, True])
+def test_audio_manager_respects_plc_start_before_and_after_confirmation(
+        daily_round_window, monkeypatch, start_during_confirm):
+    r, window = daily_round_window, daily_round_window.window
+    button = window.sequence_window.player_btn
+    _wait_for_qt(lambda: button.isEnabled() and window.function_audio_manager.isEnabled())
+    tcp = window.sequence_window.toolsbar.tcp_dialog
+    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    client = QTcpSocket()
+    client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
+    assert client.waitForConnected(2000)
+
+    def send_start():
+        client.write(b'true\n')
+        client.flush()
+        _wait_for_qt(client.canReadLine)
+        return json.loads(bytes(client.readLine()))
+
+    def execute():
+        window._update_hardware_busy_state()
+        assert not button.isEnabled()
+        assert not window.function_audio_manager.isEnabled()
+        window.workbench_controller.start_recording()
+        assert send_start()["success"] is False
+        assert not r.requests
+
+    def create(*args, **kwargs):
+        assert not button.isEnabled()
+        return Mock(exec=execute)
+
+    def confirm(parent, incomplete):
+        assert button.isEnabled()
+        if start_during_confirm:
+            assert send_start()["success"] is True
+        return True
+
+    factory = Mock(side_effect=create)
+    monkeypatch.setattr(main_module, "confirm_audio_manager_open", confirm)
+    monkeypatch.setattr(main_module, "ArchiveAudioDataDialog", factory)
+    try:
+        window.on_audio_manager_init()
+        if start_during_confirm:
+            factory.assert_not_called()
+        else:
+            factory.assert_called_once()
+            assert button.isEnabled() and window.function_audio_manager.isEnabled()
+            assert send_start()["success"] is True
+        assert len(r.requests) == 1
+        assert not window.function_audio_manager.isEnabled()
+    finally:
+        client.abort()
+        tcp.stop_service()
+        if r.requests:
+            r.deliver(window, r.finish(window))
+
+
+def test_audio_manager_failure_releases_admission(daily_round_window, monkeypatch):
+    monkeypatch.setattr(main_module, "confirm_audio_manager_open", Mock(return_value=True))
+    window = daily_round_window.window
+    button = window.sequence_window.player_btn
+    _wait_for_qt(lambda: button.isEnabled() and window.function_audio_manager.isEnabled())
+    monkeypatch.setattr(main_module, "ArchiveAudioDataDialog", Mock(side_effect=RuntimeError("init")))
+    with pytest.raises(RuntimeError, match="init"):
+        window.on_audio_manager_init()
+    assert button.isEnabled() and window.function_audio_manager.isEnabled()
+
+
+def test_audio_manager_waits_for_analysis_then_warns_between_conditions(
+        daily_round_window, monkeypatch):
+    r, window = daily_round_window, daily_round_window.window
+    confirm = Mock(return_value=True)
+    monkeypatch.setattr(main_module, "confirm_audio_manager_open", confirm)
+    dialog = Mock()
+    monkeypatch.setattr(main_module, "ArchiveAudioDataDialog", dialog)
+    tasks = r.record(window)
+    window.on_audio_manager_init()
+    confirm.assert_not_called()
+    dialog.assert_not_called()
+    assert window.sequence_window.player_btn.isEnabled()
+    r.deliver(window, tasks)
+    _wait_for_qt(window.function_audio_manager.isEnabled)
+    window.on_audio_manager_init()
+    confirm.assert_called_once_with(window, True)
+    dialog.assert_called_once()
+    tasks = r.record(window)
+    assert r.requests[-1][0].station_group.condition_id == "c2"
+    r.deliver(window, tasks)
+    _wait_for_qt(window.function_audio_manager.isEnabled)
+    window.on_audio_manager_init()
+    confirm.assert_called_with(window, False)
+    assert dialog.call_count == 2
+
+
 @pytest.mark.parametrize('with_codes', [False, True])
 def test_plc_skips_plot_prompt_without_acknowledging_for_operator(
         daily_round_window, config_files, monkeypatch, with_codes):

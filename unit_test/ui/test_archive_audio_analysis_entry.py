@@ -1,4 +1,7 @@
+import json
 import os
+import sqlite3
+from contextlib import closing
 from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,14 +21,54 @@ from unit_test.ui.archive_audio_filter_fakes import use_legacy_filter_metadata
 from unit_test.ui.test_archive_audio_analysis_dialog import wait_until, close_view
 
 
+@pytest.mark.parametrize("recovery_error", [False, True])
+def test_audio_manager_loads_once_after_recovery(ui_qapp, monkeypatch, tmp_path, recovery_error):
+    use_legacy_filter_metadata(monkeypatch)
+    calls = []
+    row = ("id", str(tmp_path / "A.wav"), "m", 44100, "2026-11-30", "NG", None, None)
+
+    def recover(*args, **kwargs):
+        calls.append("recover")
+        if recovery_error:
+            raise OSError("unavailable")
+
+    def trace(cls, name, method):
+        def tracked(*args, **kwargs):
+            calls.append(name)
+            return method(*args, **kwargs)
+        monkeypatch.setattr(cls, name, tracked)
+
+    warning = Mock()
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+    monkeypatch.setattr("ui.archive_audio_data_dialog.recover_manual_audio_labels", recover)
+    trace(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, [row]))
+    trace(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
+    for name in ("load_audio_data_to_model", "_rebuild_play_buttons"):
+        trace(ArchiveAudioDataDialog, name, getattr(ArchiveAudioDataDialog, name))
+    dialog = ArchiveAudioDataDialog(Mock())
+    try:
+        assert calls == ["recover", "get_record_audio_data", "query_stimulus_name_and_id",
+                         "load_audio_data_to_model", "_rebuild_play_buttons"]
+        assert warning.call_count == int(recovery_error)
+        assert dialog.model().item(0, 7).text() == "播放"
+        assert dialog.model().item(0, 8).text() == "查看"
+    finally:
+        dialog.close()
+
+
 @pytest.mark.parametrize("queued", [False, True])
 def test_open_csv_view_holds_wav_until_loader_closes(ui_qapp, tmp_path, monkeypatch, queued):
     use_legacy_filter_metadata(monkeypatch)
     wav = tmp_path / "product" / "audio" / "not_labeled" / "A.wav"
     wav.parent.mkdir(parents=True)
+    database = tmp_path / "audio.db"
+    journal = relocation_journal(wav.parents[1], "id" if queued else "other-id")
+    journal.touch()
     if queued:
         wav.touch()
-    relocation_journal(wav.parents[1], "id" if queued else "other-id").touch()
+        with closing(sqlite3.connect(database)) as conn, conn:
+            conn.execute("CREATE TABLE audio_data_table(audio_data_id TEXT, file_path TEXT, labels TEXT)")
+            conn.execute("INSERT INTO audio_data_table VALUES('id', ?, 'not_labeled')", (str(wav),))
     rows = [("id", str(wav), "m", 44100, "2026-11-30", "not_labeled", None, None)]
     monkeypatch.setattr(RecordingManager, "get_record_audio_data", lambda self: (error_code.OK, rows))
     monkeypatch.setattr(RecordingManager, "query_stimulus_name_and_id", lambda self: (error_code.OK, {}))
@@ -33,7 +76,19 @@ def test_open_csv_view_holds_wav_until_loader_closes(ui_qapp, tmp_path, monkeypa
     notice = Mock()
     monkeypatch.setattr(QMessageBox, "information", notice)
     window = ArchiveAudioDataDialog(Mock(), raw_audio_csv_service=ledger, is_relocating=lambda record_id: queued)
+    window.recording_manager.db_path = str(database)
     try:
+        if queued:
+            # A corrupt journal must block access. A verified residual after rollback may be opened.
+            window._show_saved_analysis(window.model().index(0, window._analysis_btn_col))
+            assert window._analysis_dialog is None
+            notice.assert_called_once()
+            notice.reset_mock()
+            stat = wav.stat()
+            journal.write_text(json.dumps({
+                "wav": [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns],
+                "verdict": "OK", "csv": None,
+            }), encoding="utf-8")
         window._show_saved_analysis(window.model().index(0, window._analysis_btn_col))
         dialog = window._analysis_dialog
         assert dialog is not None

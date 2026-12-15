@@ -30,7 +30,7 @@ from base.workbench_recording_protocol import WorkbenchRecordingCompletion
 from consts import ui_style_const
 from consts.model_consts import DATABASE_PATH
 from consts.running_consts import DEFAULT_DIR
-from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
+from ui.archive_audio_data_dialog import ArchiveAudioDataDialog, confirm_audio_manager_open
 from ui.audio_label_sync_bridge import AudioLabelSyncBridge
 from ui.calibration_window import CalibrationWindow
 from ui.hardware_window import open_hardware_selection_window
@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         self._workbench_snapshot_save_state = "pending"
         self.default_logger = LogManager.set_log_handler("core")
         self._configuration_editor_open = False
+        self._audio_manager_open = False
         self._configuration_deletion_error = ""
         self.editor_context = WorkbenchEditorContext.load(self.default_logger)
         self.ve_prewarm_lifetime = ve_prewarm_lifetime
@@ -189,6 +190,11 @@ class MainWindow(QMainWindow):
             self.hardware_action_calibration,
         ]
         self.widget_list_admin = self.widget_list_engineer + [self.user_action_add_account]
+        self._actions_by_role = {
+            "Operator": self.widget_list_operator,
+            "Engineer": self.widget_list_engineer,
+            "Admin": self.widget_list_admin,
+        }
 
         from ui.video_controller import VideoController
         self.video_controller = VideoController(
@@ -247,6 +253,7 @@ class MainWindow(QMainWindow):
         self._analysis_timer = QTimer(self)
         self._analysis_timer.setInterval(50)
         self._analysis_timer.timeout.connect(self._poll_analysis_events)
+        self._refresh_audio_manager_action()
 
     def _poll_analysis_events(self):
         # A subscriber can enter a nested Qt loop or call close() during this batch.
@@ -259,6 +266,7 @@ class MainWindow(QMainWindow):
             day = datetime.now().date()
             self.workbench_controller.refresh_summary_counts(day)
             self.workbench_controller.refresh_wav_details(day)
+            self._refresh_audio_manager_action()
         finally:
             self._analysis_poll_in_progress = False
         if self.analysis_service.closed and self._analysis_service_closed_seen:
@@ -428,19 +436,26 @@ class MainWindow(QMainWindow):
         self._workbench_archive_close_check.connect(self._finish_workbench_archive_close_check, Qt.QueuedConnection)
         self._workbench_archive_bridge.idle.connect(self._resume_close_after_workbench_archive)
         self._workbench_archive_bridge.csv_failed.connect(self._report_recording_write_error, Qt.QueuedConnection)
+
+        def set_button_state(enabled, detail, busy=False):
+            sequence.set_workbench_recording_state(enabled, detail, busy)
+            if busy:
+                self.function_audio_manager.setEnabled(False)
+
         controller.bind_recording(WorkbenchRecordingPorts(
             bridge=self.recording_bridge, device=device,
             hardware_available=lambda snapshot: (
                 self.ve_prewarm_lifetime.admission_for(snapshot.ve_signature) == "allowed"
                 and not self._hardware_busy()
                 and not self._configuration_editor_open
+                and not self._audio_manager_open
             ),
             read_wav_identity=lambda: (
                 sequence.lineedit_type.text(),
                 sequence.toolsbar.sample_number_lineedit.text(),
                 sequence.lineedit_s_or_n.text() if sequence.barcode_scanner_box.isChecked() else "",
             ),
-            set_button_state=sequence.set_workbench_recording_state,
+            set_button_state=set_button_state,
             notify_error=lambda detail: recording_error_dialog(self, detail).exec_(),
             completed=self.workbench_recording_completed.emit,
             notify_cleanup_error=self._report_recording_write_error,
@@ -1151,7 +1166,49 @@ class MainWindow(QMainWindow):
             "当前用户：{name}  用户等级：{level}".format(name=self.user_name, level=self.access_lvl)
         )
 
+    def _refresh_audio_manager_action(self):
+        controller = getattr(self, "workbench_controller", None)
+        archive = getattr(self, "_workbench_archive_bridge", None)
+        labels = getattr(self, "audio_label_sync_bridge", None)
+        relocation = getattr(self, "wav_relocation", None)
+        available = (
+            self.function_audio_manager in self._actions_by_role.get(self.access_lvl, ())
+            and not self._audio_manager_open
+            and not getattr(self, "_closing", False)
+            and not (controller and controller.audio_tasks_pending)
+            and not getattr(self.analysis_service, "pending_task_count", 0)
+            and not (archive and archive.pending)
+            and not (labels and labels.pending)
+            and not (relocation and relocation.busy)
+        )
+        self.function_audio_manager.setEnabled(available)
+        return available
+
     def on_audio_manager_init(self):
+        if not self._refresh_audio_manager_action():
+            return
+        controller = getattr(self, "workbench_controller", None)
+        incomplete = controller is not None and controller.has_unfinished_round
+        if not confirm_audio_manager_open(self, incomplete):
+            return
+        # PLC starts remain available while the operator decides.
+        if not self._refresh_audio_manager_action():
+            return
+        self._audio_manager_open = True
+        try:
+            # TCP checks the button before clicking. Disable it before dialog
+            # construction, which can itself enter a nested Qt event loop.
+            self.function_audio_manager.setEnabled(False)
+            if controller is not None:
+                controller.refresh_recording_state()
+            self._exec_audio_manager_dialog()
+        finally:
+            self._audio_manager_open = False
+            self._refresh_audio_manager_action()
+            if controller is not None:
+                controller.refresh_recording_state()
+
+    def _exec_audio_manager_dialog(self):
         relocation = getattr(self, "wav_relocation", None)
         bridge = getattr(self, "audio_label_sync_bridge", None)
         guards = {}
@@ -1210,16 +1267,11 @@ class MainWindow(QMainWindow):
         dialog.deleteLater()
 
     def on_access_lvl_changed(self):
-        # Set the executable function according to the user level
-        widget_dict = {
-            "Operator": self.widget_list_operator,
-            "Engineer": self.widget_list_engineer,
-            "Admin": self.widget_list_admin,
-        }
+        permitted = self._actions_by_role.get(self.access_lvl, ())
         for widget in self.widget_list_admin:
-            widget.setDisabled(True)
-        for widget in widget_dict.get(self.access_lvl, []):
-            widget.setEnabled(True)
+            if widget is not self.function_audio_manager:
+                widget.setEnabled(widget in permitted)
+        self._refresh_audio_manager_action()
 
     def on_login_window_init(self):
         # check the user info, if the user info is correct, then show the main window
