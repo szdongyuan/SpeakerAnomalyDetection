@@ -8,7 +8,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QLabel, QMessageBox, QPushButton, QTextEdit, QWidget
 
 from base.workbench_recording_request import WorkbenchRecordingRequestError
-from ui.workbench_recording_error_dialog import confirm_plot_warning, recording_error_dialog
+from ui.workbench_recording_error_dialog import RecordingMoveNotice, confirm_plot_warning, recording_error_dialog
 
 
 @pytest.mark.parametrize('action', ['继续测试', '取消测试', Qt.Key_Escape, Qt.Key_Return])
@@ -32,6 +32,39 @@ def test_plot_prompt_only_explicit_continue_accepts(ui_qapp, action):
     assert confirm_plot_warning(parent, message) == (action == '继续测试')
     assert seen == [message]
     parent.close()
+
+
+def test_archive_notice_uses_workbench_warning_style_and_scrolls_long_batches(ui_qapp):
+    from consts.ui_style_const import UI_FONT_FAMILY_NAME, main_window_base_style
+
+    parent = QWidget()
+    parent.setStyleSheet(main_window_base_style)
+    notice = RecordingMoveNotice(parent)
+    notice.setAttribute(Qt.WA_DontShowOnScreen)
+    message = "检测结果为 OK，音频标签保留为未标记。\n文件名：工位3_工况2.wav"
+    notice.append_failure(message)
+    notice.show()
+    ui_qapp.processEvents()
+    try:
+        heading = next(label for label in notice.findChildren(QLabel) if label.text() == "录音归档失败")
+        assert any(label.pixmap() is not None for label in notice.findChildren(QLabel))
+        assert notice.windowModality() == Qt.NonModal
+        assert notice.details.verticalScrollBar().maximum() == 0
+        assert notice.details.isReadOnly()
+        for widget in (heading, notice.details):
+            assert widget.font().family() == UI_FONT_FAMILY_NAME
+            assert widget.font().pixelSize() == 16
+        for i in range(12):
+            notice.append_failure(f"工位{i}_" + "ABC123" * 24 + ".wav")
+        ui_qapp.processEvents()
+        assert notice.details.toPlainText().startswith(message)
+        assert "工位11_" in notice.details.toPlainText()
+        assert notice.details.horizontalScrollBar().maximum() == 0
+        assert notice.details.verticalScrollBar().maximum() > 0
+        assert notice.height() < notice.screen().availableGeometry().height()
+    finally:
+        notice.close()
+        parent.close()
 
 
 @pytest.fixture

@@ -9,18 +9,24 @@ from time import monotonic
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from base.audio_label_repository import PendingClassification
 from base.db_manager import sqlite_is_busy
-from base.workbench_recording_relocation import CommitCheckBusy, RelocationError, WavRelocation
+from base.raw_audio_csv_protocol import CsvMutationPermit
+from base.workbench_recording_relocation import (
+    ClassificationRolledBack, CommitCheckBusy, RelocationError, UnverifiedRelocation, WavRelocation,
+)
 
 
 _POLL_MS = 50
-_MAX_RETRY_SECONDS = 30
+_CHECK_DELAYS = (0.5, 1.0)
+_MAX_DISCOVERY_ATTEMPTS = 3
 
 
 @dataclass
 class _PendingRelocation:
     job: WavRelocation
-    delay: float = 0
+    permit: CsvMutationPermit | None = None
+    retries: int = 0
     ready_at: float = 0
     retry_message: str = ""
     commit_error: str | None = None
@@ -39,6 +45,9 @@ class WorkbenchRelocationBridge(QObject):
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wav-relocation")
         self._restored_paths = tuple(restored_paths)
         self._discovery_retry_at = None
+        self._discovery_attempts = 1
+        self._discovery_stopped = False
+        self._unresolved = {}
         self._future = self._executor.submit(repository.discover, self._restored_paths)
         self._pending = OrderedDict()
         self._active = None
@@ -55,18 +64,21 @@ class WorkbenchRelocationBridge(QObject):
             self.progress_changed.emit()
 
     def _queue(self, job):
+        if self.is_relocating(job.record.audio_data_id):
+            return
         self._pending.setdefault(job.record.audio_data_id, _PendingRelocation(job))
         if not self._timer.isActive() or self._timer.interval() > _POLL_MS:
             self._timer.start(_POLL_MS)
 
     def is_relocating(self, record_id):
-        return record_id in self._pending or (
-            self._active is not None and self._active[0].job.record.audio_data_id == record_id
+        return record_id in self._pending or record_id in self._unresolved or (
+            self._active is not None and self._active.job.record.audio_data_id == record_id
         )
 
     def is_relocating_source(self, wav: Path):
         # Daily details carry the original absolute path, including across startup recovery.
-        return ((self._active is not None and self._active[0].job.source == wav)
+        return ((self._active is not None and self._active.job.source == wav)
+                or wav in self._unresolved.values()
                 or any(pending.job.source == wav for pending in self._pending.values())
                 or any(Path(path) == wav for path in self._restored_paths))
 
@@ -75,36 +87,77 @@ class WorkbenchRelocationBridge(QObject):
         return len(self._pending) + int(self._active is not None)
 
     @property
+    def busy(self):
+        # Startup discovery can enqueue more work. Unresolved files remain
+        # protected individually, without blocking access to other recordings.
+        return bool(self.pending or self._future is not None or self._discovery_retry_at is not None)
+
+    @property
     def retry_message(self):
         if self._discovery_retry_at is not None:
             return "录音库暂忙，正在重试读取待归档录音。"
         return next((p.retry_message for p in self._pending.values() if p.retry_message), "")
 
+    def stop_discovery(self):
+        # Outstanding labels may still enqueue new recordings during shutdown.
+        self._discovery_stopped = True
+        self._discovery_retry_at = None
+
     def shutdown(self):
+        self.stop_discovery()
         self._closing = True
-        if self._future is not None or self._pending or self._discovery_retry_at is not None:
+        if self._future is not None or self._pending or self._active is not None:
             return False
         self._timer.stop()
         self._executor.shutdown(wait=False)
         return True
 
-    def _retry_later(self, pending, error):
+    def _discovery_failed(self, error):
+        if sqlite_is_busy(error):
+            if self._discovery_stopped:
+                self._restored_paths = ()
+                return
+            if self._discovery_attempts < _MAX_DISCOVERY_ATTEMPTS:
+                self._discovery_retry_at = monotonic() + 1
+                return
+        self._restored_paths = ()
+        self.failed.emit(f"无法读取待归档录音，下次启动时将重新核对。\n{error}")
+
+    def _relocation_failed(self, pending, error):
         job = pending.job
-        pending.retry_message = f"录音库暂忙，正在等待核对 {job.source.name} 的归档记录。"
-        new_delay = min(_MAX_RETRY_SECONDS, max(0.5, pending.delay * 2))
-        if new_delay == _MAX_RETRY_SECONDS and pending.delay != new_delay:
+        uncertain = isinstance(error, CommitCheckBusy)
+        legacy_busy = (
+            not isinstance(job.record, PendingClassification)
+            and sqlite_is_busy(error) and not self._discovery_stopped
+        )
+        if (uncertain or legacy_busy) and pending.retries < len(_CHECK_DELAYS):
+            if uncertain:
+                pending.commit_error = str(error)
+            pending.ready_at = monotonic() + _CHECK_DELAYS[pending.retries]
+            pending.retries += 1
+            pending.retry_message = f"录音库暂忙，正在等待核对 {job.source.name} 的归档记录。"
+            self._pending[job.record.audio_data_id] = pending
+            return
+        if isinstance(error, UnverifiedRelocation):
+            # Keep conflicting operations blocked without holding up other WAVs or exit.
+            self._unresolved[job.record.audio_data_id] = job.source
             logging.getLogger("core").warning(
-                "WAV 归档等待重试：%s (%s)", pending.job.source, error)
-        pending.delay = new_delay
-        pending.ready_at = monotonic() + new_delay
-        self._pending[pending.job.record.audio_data_id] = pending
+                "归档状态待核对，源文件 %s，目标文件 %s，原因 %s", job.source, job.target, error,
+            )
+            self.failed.emit(f"{job.source.name} 归档状态待核对。\n"
+                             f"请勿手动移动文件，下次启动时将重新核对。\n{error}")
+        elif isinstance(job.record, PendingClassification):
+            self.failed.emit(f"{job.source.name} 归档失败。\n{error}")
+        else:
+            self.failed.emit(f"{job.source.name} 未能完成移动。\n原路径：{job.source}\n"
+                             f"目标路径：{job.target}\n原因：{error}")
 
     def _step(self):
         if self._future is not None:
             if not self._future.done():
                 return
             future, self._future = self._future, None
-            active, self._active = self._active, None
+            active = self._active
             try:
                 result = future.result()
                 if active is None:
@@ -112,29 +165,29 @@ class WorkbenchRelocationBridge(QObject):
                     self._restored_paths = ()
                     for job in restored:
                         self.moved.emit(job)
-                    for job in pending:
-                        self._queue(job)
+                    if not self._discovery_stopped:
+                        for job in pending:
+                            self._queue(job)
                 elif result is not None:
                     self.moved.emit(result)
+            except ClassificationRolledBack as exc:
+                job = active.job
+                logging.getLogger("core").info("录音归档回退详情：%s", exc)
+                self.failed.emit(
+                    f"检测结果为 {job.record.label}，音频标签保留为未标记。\n"
+                    f"文件名：{job.source.name}"
+                )
             except (OSError, ValueError, sqlite3.Error, RelocationError) as exc:
-                if active and isinstance(exc, CommitCheckBusy):
-                    active[0].commit_error = str(exc)
-                    self._retry_later(active[0], exc)
-                elif active and sqlite_is_busy(exc):
-                    self._retry_later(active[0], exc)
-                elif active is None and sqlite_is_busy(exc):
-                    self._discovery_retry_at = monotonic() + 1
+                if active is None:
+                    self._discovery_failed(exc)
                 else:
-                    if active:
-                        job = active[0].job
-                        self.failed.emit(f"{job.source.name} 未能完成移动。\n原路径：{job.source}\n"
-                                         f"目标路径：{job.target}\n原因：{exc}")
-                    else:
-                        self._restored_paths = ()
-                        self.failed.emit(f"无法读取待归档录音：{exc}")
+                    self._relocation_failed(active, exc)
             finally:
-                if active:
-                    self._ownership.release_mutation(active[1])
+                # Keep both paths reserved across deferred commit checks. Other
+                # recordings can run on the same worker while this one waits.
+                if active and active.job.record.audio_data_id not in self._pending:
+                    self._ownership.release_mutation(active.permit)
+                self._active = None
             self.progress_changed.emit()
         if not self._pending and self._discovery_retry_at is None:
             self._timer.stop()
@@ -142,11 +195,12 @@ class WorkbenchRelocationBridge(QObject):
                 self.idle.emit()
             return
         now = monotonic()
-        next_check = _MAX_RETRY_SECONDS
+        next_check = max(_CHECK_DELAYS)
         if self._discovery_retry_at is not None:
             next_check = self._discovery_retry_at - now
             if next_check <= 0:
                 self._discovery_retry_at = None
+                self._discovery_attempts += 1
                 self._future = self._executor.submit(self._repo.discover, self._restored_paths)
                 self._timer.start(_POLL_MS)
                 self.progress_changed.emit()
@@ -156,12 +210,13 @@ class WorkbenchRelocationBridge(QObject):
                 next_check = min(next_check, pending.ready_at - now)
                 continue
             job = pending.job
-            permit = self._ownership.try_acquire_mutation((str(job.source), str(job.target)))
-            if permit is None:
-                next_check = _POLL_MS / 1000
-                continue
+            if pending.permit is None:
+                pending.permit = self._ownership.try_acquire_mutation((str(job.source), str(job.target)))
+                if pending.permit is None:
+                    next_check = _POLL_MS / 1000
+                    continue
             del self._pending[key]
-            self._active = pending, permit
+            self._active = pending
             if pending.commit_error is None:
                 self._future = self._executor.submit(self._repo.relocate, job)
             else:

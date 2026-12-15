@@ -10,11 +10,11 @@ if __name__ == "__main__":
 from PyQt5.QtCore import Qt, QPoint, QUrl, QTimer, pyqtSignal
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QDesktopServices
 from PyQt5.QtWidgets import QAction, QApplication, QDialog, QDialogButtonBox, QLabel, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
-from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox, QPlainTextEdit
+from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox
 
 from base.log_manager import LogManager
 from base.db_manager import DataSave, sqlite_is_busy
-from base.audio_label_repository import AudioLabelRepository, AudioRecordNotFound
+from base.audio_label_repository import AudioRecordNotFound, WorkbenchAudioLabelRepository
 from base.hardware_selection import restore_or_default
 from base.motor_workbench_config import MotorWorkbenchConfigRepository
 from base.workbench_round_counter import WorkbenchRoundCounter
@@ -44,8 +44,9 @@ from ui.sequence.sequence_widget import SequenceWindow
 from ui.sequence.workbench_editor_context import WorkbenchEditorContext
 from ui.vkinging_presentation import device_display_name, ve_failure_text
 from ui.workbench_recording_archive_bridge import WorkbenchRecordingArchiveBridge
-from ui.workbench_recording_error_dialog import confirm_plot_warning, recording_error_dialog
+from ui.workbench_recording_error_dialog import RecordingMoveNotice, confirm_plot_warning, recording_error_dialog
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
+from base.workbench_database_executor import WorkbenchDatabaseExecutor
 from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 
 
@@ -66,21 +67,6 @@ class RecordingExitDialog(QDialog):
     def reject(self):
         # Esc must not dismiss the only status view while the main window drains.
         pass
-
-
-class RecordingMoveNotice(QDialog):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setWindowTitle("录音归档提示")
-        self.details = QPlainTextEdit(self)
-        self.details.setReadOnly(True)
-        buttons = QDialogButtonBox(self)
-        buttons.addButton("OK", QDialogButtonBox.AcceptRole)
-        buttons.accepted.connect(self.accept)
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.details)
-        layout.addWidget(buttons)
-        self.resize(550, 220)
 
 
 class MainWindow(QMainWindow):
@@ -106,6 +92,7 @@ class MainWindow(QMainWindow):
         # Explicit launcher injection also becomes the fallback for later callers.
         app._ve_prewarm_lifetime = ve_prewarm_lifetime
         super().__init__()
+        self._audio_db_writer = WorkbenchDatabaseExecutor()
         self.analysis_service = analysis_service
         self._analysis_timer = None
         self._analysis_poll_in_progress = False
@@ -235,12 +222,13 @@ class MainWindow(QMainWindow):
             return dialog, RecordAnalysisPresenter(dialog)
 
         self.audio_label_sync_bridge = AudioLabelSyncBridge(
-            AudioLabelRepository(DATABASE_PATH), self, archive=WorkbenchRecordingArchive(DATABASE_PATH, timeout=0))
+            WorkbenchAudioLabelRepository(DATABASE_PATH, writer=self._audio_db_writer), self,
+            archive=self._recording_archive)
         self.workbench_controller.bind_audio_label_sync(self.audio_label_sync_bridge.submit)
         self.audio_label_sync_bridge.failed.connect(self._on_audio_label_failed)
         self.audio_label_sync_bridge.closed.connect(self.close)
         self.wav_relocation = WorkbenchRelocationBridge(
-            WorkbenchRecordingRelocation(DATABASE_PATH), self.raw_audio_csv_service,
+            WorkbenchRecordingRelocation(DATABASE_PATH, writer=self._audio_db_writer), self.raw_audio_csv_service,
             self.workbench_controller.restored_wav_paths(), self,
         )
         record_analysis = RecordAnalysisCoordinator(
@@ -286,7 +274,7 @@ class MainWindow(QMainWindow):
             notice = self._recording_move_notice = RecordingMoveNotice(self)
             notice.setAttribute(Qt.WA_DeleteOnClose)
             notice.finished.connect(self._finish_recording_move_notice)
-        notice.details.appendPlainText(reason)
+        notice.append_failure(reason)
         progress = getattr(self, "_recording_exit_dialog", None)
         if progress is not None:
             progress.hide()
@@ -434,8 +422,8 @@ class MainWindow(QMainWindow):
         controller.tcp_result_callback = sequence.toolsbar.tcp_dialog.publish_result
         sequence.toolsbar.tcp_dialog.set_plc_controller(controller)
         device = self.workbench_recording_device
-        self._workbench_archive_bridge = WorkbenchRecordingArchiveBridge(
-            WorkbenchRecordingArchive(DATABASE_PATH, timeout=0), self)
+        self._recording_archive = WorkbenchRecordingArchive(DATABASE_PATH, timeout=0, writer=self._audio_db_writer)
+        self._workbench_archive_bridge = WorkbenchRecordingArchiveBridge(self._recording_archive, self)
         self._workbench_archive_close_state = "new"
         self._workbench_archive_close_check.connect(self._finish_workbench_archive_close_check, Qt.QueuedConnection)
         self._workbench_archive_bridge.idle.connect(self._resume_close_after_workbench_archive)
@@ -1459,6 +1447,8 @@ class MainWindow(QMainWindow):
         if not getattr(self, "_closing", False):
             self._recording_exit_errors = []
             self._closing = True
+            if relocation is not None:
+                relocation.stop_discovery()
             if controller is not None:
                 controller.stop_automatic_execution(finish_recording=True)
         if controller is not None and controller.recording_busy:
@@ -1540,6 +1530,8 @@ class MainWindow(QMainWindow):
         if relocation is not None and not relocation.shutdown():
             event.ignore()
             return
+
+        self._audio_db_writer.shutdown(wait=False)
 
         csv_bridge = getattr(self, "raw_audio_csv_bridge", None)
         if csv_bridge is not None and not csv_bridge.service_closed:

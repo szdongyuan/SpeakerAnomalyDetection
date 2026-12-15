@@ -2,6 +2,7 @@
 
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal, pyqtSlot
 
+from base.audio_label_repository import PendingClassification
 from base.audio_label_sync import AudioLabelSubmissionError, AudioLabelSyncService
 
 
@@ -54,7 +55,8 @@ class AudioLabelSyncBridge(QObject):
     def _deliver(self, job, update, error):
         self._pending.discard(job.task_id)
         if update is not None:
-            self.changed.emit(update)
+            if not isinstance(update, PendingClassification):
+                self.changed.emit(update)
             self.relocation_ready.emit(update, job)
         if error is not None:
             self.failed.emit(job, error)

@@ -10,12 +10,15 @@ from threading import Event
 import pytest
 from PyQt5.QtNetwork import QHostAddress, QTcpSocket
 
-from base.audio_label_repository import AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate
+from base.audio_label_repository import (
+    AudioLabelPersistenceError, AudioLabelRepository, AudioLabelUpdate, PendingClassification,
+)
 from base.audio_record_delete import delete_audio_recordings, deletion_wav_path, plan_audio_record_deletion
 from base.raw_audio_csv_tasks import CsvTaskLedger
 from base.recording_management import RecordingManager
 from base.workbench_recording_archive import WorkbenchRecordingArchive
-from base.workbench_recording_relocation import WorkbenchRecordingRelocation
+from base.workbench_recording_relocation import WorkbenchRecordingRelocation, relocation_journal
+from ui import workbench_relocation_bridge as relocation_module
 from ui.audio_label_sync_bridge import AudioLabelSyncBridge
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
@@ -106,6 +109,7 @@ def test_database_lock_retries_and_protects_moved_files(ui_qapp, tmp_path, monke
             wait_until(lambda: moved or errors)
             if lock_at == "commit":
                 assert not moved and len(errors) == 1 and "已保留在原路径" in errors[0]
+                assert not bridge.is_relocating("A") and "待核对" not in errors[0]
                 assert wav.read_bytes() == b"recording" and csv.read_text() == "spectrum"
                 assert not target.exists() and not target_csv.exists()
                 assert locker.execute("SELECT file_path FROM audio_data_table").fetchone() == (wav.as_posix(),)
@@ -291,3 +295,151 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
         client.abort()
         tcp.stop_service()
         tcp.close()
+
+
+@pytest.mark.parametrize("committed,exhausted", [(False, False), (True, False), (False, True)])
+def test_new_recording_only_rechecks_uncertain_commit(ui_qapp, tmp_path, monkeypatch, committed, exhausted):
+    db = tmp_path / "audio.db"
+    folder = tmp_path / "product" / "audio" / "not_labeled"
+    folder.mkdir(parents=True)
+    records = []
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE audio_data_table(audio_data_id TEXT PRIMARY KEY, file_path TEXT, labels TEXT)")
+        for name in ("first", "second"):
+            path = folder / f"{name}.wav"
+            path.write_bytes(name.encode())
+            conn.execute("INSERT INTO audio_data_table VALUES(?,?,'not_labeled')", (name, path.as_posix()))
+            records.append(PendingClassification(name, path.as_posix(), "OK"))
+
+    repo = WorkbenchRecordingRelocation(db)
+    ledger = CsvTaskLedger()
+    bridge = WorkbenchRelocationBridge(repo, ledger, (), None)
+    wait_until(lambda: not bridge._timer.isActive())
+    first, second = records
+    moves, errors, commits, checks = [], [], [], []
+    bridge.moved.connect(lambda job: moves.append(job.record.audio_data_id))
+    bridge.failed.connect(errors.append)
+    source = Path(first.file_path)
+    target = folder.parent / "OK" / source.name
+    journal = relocation_journal(folder.parent, "first")
+    commit, verify = repo._commit, repo.verify_commit
+    now = [100.0]
+    monkeypatch.setattr(relocation_module, "monotonic", lambda: now[0])
+
+    with closing(sqlite3.connect(db, isolation_level=None, check_same_thread=False)) as lock:
+        def interrupt(job):
+            commits.append(job.record.audio_data_id)
+            if job.record != first:
+                return commit(job)
+            if committed:
+                commit(job)
+            lock.execute("BEGIN EXCLUSIVE")
+            raise sqlite3.OperationalError("unknown commit result")
+
+        def check(job, reason):
+            checks.append(job.record.audio_data_id)
+            return verify(job, reason)
+
+        monkeypatch.setattr(repo, "_commit", interrupt)
+        monkeypatch.setattr(repo, "verify_commit", check)
+        try:
+            bridge.submit(first)
+            wait_until(lambda: bridge.retry_message or errors)
+            assert not errors and not moves and journal.is_file() and target.is_file()
+            assert ledger.paths_busy((str(source),)) and ledger.paths_busy((str(target),))
+            bridge.submit(first)
+            if exhausted:
+                assert not bridge.shutdown()
+            else:
+                lock.rollback()
+                bridge.submit(second)
+                wait_until(lambda: moves == ["second"])
+                assert bridge.is_relocating("first")
+            for attempt in range(2 if exhausted else 1):
+                now[0] += 2
+                bridge._step()
+                wait_until(lambda: len(checks) == attempt + 2 and bridge._active is None)
+            assert not bridge.pending
+            assert not bridge.busy
+            assert commits.count("first") == 1
+            assert not ledger.paths_busy((str(source), str(target)))
+            if exhausted:
+                assert len(checks) == 3 and journal.exists()
+                assert len(errors) == 1 and "待核对" in errors[0] and "保留为未标记" not in errors[0]
+                assert bridge.is_relocating("first")
+                assert target.exists() and not source.exists()
+            elif committed:
+                assert moves == ["second", "first"] and not errors
+                assert target.exists() and not source.exists() and not journal.exists()
+            else:
+                assert moves == ["second"] and len(errors) == 1 and "保留为未标记" in errors[0]
+                assert source.exists() and not target.exists() and not journal.exists()
+        finally:
+            lock.rollback()
+            now[0] += 10
+            wait_until(bridge.shutdown)
+
+
+@pytest.mark.parametrize("close_at", ["in_flight", "waiting", "exhausted"])
+def test_discovery_busy_is_bounded_and_closing_does_not_restart_it(ui_qapp, tmp_path, monkeypatch, close_at):
+    db = tmp_path / "recordings.db"
+    now = [100.0]
+    monkeypatch.setattr(relocation_module, "monotonic", lambda: now[0])
+    repo = WorkbenchRecordingRelocation(db)
+    calls, failures = [], []
+    discover = repo.discover
+
+    def scan(paths):
+        calls.append(paths)
+        return discover(paths)
+
+    monkeypatch.setattr(repo, "discover", scan)
+    with closing(sqlite3.connect(db, isolation_level=None)) as lock:
+        lock.execute("CREATE TABLE audio_data_table(audio_data_id TEXT, file_path TEXT, labels TEXT)")
+        lock.execute("BEGIN EXCLUSIVE")
+        bridge = WorkbenchRelocationBridge(repo, CsvTaskLedger(), (), None)
+        bridge.failed.connect(failures.append)
+        bridge._timer.stop()
+        try:
+            assert bridge.busy and not bridge.pending
+            if close_at == "in_flight":
+                assert not bridge.shutdown()
+            count = 3 if close_at == "exhausted" else 1
+            for i in range(count):
+                if i:
+                    now[0] += 2
+                    bridge._step()
+                bridge._future.exception(timeout=3)
+                bridge._step()
+            assert len(calls) == count
+            assert len(failures) == int(close_at == "exhausted")
+            assert bridge.busy == (close_at == "waiting")
+            assert bridge.shutdown() and bridge.shutdown()
+            assert not bridge.retry_message and not bridge._timer.isActive()
+        finally:
+            lock.rollback()
+            if bridge.pending or bridge._future is not None:
+                bridge._timer.start(10)
+            wait_until(bridge.shutdown)
+
+
+def test_stopping_discovery_drains_new_recordings_but_defers_late_history(ui_qapp, tmp_path):
+    db = tmp_path / "audio.db"
+    folder = tmp_path / "motor" / "audio" / "not_labeled"
+    folder.mkdir(parents=True)
+    old, new = folder / "old.wav", folder / "new.wav"
+    old.write_bytes(b"old")
+    new.write_bytes(b"new")
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE audio_data_table(audio_data_id TEXT PRIMARY KEY, file_path TEXT, labels TEXT)")
+        conn.execute("INSERT INTO audio_data_table VALUES('old',?,'NG')", (old.as_posix(),))
+        conn.execute("INSERT INTO audio_data_table VALUES('new',?,'not_labeled')", (new.as_posix(),))
+    repo = WorkbenchRecordingRelocation(db)
+    bridge = WorkbenchRelocationBridge(repo, CsvTaskLedger(), (), None)
+    bridge.stop_discovery()
+    bridge.submit(PendingClassification("new", new.as_posix(), "OK"))
+    wait_until(bridge.shutdown)
+    assert old.is_file() and not new.exists()
+    assert (folder.parent / "OK" / new.name).read_bytes() == b"new"
+    [deferred], _ = repo.discover()
+    assert deferred.source == old

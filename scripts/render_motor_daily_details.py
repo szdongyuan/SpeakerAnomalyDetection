@@ -91,7 +91,7 @@ def main():
             return None
         headers = [dialog.table.horizontalHeaderItem(c).text()
                    for c in range(dialog.table.columnCount())]
-        assert headers == ["开始时间", "工位", "文件名称", "工况", "结果", "操作"], headers
+        assert headers == ["开始时间", "工位", "文件名称", "工况", "检测结果", "操作"], headers
         file_tooltips = [dialog.table.item(r, 2).toolTip()
                          for r in range(dialog.table.rowCount())]
         assert all(tooltip == dialog.table.item(r, 2).text()
