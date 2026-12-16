@@ -89,7 +89,7 @@ def delete_audio_recordings(plans, recording_manager):
                 plan.record_id, plan.wav_path, recording_manager.db_path,
                 allow_database_only=not any(plan.files.values()),
             )
-            if Path(DEFAULT_DIR) / current != Path(plan.wav_path):
+            if Path(os.path.abspath(Path(DEFAULT_DIR) / current)) != Path(plan.wav_path):
                 raise ValueError("录音路径已更新，请重新确认删除。")
             for kind in ("raw_csv", "images", "analysis_csv", "wav"):
                 for filename in plan.files[kind]:

@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -60,6 +61,118 @@ def test_journal_cleanup_failure_reports_success(archive, monkeypatch, caplog):
     assert repo._row(job) == (job.new_db_path, "NG")
     assert repo.discover()[0] == []
     assert "journal is locked" in caplog.text
+
+
+@pytest.fixture(params=["OK", "NG"])
+def classified_with_journal(archive, monkeypatch, request):
+    repo, old = archive
+    job = WavRelocation.from_label(PendingClassification("stable-id", old.record.file_path, request.param))
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("UPDATE audio_data_table SET labels='not_labeled'")
+    csv = job.source.parents[2] / "csv" / "not_labeled" / job.source.stem / "fft.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_bytes(b"analysis")
+    monkeypatch.setattr("base.workbench_recording_relocation._clear_journal", lambda *_: None)
+    repo.relocate(job)
+    journal = relocation_journal(job.target.parents[1], job.record.audio_data_id)
+    assert journal.is_file()
+    return repo, job, journal, csv.parents[2] / request.param / job.target.stem / csv.name
+
+
+def test_confirmed_archive_with_leftover_journal_can_be_deleted(classified_with_journal):
+    repo, job, _, csv = classified_with_journal
+    record_id = job.record.audio_data_id
+    path = deletion_wav_path(record_id, job.new_db_path, repo.database_path)
+    manager = RecordingManager()
+    manager.db_path = str(repo.database_path)
+    plans = plan_audio_record_deletion([(record_id, path)])
+    assert delete_audio_recordings(plans, manager) == ([record_id], [])
+    assert not job.target.exists() and not csv.exists() and repo._row(job) is None
+
+
+@pytest.mark.parametrize("change", ["wav", "csv", "journal", "label", "verdict", "source"])
+def test_unverified_archive_blocks_delete_before_and_after_confirmation(classified_with_journal, change):
+    repo, job, journal, csv = classified_with_journal
+    record_id = job.record.audio_data_id
+    path = deletion_wav_path(record_id, job.new_db_path, repo.database_path)
+    plans = plan_audio_record_deletion([(record_id, path)])
+    if change == "wav":
+        job.target.write_bytes(b"replacement recording")
+    elif change == "csv":
+        csv.parent.rename(csv.parent.with_name("original"))
+        csv.parent.mkdir()
+        csv.write_bytes(b"replacement analysis")
+    elif change == "journal":
+        journal.write_text("{", encoding="utf-8")
+    elif change == "verdict":
+        manifest = json.loads(journal.read_text(encoding="utf-8"))
+        manifest["verdict"] = "NG" if job.record.label == "OK" else "OK"
+        journal.write_text(json.dumps(manifest), encoding="utf-8")
+    elif change == "label":
+        with closing(sqlite3.connect(repo.database_path)) as db, db:
+            db.execute("UPDATE audio_data_table SET labels='not_labeled'")
+    else:
+        job.source.write_bytes(b"unexpected file")
+
+    before = (job.target.read_bytes(), csv.read_bytes(), repo._row(job))
+    manager = RecordingManager()
+    manager.db_path = str(repo.database_path)
+    deleted, errors = delete_audio_recordings(plans, manager)
+    assert (job.target.exists(), csv.exists(), journal.exists()) == (True, True, True)
+    assert (job.target.read_bytes(), csv.read_bytes(), repo._row(job)) == before
+    assert not deleted and len(errors) == 1 and "归档记录" in errors[0]
+    with pytest.raises(ValueError, match="归档记录"):
+        deletion_wav_path(record_id, path, repo.database_path)
+
+
+def test_delete_rechecks_each_confirmed_record_independently(classified_with_journal):
+    repo, job, journal, csv = classified_with_journal
+    other = job.target.with_name("B.wav")
+    other.write_bytes(b"other recording")
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("INSERT INTO audio_data_table VALUES(?,?,?)", ("other", other.as_posix(), job.record.label))
+    plans = plan_audio_record_deletion([(job.record.audio_data_id, job.new_db_path), ("other", other.as_posix())])
+    job.target.write_bytes(b"changed after confirmation")
+    manager = RecordingManager()
+    manager.db_path = str(repo.database_path)
+    deleted, errors = delete_audio_recordings(plans, manager)
+    assert deleted == ["other"] and len(errors) == 1
+    assert not other.exists() and repo._row(job) is not None
+    assert job.target.read_bytes() == b"changed after confirmation" and csv.is_file() and journal.is_file()
+
+
+def test_delete_verified_archive_with_relative_path(classified_with_journal, monkeypatch, tmp_path):
+    repo, job, _, csv = classified_with_journal
+    (tmp_path / "consts").mkdir()
+    root = str(tmp_path / "consts" / "..")
+    monkeypatch.setattr("consts.running_consts.DEFAULT_DIR", root)
+    monkeypatch.setattr("base.audio_record_delete.DEFAULT_DIR", root)
+    relative = job.target.relative_to(tmp_path).as_posix()
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("UPDATE audio_data_table SET file_path=?", (relative,))
+    record_id = job.record.audio_data_id
+    path = deletion_wav_path(record_id, relative, repo.database_path)
+    plans = plan_audio_record_deletion([(record_id, path)], application_root=root)
+    manager = RecordingManager()
+    manager.db_path = str(repo.database_path)
+    assert delete_audio_recordings(plans, manager) == ([record_id], [])
+    assert not job.target.exists() and not csv.exists() and repo._row(job) is None
+
+
+def test_delete_does_not_pick_up_unrelated_legacy_csv(archive, monkeypatch):
+    repo, old = archive
+    job = WavRelocation.from_label(PendingClassification("stable-id", old.record.file_path, "OK"))
+    with closing(sqlite3.connect(repo.database_path)) as db, db:
+        db.execute("UPDATE audio_data_table SET labels='not_labeled'")
+    monkeypatch.setattr("base.workbench_recording_relocation._clear_journal", lambda *_: None)
+    repo.relocate(job)
+    assert deletion_wav_path(job.record.audio_data_id, job.new_db_path, repo.database_path) == job.new_db_path
+    csv = job.target.parents[2] / "csv" / job.target.stem / "other.csv"
+    csv.parent.mkdir(parents=True)
+    csv.write_bytes(b"another recording")
+    with pytest.raises(ValueError, match="归档记录"):
+        deletion_wav_path(job.record.audio_data_id, job.new_db_path, repo.database_path)
+    assert job.target.is_file() and csv.is_file() and repo._row(job) is not None
 
 
 def test_relative_database_paths_are_resolved_from_application_root(archive, monkeypatch, tmp_path):
