@@ -23,6 +23,7 @@ from base.analysis.service import AnalysisService
 from base.record_analysis_reference import RecordAnalysisReference
 from base.wav_calibration_metadata import append_wav_calibration_metadata
 from base.workbench_analysis_config import AnalysisTestQueue
+from base.workbench_audio_paths import analysis_csv_directory, analysis_root
 from base.workbench_config_values import WorkbenchChannel, WorkbenchHardwareChannel
 from base.workbench_recording_archive import WorkbenchRecordingArchive
 from base.workbench_recording_protocol import StationWav, StationWavChannel, WorkbenchRecordingCompletion
@@ -91,8 +92,9 @@ def click_view(details):
 def real_runtime(startup, recording_workbench, monkeypatch, tmp_path):
     """Fake only acquisition/login/config; keep host, service, archive and labels real."""
     recording = recording_workbench
+    device_ref = recording.config.recording.context.stations[0].channels[0].hardware_channel.device_ref
     channels = tuple(WorkbenchChannel(f'mic-{i}', name, 'sound_pressure',
-                     WorkbenchHardwareChannel('offline-device', i))
+                     WorkbenchHardwareChannel(device_ref, i))
                      for i, name in enumerate(('近端麦克风', '远端麦克风')))
     station = replace(recording.config.analysis.context.stations[0], channels=channels)
     condition = replace(recording.config.analysis.context.conditions[0],
@@ -133,6 +135,8 @@ def real_runtime(startup, recording_workbench, monkeypatch, tmp_path):
     received, batches, submissions, changed = [], [], [], []
     window.workbench_analysis_event.connect(received.append)
     window.audio_label_sync_bridge.changed.connect(changed.append)
+    moved = []
+    window.wav_relocation.moved.connect(moved.append)
     poll = service.poll_events
     submit = service.submit_batch
 
@@ -152,7 +156,7 @@ def real_runtime(startup, recording_workbench, monkeypatch, tmp_path):
     state = SimpleNamespace(window=window, controller=controller, service=service,
         repository=repository, config=config, summary=summary, panel=panel,
         details=summary._details_dialog, history=history, database=startup.database_path,
-        received=received, batches=batches, submissions=submissions, changed=changed,
+        received=received, batches=batches, submissions=submissions, changed=changed, moved=moved,
         recording=recording, pids=pids)
     try:
         wait_until(lambda: service.station_states and all(
@@ -274,7 +278,8 @@ def test_mono_record_in_stereo_config_shows_graphs_and_exact_missing_channel_tex
                                     record.completed_at.date())
     view = click_view(r.details)
     session = current_session(r)
-    assert view.navigation.count() == 4
+    assert view.navigation.count() == 5
+    assert view.navigation.item(4).text() == '时域波形'
     assert view.content.diagnostic_text() == '录音缺少 CH2' and not view.content.plots
     if all_missing:
         assert not r.submissions and not session.pending_items
@@ -307,7 +312,11 @@ def test_mono_record_in_stereo_config_shows_graphs_and_exact_missing_channel_tex
     assert not r.changed and r.details.table.item(0, 5).data(Qt.UserRole).result == saved.result
 
 
-def test_real_worker_details_all_types_are_read_only_and_production_still_persists(real_runtime):
+def test_real_worker_details_all_types_are_read_only_and_production_still_persists(real_runtime, monkeypatch):
+    from ui.sequence import record_waveform
+
+    read = Mock(wraps=record_waveform.read_waveform)
+    monkeypatch.setattr(record_waveform, 'read_waveform', read)
     r = real_runtime
     before = history_bytes(r), database_rows(r), presentation_state(r)
     timer = r.window._analysis_timer
@@ -330,6 +339,9 @@ def test_real_worker_details_all_types_are_read_only_and_production_still_persis
 
     session.presenter.show_result = observe_item
     wait_until(lambda: not r.controller._record_analysis._tasks, timeout=60000)
+    wait_until(lambda: session.presenter._waveform is not None)
+    read.assert_called_once_with(session.reference)
+    assert view.navigation.currentRow() == 0
     assert list(session.presenter.results) == ['SPL', 'FFT', 'FBA', 'Spec', 'LOUD', 'unsupported']
     assert [keys for keys, _, _ in updates] == [(key,) for key in session.presenter.results]
     assert updates[0][2] and not updates[-1][2]
@@ -356,6 +368,14 @@ def test_real_worker_details_all_types_are_read_only_and_production_still_persis
             if key == 'SPL':
                 assert all(channel.metrics['calibration_source'] == 'wav' for channel in result.channels)
                 assert all(channel.judgement == 'NG' for channel in result.channels)
+    view.navigation.setCurrentRow(len(session.items))
+    assert view.navigation.currentItem().text() == '时域波形'
+    assert len(view.content.curves) == 2 and view.current_result.isHidden()
+    assert all(len(curve.full_y) == 17640 for curve in view.content.curves)
+    view.navigation.setCurrentRow(0)
+    view.navigation.setCurrentRow(len(session.items))
+    assert len(view.content.curves) == 2
+    read.assert_called_once()
     assert len(r.submissions) == 1
     assert (history_bytes(r), database_rows(r), presentation_state(r)) == before
     assert r.changed == [] and not any(event['event_type'] == 'task_result' for event in r.received)
@@ -370,19 +390,23 @@ def test_real_worker_details_all_types_are_read_only_and_production_still_persis
     r.config = configuration_with(r.config, test_queues={'queue-a': analysis_queue(only_spl=True)})
     r.repository.load_active.return_value = r.config
     r.controller.refresh_configuration()
+    assert not r.moved
     task = start_production(r)
-    wait_until(lambda: len(r.changed) == 1, timeout=60000)
+    wait_until(lambda: len(r.moved) == 1, timeout=60000)
     event, = [event for event in r.received if event['event_type'] == 'task_result']
     assert event['task_id'] == task['task_id'] and event['is_current']
     items = event['payload']['instance_results']
     assert len(items) == 2 and all(item['judgement'] == 'NG' for item in items)
     artifacts = [artifact for item in items for artifact in item['artifacts']]
-    assert artifacts and all(artifact['status'] == 'saved' and Path(artifact['path']).stat().st_size > 0
-                             for artifact in artifacts)
+    job, = r.moved
+    assert job.source == Path(task['wav_path']) and job.target.is_file()
+    csv_dir = analysis_csv_directory(job.target, analysis_root(job.target))
+    assert artifacts and all(artifact['status'] == 'saved' and
+                             (csv_dir / Path(artifact['path']).name).stat().st_size > 0 for artifact in artifacts)
     assert r.panel.get_station_data(1)['forward'] == 'NG'
     reverse = start_production(r)
     assert reverse['condition_id'] != task['condition_id']
-    wait_until(lambda: len(r.changed) == 2, timeout=60000)
+    wait_until(lambda: len(r.moved) == 2, timeout=60000)
     assert r.panel.get_station_data(1)['result'] == 'NG'
     assert r.summary.total_label.text() == r.summary.ng_label.text() == '1'
     assert len(r.controller._result_state.records_for(datetime.now().date())) == 1
@@ -465,6 +489,6 @@ def test_real_late_results_snapshot_reopen_parent_destruction_and_shutdown_barri
     assert all(not closing and not exited for _, closing, exited in barriers)
     assert [event['event_type'] for event in r.received].count('task_result') == 1
     assert r.window.audio_label_sync_bridge.is_closed and r.window.audio_label_sync_bridge.pending == 0
-    assert len(r.changed) == 1 and r.changed[0].label == 'NG'
+    assert len(r.moved) == 1 and r.moved[0].record.label == 'NG'
     assert [row[5] for row in database_rows(r)].count('NG') == 1
     assert not r.controller._record_analysis._tasks

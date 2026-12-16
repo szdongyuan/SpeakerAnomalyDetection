@@ -1,6 +1,6 @@
 """Local item/channel selection and rendering of detached result models."""
 
-from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer
+from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer, render_waveform
 from ui.sequence.record_analysis_results import build_record_analysis_results
 
 
@@ -14,6 +14,9 @@ class RecordAnalysisPresenter:
         self.selected_channel = None
         self.disposed = False
         self._status = ('待分析', '')
+        self._load_waveform = None
+        self._waveform = None
+        self._waveform_error = ''
         dialog.item_selected.connect(self._select_item)
         dialog.channel_selected.connect(self._select_channel)
         dialog.view_closed.connect(self.dispose)
@@ -28,8 +31,42 @@ class RecordAnalysisPresenter:
         self.selected_key = None
         self.selected_channel = None
         self.dialog.set_analysis_items(items)
+        if self._load_waveform is not None:
+            self.dialog.add_waveform_item()
         if not items:
             self.show_status('当前工况未配置分析项')
+
+    def enable_waveform(self, load):
+        self._load_waveform = load
+        self.dialog.add_waveform_item()
+        self.dialog.waveform_retry_requested.connect(self._retry_waveform)
+        # Retrying a busy analysis file can also unblock its failed preview.
+        self.dialog.retry_requested.connect(self._retry_waveform)
+        load()
+
+    def _retry_waveform(self):
+        if self._waveform_error:
+            self.show_waveform(None, '')
+            self._load_waveform()
+
+    def show_waveform(self, waveform, error):
+        self._waveform = waveform
+        self._waveform_error = error
+        if self.selected_key == '':
+            self._render_waveform()
+
+    def _render_waveform(self):
+        waveform = self._waveform
+        self.dialog.set_retry_available(bool(self._waveform_error), waveform=True)
+        if self._waveform_error:
+            self.dialog.show_status('无法显示波形', self._waveform_error)
+            return
+        if waveform is None:
+            self.dialog.show_status('正在读取波形…')
+            return
+        self.dialog.show_status(f'{waveform.sample_rate} Hz  ·  {len(waveform.times) / waveform.sample_rate:g} s')
+        self.dialog.set_channels(waveform.channels, self.selected_channel, allow_all=len(waveform.channels) > 1)
+        self.dialog.set_content(render_waveform(waveform, self.selected_channel))
 
     def show_result(self, results):
         """Keep finished items available while other items are being calculated."""
@@ -42,7 +79,8 @@ class RecordAnalysisPresenter:
         if not self.disposed:
             self.results = self._missing_channel_results()
             self._status = (text, detail)
-            self._render()
+            if self.selected_key != '':
+                self._render()
 
     def _missing_channel_results(self):
         return build_record_analysis_results(
@@ -59,6 +97,9 @@ class RecordAnalysisPresenter:
 
     def _render(self):
         if self.disposed:
+            return
+        if self.selected_key == '':
+            self._render_waveform()
             return
         item = self.items.get(self.selected_key)
         result = self.results.get(self.selected_key)
@@ -90,6 +131,7 @@ class RecordAnalysisPresenter:
     def _view_destroyed(self, *_):
         # Qt has already destroyed the child graphics; never call back into it.
         self.dialog = None
+        self._waveform = self._load_waveform = None
         self.results.clear()
         self.items.clear()
         self.disposed = True
@@ -98,6 +140,10 @@ class RecordAnalysisPresenter:
         if self.disposed:
             return
         self.disposed = True
+        if self._load_waveform is not None:
+            self.dialog.waveform_retry_requested.disconnect(self._retry_waveform)
+            self.dialog.retry_requested.disconnect(self._retry_waveform)
+        self._waveform = self._load_waveform = None
         self.results.clear()
         self.items.clear()
         dialog, self.dialog = self.dialog, None
