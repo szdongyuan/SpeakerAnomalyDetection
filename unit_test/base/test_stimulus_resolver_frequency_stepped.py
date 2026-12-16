@@ -89,7 +89,8 @@ def test_frequency_stepped_saved_wav_path_is_not_authoritative(monkeypatch, stor
         runtime_sample_rate=48000,
     )
 
-    assert modified is True
+    assert modified is False
+    assert detail['stimulus_signal_path'] == 'old.wav'
     assert data_struct.stimulus_info["stimulus_method"] == "frequency_stepped"
     assert len(data_struct.stimulus_data) == data_struct.stimulus_info["playback_sample_count"]
 

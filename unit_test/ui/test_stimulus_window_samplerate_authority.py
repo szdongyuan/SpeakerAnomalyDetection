@@ -396,9 +396,9 @@ def test_confirm_regenerates_generated_waveform_after_selected_speaker_samplerat
     window.speaker = {"name": "speaker", "samplerate": 44100, "index": 8}
     window.ok_btn_clicked()
 
-    assert saved_audio
-    assert saved_audio[-1][2] == 44100
-    assert len(saved_audio[-1][1]) == 441
+    assert not saved_audio
+    assert len(window.stimulus_data) == 441
+    assert window.final_save_data["stimulus_signal_path"] is None
     assert window.final_save_data["stimulus_info"]["sample_rate"] == 44100
 
 
@@ -1183,7 +1183,7 @@ def test_offline_reference_authoring_save_and_confirm_do_not_require_speaker_sam
     assert db_saves
     assert db_saves[0]["stimulus_name"] == "offline_ref"
     assert db_saves[0]["sample_rate"] == 44100
-    assert audio_saves
+    assert not audio_saves
     assert window.final_save_data is not None
     assert window.final_save_data["stimulus_info"]["sample_rate"] == 44100
     assert not [args for args in warnings if args[1] == "采样率配置"]
