@@ -850,7 +850,7 @@ class SequenceWindow(QWidget):
                 _clear_sequence_stimulus_runtime_state(self, clear_sample_rate=True)
                 LogManager.set_log_handler("core").warning(f"Failed to set runtime stimulus: {e}")
                 return
-            # If stimulus wav was missing and we regenerated it, write back config to avoid future failures.
+            # Persist the exact waveform chosen for a new random noise stimulus.
             if modified:
                 try:
                     ok = LoadUiConfig.save_sequence_config_to_json(self.sequence_config, self.using_config_path)
@@ -2176,6 +2176,9 @@ class SequenceWindow(QWidget):
         if sample_rate_result is not None:
             if not sample_rate_result.ok:
                 MessageBox.warning(self, translate("提示"), sample_rate_result.message)
+                return True
+            if acq_mode == "PLAY_AND_RECORD" and not self._has_runtime_samples(self.data_struct.stimulus_data):
+                MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败，请检查激励配置。"))
                 return True
             return False
 

@@ -695,10 +695,10 @@ def test_runtime_dict_builder_does_not_leak_stale_alignment_count_to_legacy_stim
             info["alignment_sample_count"] = 5
             detail["stimulus_info"] = info
             detail["alignment_sample_count"] = 5
-            return np.arange(8, dtype=np.float32), 48000, "generated.wav"
-        return np.arange(6, dtype=np.float32), 48000, "legacy.wav"
+            return np.arange(8, dtype=np.float32), 48000, info, "frequency_stepped"
+        return np.arange(6, dtype=np.float32), 48000, info, "chirp"
 
-    monkeypatch.setattr(stimulus_resolver, "_generate_and_save_stimulus_at_rate", fake_generate)
+    monkeypatch.setattr(stimulus_resolver, "_generate_stimulus_data_at_rate", fake_generate)
 
     stepped_detail = {
         "stimulus_info": {

@@ -30,6 +30,8 @@ from base.acquisition_recording_defaults import (
 )
 from base.audio_sample_rate import resolve_duplex_sample_rate, resolve_input_sample_rate
 from base.stimulus_resolver import (
+    required_stimulus_wav_key,
+    resolve_stimulus_wav_path,
     set_data_struct_stimulus_signal as _safe_set_data_struct_stimulus_signal,
 )
 from base.soundcard_audio_processor import SoundcardAudioProcessor
@@ -922,6 +924,7 @@ class OptionList(ListView):
         self.config = list()
         self.drop_is_accept = True
         self.signal_len = 0
+        self.config_path = using_config_path
         self.load_model_config(using_config_path)
 
         self.mousePressEvent = self.mousepressevent
@@ -1032,8 +1035,16 @@ class OptionList(ListView):
     def show_dialog(self, name):
         model = None
         if name == self.config[0].name:
+            detail = self.config[0].detail
+            if self.config[0].mode in ("PLAY_AND_RECORD", "IMPORT_STIMULUS_AUDIO"):
+                key = required_stimulus_wav_key(detail)
+                if key or detail.get("stimulus_signal_path"):
+                    # Resolve old queue-relative WAVs on a copy for the editor.
+                    key = key or "stimulus_signal_path"
+                    detail = dict(detail)
+                    detail[key] = resolve_stimulus_wav_path(detail[key], self.config_path)
             if "播放与录制" in self.config[0].name:
-                model = PlayRecordConfigWindow(self.config[0].detail, mic=self.mic, speaker=self.speaker)
+                model = PlayRecordConfigWindow(detail, mic=self.mic, speaker=self.speaker)
             elif "录制音频" in self.config[0].name:
                 model = RecordConfigWindow(
                     self.config[0].detail,
@@ -1044,7 +1055,7 @@ class OptionList(ListView):
             elif "导入音频" in self.config[0].name:
                 model = ImportAudioConfigWindow(self.config[0].detail, mic=self.mic)
             elif "导入激励与音频" in self.config[0].name:
-                model = ImportStimulusAudioConfigWindow(self.config[0].detail, mic=self.mic, speaker=self.speaker)
+                model = ImportStimulusAudioConfigWindow(detail, mic=self.mic, speaker=self.speaker)
             if model is None:
                 return
             result = model.exec()
@@ -1126,6 +1137,7 @@ class OptionList(ListView):
         return model
 
     def init_config_info(self, config_file):
+        self.config_path = config_file
         code, config_info = LoadUiConfig.load_data_from_json(config_file)
         if code != 0:
             self.default_logger.error(f"Failed to load the default config file. {config_info}")

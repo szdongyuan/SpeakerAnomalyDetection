@@ -23,6 +23,7 @@ from base.save_data import save_audio_simple
 from base.soundcard_audio_processor import SoundcardAudioProcessor
 from base.soundcard_calibration_manager import SoundcardCalibrationManager
 from base.stimulus_signal import generate_frequency_stepped, normalize_stimulus_method, preferred_octave_frequencies
+from base.stimulus_resolver import noise_filename_stem, required_stimulus_wav_key, resolve_stimulus_wav_path
 from base.stimulus_signal_management import StimulusSignalManagement
 from consts import error_code, model_consts, ui_style_const
 from consts.frequency_stepped_consts import (
@@ -143,20 +144,6 @@ class StimulusWindow(QDialog):
     STEP_SC_TOTAL_TIME_STEP = 0.001
     LEGACY_STEP_COUNT_RANGE = (1, 100)
     STEP_SC_STEP_COUNT_RANGE = (1, 2147483647)
-    STEP_SC_FILENAME_KEYS = (
-        "stimulus_method",
-        "frequency_mode",
-        "start_freq",
-        "stop_freq",
-        "num_steps",
-        "resolution",
-        "min_duration",
-        "min_cycles",
-        "repeat_times",
-        "sample_rate",
-        "voltage_type",
-        "voltage",
-    )
     STEP_SC_RICH_METADATA_KEYS = {
         "stimulus_label",
         "frequency_mode",
@@ -206,6 +193,7 @@ class StimulusWindow(QDialog):
         self.is_close_window = False
         self.stimulus_data = None
         self._stimulus_data_sample_rate = None
+        self._restoring_noise = False
         self.default_logger = LogManager.set_log_handler("core")
         self.box_checked_enable_dict = {}
         self.box_checked_disable_list = []
@@ -242,14 +230,15 @@ class StimulusWindow(QDialog):
         self.frequency_group_box = self.create_frequency_group_box()
         self.step_group_box = self.create_step_group_box()
         self.step_sc_group_box = self.create_step_sc_group_box()
-        self.stimulus_config_data = deepcopy(stimulus_config_data)
+        self.stimulus_config_data = deepcopy(stimulus_config_data or {})
         self.load_stimulus_config_data(self.stimulus_config_data)
         self._apply_output_sample_rate_authority()
         self.start_custom_check_status = self.stimulus_info.get("use_custom_stimulus", False)
         self.init_ui()
         self.update_stimulus_ui_value(self.stimulus_info)
-        if self.stimulus_info["use_custom_stimulus"]:
+        if self.stimulus_info["use_custom_stimulus"] and not self._restoring_noise:
             self.create_signal_from_stimulus_info()
+        self._restoring_noise = False
         self.graph_stimulus()
 
         original_total_time = self.stimulus_info.get("total_time")
@@ -779,6 +768,20 @@ class StimulusWindow(QDialog):
         finally:
             total_time_box.blockSignals(previous_signal_state)
 
+    def _load_waveform(self, path, sample_rate):
+        """Commit a new waveform only after decoding succeeds."""
+        try:
+            samples, _ = load_audio_simple(path, sample_rate)
+            if samples is None or not np.size(samples) or not np.all(np.isfinite(samples)):
+                raise ValueError("Invalid audio samples")
+        except Exception as error:
+            self.default_logger.warning(f"Failed to load stimulus WAV {path}: {error}")
+            MessageBox.warning(self, translate("导入音频"), translate("加载音频文件失败:\n{0}").format(path))
+            return False
+        self.stimulus_data = samples
+        self._stimulus_data_sample_rate = sample_rate
+        return True
+
     def _ensure_stimulus_data_matches_authoritative_sample_rate(self):
         sample_rate = self._current_authoritative_sample_rate_or_warn()
         if sample_rate is None:
@@ -791,8 +794,8 @@ class StimulusWindow(QDialog):
             if not self._has_authoritative_legacy_external_wav():
                 self.miss_popup()
                 return False
-            self.stimulus_data, _ = load_audio_simple(self.load_wav_path, sample_rate)
-            self._stimulus_data_sample_rate = sample_rate
+            if not self._load_waveform(self.load_wav_path, sample_rate):
+                return False
             self._sync_external_wav_duration_metadata(sample_rate)
             return True
         return self.create_signal_from_stimulus_info() is not False
@@ -806,8 +809,8 @@ class StimulusWindow(QDialog):
             if not self._has_authoritative_legacy_external_wav():
                 self.miss_popup()
                 return False
-            self.stimulus_data, _ = load_audio_simple(self.load_wav_path, sample_rate)
-            self._stimulus_data_sample_rate = sample_rate
+            if not self._load_waveform(self.load_wav_path, sample_rate):
+                return False
             self._sync_external_wav_duration_metadata(sample_rate)
             return True
         if not self.offline_reference_authoring:
@@ -1754,6 +1757,9 @@ class StimulusWindow(QDialog):
             finally:
                 if data_type in {"start_freq", "stop_freq"} and self._step_sc_octave_mode_is_active():
                     self._clear_step_sc_active_manual_frequency_edit()
+        if data_type == "voltage" and self.stimulus_info.get("stimulus_method") == "noise":
+            self.graph_stimulus()
+            return
         if self.stimulus_info.get("use_custom_stimulus", False):
             generated = self.create_signal_from_stimulus_info()
             if generated is False and snapshot is not None:
@@ -1851,9 +1857,12 @@ class StimulusWindow(QDialog):
                         self.graph_stimulus()
                         return
                     self.stimulus_info["sample_rate"] = sample_rate
-                    self.stimulus_data, _ = load_audio_simple(self.load_wav_path, sample_rate)
-                    self._stimulus_data_sample_rate = sample_rate
-                    self._sync_external_wav_duration_metadata(sample_rate)
+                    if self._load_waveform(self.load_wav_path, sample_rate):
+                        self._sync_external_wav_duration_metadata(sample_rate)
+                    else:
+                        self._clear_loaded_legacy_external_paths()
+                        self.stimulus_data = None
+                        self._stimulus_data_sample_rate = None
                 elif self._warn_on_missing_legacy_wav:
                     MessageBox.warning(self, translate("导入配置"), translate("缺少已加载的外部音频路径，已切换为自定义激励。"))
                     self.custom_chk_box.blockSignals(True)
@@ -1951,9 +1960,7 @@ class StimulusWindow(QDialog):
             restored_external_branch = self._restore_pre_step_sc_legacy_external_branch()
             if not restored_external_branch and not self.load_stimulus_signal_path:
                 self._clear_loaded_legacy_external_paths()
-        if self.stimulus_info.get("stimulus_method") != FREQUENCY_STEPPED_METHOD and self.stimulus_info.get(
-            "use_custom_stimulus", False
-        ):
+        if not self._restoring_noise and not self._is_step_sc_active() and self.stimulus_info.get("use_custom_stimulus"):
             self.create_signal_from_stimulus_info()
             self.graph_stimulus()
 
@@ -2084,83 +2091,57 @@ class StimulusWindow(QDialog):
         self._commit_frequency_stepped_candidate(new_info, data, retained, retained_state)
         return True
 
-    @staticmethod
-    def _filename_value(value):
-        if value is None:
+    def _legacy_playback_path(self):
+        """Keep a legacy source only if a no-op edit would change the playback samples."""
+        original = self.stimulus_config_data
+        previous = original.get("stimulus_info") or {}
+        path = original.get("stimulus_signal_path")
+        if not path or required_stimulus_wav_key(original) or self._is_step_sc_active():
             return None
-        if isinstance(value, float):
-            return f"{value:.6g}"
-        return str(value)
-
-    @staticmethod
-    def _sanitize_filename_component(value):
-        safe_chars = []
-        for char in value:
-            if char.isalnum() or char in {"-", "_", "."}:
-                safe_chars.append(char)
-            else:
-                safe_chars.append("-")
-        component = "".join(safe_chars).strip(".-")
-        while "--" in component:
-            component = component.replace("--", "-")
-        return component or "stimulus"
-
-    def _build_step_sc_stimulus_filename(self):
-        parts = []
-        for key in self.STEP_SC_FILENAME_KEYS:
-            value = self._filename_value(self.stimulus_info.get(key))
-            if value is None:
-                continue
-            parts.append(f"{key}-{value}")
-        filename = self._sanitize_filename_component("_".join(parts))
-        return filename[:160].rstrip(".-_") or FREQUENCY_STEPPED_METHOD
+        fields = ["stimulus_method", "stimulus_type", "start_freq", "stop_freq", "total_time", "repeat_times"]
+        if self.stimulus_info["stimulus_method"] == "step":
+            fields.append("num_steps")
+        if any(self.stimulus_info.get(key) != previous.get(key) for key in fields):
+            return None
+        # Playback used to resample WAVs saved at a different device rate.
+        # Rebuilding directly at the new rate can invalidate the golden digest.
+        source = resolve_stimulus_wav_path(path)
+        if not os.path.isfile(source):
+            return None
+        try:
+            samples, _ = load_audio_simple(source, self.stimulus_info["sample_rate"])
+        except Exception as error:
+            self.default_logger.warning(f"Cannot read legacy generated WAV {source}: {error}")
+            return None
+        if samples is not None and np.size(samples) and np.all(np.isfinite(samples)):
+            if not np.array_equal(samples, np.asarray(self.stimulus_data, dtype=np.float32)):
+                return FileOps.get_relative_path(source, DEFAULT_DIR)
+        return None
 
     def save_stimulus_to_json(self):
-        """
-        Saves the stimulus signal and its related information to a JSON file.
-
-        This function performs the following steps:
-         -Constructs the path for the JSON file.
-         -Generates the name of the stimulus signal based on the stimulus information.
-         -Saves the stimulus signal as a WAV file.
-         -Saves the stimulus information and WAV file path to the JSON file.
-
-        Parameters:
-        self: The class instance containing stimulus information (stimulus_info) and stimulus signal (stimulus_signal).
-        """
+        """Store generated signals by definition, except for random noise."""
         self.sync_voltage_info()
         self._normalize_stimulus_info_method(self.stimulus_info)
         if self._is_step_sc_active():
             self.stimulus_info = self._json_safe(self.stimulus_info)
             for key in self.STEP_SC_LEGACY_EXTERNAL_WAV_KEYS:
                 self.stimulus_info.pop(key, None)
-            load_stimulus_signal_path = None
         else:
             self.stimulus_info = self._strip_step_sc_rich_metadata(self.stimulus_info)
-            load_stimulus_signal_path = self.load_stimulus_signal_path
 
-        # Generate the name of the stimulus signal based on the stimulus information
-        if self._is_step_sc_active():
-            stimulus_name = self._build_step_sc_stimulus_filename()
+        if self.stimulus_info["stimulus_method"] == "noise":
+            sample_rate = self.stimulus_info["sample_rate"]
+            stem = noise_filename_stem(self.stimulus_data, sample_rate)
+            wav = os.path.join(model_consts.STORED_STIMULUS_PATH, stem + ".wav")
+            save_audio_simple(wav, self.stimulus_data.astype("float32"), sample_rate)
+            path = FileOps.get_relative_path(wav, DEFAULT_DIR)
         else:
-            stimulus_name = "_".join(str(value) for value in self.stimulus_info.values())
-        stimulus_signal_path = model_consts.STORED_STIMULUS_PATH + "/" + stimulus_name + ".wav"
-        save_audio_simple(
-            stimulus_signal_path,
-            self.stimulus_data.astype("float32"),
-            self.stimulus_info["sample_rate"],
-        )
-        stimulus_signal_path = FileOps.get_relative_path(stimulus_signal_path, DEFAULT_DIR)
-        if load_stimulus_signal_path:
-            load_stimulus_signal_path = FileOps.get_relative_path(load_stimulus_signal_path, DEFAULT_DIR)
-
-        data = {
+            path = self._legacy_playback_path()
+        return {
             "stimulus_info": self._json_safe(self.stimulus_info),
-            "stimulus_signal_path": stimulus_signal_path,
-            "load_stimulus_signal_path": load_stimulus_signal_path,
+            "stimulus_signal_path": path,
+            "load_stimulus_signal_path": None,
         }
-
-        return data
 
     @staticmethod
     def _set_visible_step_sc_minimum_value(spin_box, value):
@@ -2427,28 +2408,21 @@ class StimulusWindow(QDialog):
         """
         if self._is_step_sc_active():
             return
-        load_stimulus_signal_path = self.load_stimulus_signal_path
-        load_wav_path = self.load_wav_path
-        self.load_stimulus_signal_path = self.load_wav_path
-        self.load_wav_path, _ = QFileDialog.getOpenFileName(
+        path, _ = QFileDialog.getOpenFileName(
             self, translate("打开音频"), DEFAULT_DIR + "audio_data/stimulus", "WAV Files (*.wav)"
         )
-        if self.load_wav_path:
-            sample_rate = self._authoring_sample_rate()
-            if sample_rate is None:
-                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
-                self.load_stimulus_signal_path = load_stimulus_signal_path
-                self.load_wav_path = load_wav_path
-                return
+        if not path:
+            return
+        sample_rate = self._authoring_sample_rate()
+        if sample_rate is None:
+            MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
+            return
+        if self._load_waveform(path, sample_rate):
+            self.load_wav_path = path
             self.stimulus_info["sample_rate"] = sample_rate
-            self.stimulus_data, _ = load_audio_simple(self.load_wav_path, sample_rate)
-            self._stimulus_data_sample_rate = sample_rate
             self._sync_external_wav_duration_metadata(sample_rate)
             self._legacy_external_wav_loaded_by_user = True
             self.graph_stimulus()
-        else:
-            self.load_stimulus_signal_path = load_stimulus_signal_path
-            self.load_wav_path = load_wav_path
 
     def get_stimulus_info_from_json(self, default_config_flag: bool = False):
         """
@@ -2478,7 +2452,7 @@ class StimulusWindow(QDialog):
                     return {}
             else:
                 info = self._strip_step_sc_rich_metadata(info)
-            self.load_wav_path = result["stimulus_signal_path"]
+            self.load_wav_path = result.get("stimulus_signal_path")
             if info.get("stimulus_method") == FREQUENCY_STEPPED_METHOD:
                 self.load_stimulus_signal_path = None
                 self._legacy_external_wav_loaded_by_user = False
@@ -2511,7 +2485,8 @@ class StimulusWindow(QDialog):
         snapshot = None
         if isinstance(getattr(self, "stimulus_info", None), dict):
             snapshot = self._stimulus_state_snapshot()
-        self.stimulus_info = stimulus_data.get("stimulus_info")
+        self.stimulus_info = stimulus_data.get("stimulus_info") or self._fallback_stimulus_info()
+        self.stimulus_info.setdefault("use_custom_stimulus", not stimulus_data.get("load_stimulus_signal_path"))
         self._normalize_stimulus_info_method(self.stimulus_info)
         sample_rate_authority_ok = self._apply_output_sample_rate_authority()
         invalid_step_sc_fallback = False
@@ -2564,39 +2539,33 @@ class StimulusWindow(QDialog):
                     self._restore_stimulus_state_snapshot(snapshot, update_ui=False)
                 return
             self.stimulus_info = self._strip_step_sc_rich_metadata(self.stimulus_info)
+        self._clear_loaded_legacy_external_paths()
         if unsupported_method_fallback or invalid_step_sc_fallback:
-            self.load_wav_path = ""
-            self.load_stimulus_signal_path = None
-            self._legacy_external_wav_loaded_by_user = False
-        elif self.stimulus_info.get("stimulus_method") == FREQUENCY_STEPPED_METHOD:
+            return
+        if self._is_step_sc_active():
             self.load_wav_path = stimulus_data.get("stimulus_signal_path")
-            self.load_stimulus_signal_path = None
-            self._legacy_external_wav_loaded_by_user = False
-        elif self._is_missing_legacy_external_path_payload(self.stimulus_info, stimulus_data):
-            self._clear_loaded_legacy_external_paths()
-        else:
-            self.load_wav_path = stimulus_data.get("stimulus_signal_path")
-        if self._uses_legacy_external_wav_branch() and not self.load_wav_path:
+            return
+
+        key = required_stimulus_wav_key(stimulus_data)
+        if key == "load_stimulus_signal_path":
+            # The external branch loads once, when the checkbox state is applied.
+            self.load_stimulus_signal_path = resolve_stimulus_wav_path(stimulus_data[key])
+            self.load_wav_path = self.load_stimulus_signal_path
+            self._legacy_external_wav_loaded_by_user = True
+        elif key == "stimulus_signal_path":
+            path = resolve_stimulus_wav_path(stimulus_data[key])
+            sample_rate = self._authoring_sample_rate()
+            if self._load_waveform(path, sample_rate):
+                self._restoring_noise = True
+                self.stimulus_info["use_custom_stimulus"] = True
+            else:
+                # Let the user locate the missing samples or explicitly generate new noise.
+                self.stimulus_info["use_custom_stimulus"] = False
+                self.stimulus_data = None
+                self._stimulus_data_sample_rate = None
+        elif self._uses_legacy_external_wav_branch():
             MessageBox.warning(self, translate("导入配置"), translate("缺少已加载的外部音频路径，已切换为自定义激励。"))
             self.stimulus_info["use_custom_stimulus"] = True
-            self.create_signal_from_stimulus_info()
-        if self.stimulus_data is None:
-            sample_rate = self._authoring_sample_rate()
-            if sample_rate is None:
-                MessageBox.warning(self, translate("采样率配置"), self.output_sample_rate_resolution.message)
-                return
-            self.stimulus_info["sample_rate"] = sample_rate
-            self.stimulus_data, _ = load_audio_simple(self.load_wav_path, sample_rate)
-            self._stimulus_data_sample_rate = sample_rate
-            self._sync_external_wav_duration_metadata(sample_rate)
-        if (
-            not unsupported_method_fallback
-            and not invalid_step_sc_fallback
-            and self.stimulus_info.get("stimulus_method") != FREQUENCY_STEPPED_METHOD
-            and stimulus_data.get("load_stimulus_signal_path")
-        ):
-            self.load_stimulus_signal_path = resolve_data_path(stimulus_data.get("load_stimulus_signal_path"), DEFAULT_DIR)
-            self._legacy_external_wav_loaded_by_user = True
 
     @staticmethod
     def load_stimulus_info_from_json(default_config_flag: bool = False):
@@ -2765,7 +2734,6 @@ class StimulusWindow(QDialog):
     def ok_btn_clicked(self):
         if not self._ensure_stimulus_data_matches_authoritative_sample_rate():
             return
-        self.refresh_stimulus_info = True
         self.sync_voltage_info()
         if self._is_step_sc_active():
             self.stimulus_info["use_custom_stimulus"] = True
@@ -2787,13 +2755,18 @@ class StimulusWindow(QDialog):
                 data["load_stimulus_signal_path"], DEFAULT_DIR
             )
         else:
-            data = self.save_stimulus_to_json()
+            try:
+                data = self.save_stimulus_to_json()
+            except OSError as error:
+                MessageBox.warning(self, translate("保存失败"), str(error))
+                return
             stimulus_signal_length = self.stimulus_info.get("sample_rate") * self.stimulus_info.get("total_time")
             if not self.start_custom_check_status:
                 self.set_ai_popup()
             elif self.original_stimulus_signal_length != stimulus_signal_length:
                 self.set_ai_popup()
         self.final_save_data = data
+        self.refresh_stimulus_info = True
         self.close()
 
     def load_stimulus_wav(self):

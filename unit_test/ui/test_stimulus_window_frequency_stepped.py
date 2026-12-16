@@ -1173,7 +1173,8 @@ def test_method_entry_generation_failure_rolls_back_to_legacy_and_preserves_reta
     assert saved["stimulus_info"]["stimulus_method"] == previous_info["stimulus_method"]
     for rich_key in ["frequency_mode", "frequencies", "segments", "step_durations", "resolution"]:
         assert rich_key not in saved["stimulus_info"]
-    assert "frequency_stepped" not in saved_paths[-1]
+    assert not saved_paths
+    assert saved["stimulus_signal_path"] is None
 
 
 def test_custom_to_octave_round_trip_assigns_valid_default_resolution(window_factory):
@@ -1977,13 +1978,13 @@ def test_step_sc_end_to_end_json_db_runtime_and_analysis_use_retained_schedule(
         data_struct,
         detail,
         runtime_sample_rate=48000,
-    ) is True
+    ) is False
     playback = data_struct.stimulus_data
     sample_rate = data_struct.sample_rate
-    save_path = detail["stimulus_signal_path"]
     runtime_info = detail["stimulus_info"]
     assert sample_rate == 48000
-    assert save_path is not None
+    assert detail["stimulus_signal_path"] == "stale.wav"
+    assert saved["stimulus_signal_path"] is None
     assert len(playback) == runtime_info["playback_sample_count"]
     assert runtime_info["frequencies"] == retained_frequencies
     alignment_reference = alignment_reference_from_stimulus(
@@ -2360,7 +2361,7 @@ def test_default_config_step_sc_legacy_wav_payload_falls_back_without_loading_ar
     assert stale_path not in saved_paths
 
 
-def test_step_sc_save_filename_is_bounded_sanitized_summary(window_factory, monkeypatch):
+def test_step_sc_save_uses_parameters_without_writing_audio(window_factory, monkeypatch):
     window = window_factory(
         _step_sc_payload(
             frequencies=[float(index + 1) * 10.0 for index in range(120)],
@@ -2375,18 +2376,11 @@ def test_step_sc_save_filename_is_bounded_sanitized_summary(window_factory, monk
         lambda path, *args, **kwargs: saved_paths.append(path),
     )
 
-    window.save_stimulus_to_json()
-
-    filename = saved_paths[-1].replace("\\", "/").split("/")[-1]
-    assert len(filename) <= 180
-    assert "frequency_stepped" in filename
-    assert "custom_linear" in filename
-    assert "segments" not in filename
-    assert "step_durations" not in filename
-    assert "[" not in filename
-    assert "]" not in filename
-    assert "{" not in filename
-    assert "}" not in filename
+    saved = window.save_stimulus_to_json()
+    assert not saved_paths
+    assert saved["stimulus_signal_path"] is None
+    assert saved["stimulus_info"]["frequency_mode"] == "custom_linear"
+    assert len(saved["stimulus_info"]["frequencies"]) == 120
 
 
 def test_octave_without_resolution_is_runtime_valid_but_rejected_for_editable_hydration(
@@ -2937,7 +2931,7 @@ def test_legacy_json_paths_remain_scalar_after_step_sc_round_trip(
 
     info = saved["stimulus_info"]
     assert info["stimulus_method"] == expected_method
-    assert saved["stimulus_signal_path"]
+    assert bool(saved["stimulus_signal_path"]) == (expected_method == "noise")
     for rich_key in [
         "frequency_mode",
         "frequencies",
@@ -2950,9 +2944,11 @@ def test_legacy_json_paths_remain_scalar_after_step_sc_round_trip(
         "resolution",
     ]:
         assert rich_key not in info
-    filename = saved_paths[-1].replace("\\", "/").split("/")[-1]
-    assert "frequency_stepped" not in filename
-    assert "segments" not in filename
+    if expected_method == "noise":
+        assert len(saved_paths) == 1
+        assert saved_paths[0].endswith(".wav")
+    else:
+        assert not saved_paths
 
 
 def test_switching_step_sc_to_legacy_syncs_start_stop_from_visible_rounded_controls(
@@ -2989,10 +2985,10 @@ def test_switching_step_sc_to_legacy_syncs_start_stop_from_visible_rounded_contr
     assert window.stimulus_info["stop_freq"] == 400
     assert saved["stimulus_info"]["start_freq"] == 100
     assert saved["stimulus_info"]["stop_freq"] == 400
-    assert saved_paths
+    assert not saved_paths
 
 
-def test_loading_legacy_after_rich_step_sc_strips_rich_fields_and_keeps_filename_bounded(
+def test_loading_legacy_after_rich_step_sc_strips_rich_fields_without_saving_wav(
     window_factory, monkeypatch
 ):
     rich_payload = _step_sc_payload(
@@ -3044,14 +3040,8 @@ def test_loading_legacy_after_rich_step_sc_strips_rich_fields_and_keeps_filename
     ]:
         assert rich_key not in window.stimulus_info
         assert rich_key not in saved["stimulus_info"]
-    filename = saved_paths[-1].replace("\\", "/").split("/")[-1]
-    assert len(filename) <= 180
-    assert "resolution" not in filename
-    assert "R10" not in filename
-    assert "segments" not in filename
-    assert "step_durations" not in filename
-    assert "[" not in filename
-    assert "{" not in filename
+    assert not saved_paths
+    assert saved["stimulus_signal_path"] is None
 
 
 def test_stimulus_adaptive_waveform_retains_dense_plot_options(window_factory, qapp):
