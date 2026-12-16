@@ -90,7 +90,7 @@ class CalibrationWindow(ConfigDialogBase):
         self.resize(540, 540)
         cal_wnd_layout = QVBoxLayout()
         cal_wnd_layout.setContentsMargins(14, 12, 14, 12)
-        cal_wnd_layout.setSpacing(12)
+        cal_wnd_layout.setSpacing(20)
 
         self.input_calibration_flag = False
 
@@ -706,15 +706,11 @@ class InputCalibration(QWidget):
         layout.addWidget(self.create_standard_spl_box())
         layout.addWidget(self.create_recorded_box())
         layout.addWidget(self.create_v2pa_factor_box())
-        if self._ve_input:
-            reminder = QLabel("更换麦克风后请清除该通道旧校准并重新校准")
-            reminder.setWordWrap(True)
-            layout.addWidget(reminder)
 
-        self.sensitivity_box = QGroupBox("振动标称灵敏度（选填）")
+        self.sensitivity_box = QGroupBox("加速度计标称灵敏度")
         fields = QHBoxLayout(self.sensitivity_box)
         self.sensitivity_edit = QLineEdit()
-        self.sensitivity_edit.setPlaceholderText("可留空")
+        self.sensitivity_edit.setPlaceholderText("选填")
         self.sensitivity_unit = QComboBox()
         self.sensitivity_unit.addItems(["mV/g", "mV/(m/s²)"])
         self.save_sensitivity_btn = QPushButton("保存")
@@ -745,7 +741,7 @@ class InputCalibration(QWidget):
             return
         self.sensitivity_edit.setText(str(record["value"]) if record else "")
         self.sensitivity_unit.setCurrentText(record["unit"] if record else "mV/g")
-        self.sensitivity_edit.setPlaceholderText("可留空")
+        self.sensitivity_edit.setPlaceholderText("选填")
         self.sensitivity_box.setToolTip("")
         self.vibration_readable = True
 

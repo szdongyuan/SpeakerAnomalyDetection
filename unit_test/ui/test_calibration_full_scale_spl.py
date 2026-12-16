@@ -278,9 +278,9 @@ def test_full_scale_dialog_layout(panel_factory, ui_qapp, layout_font, backend):
         "按当前测试量程 ±2.5 V 的正弦波 RMS 换算，不代表设备实际无失真测量上限。"
         if backend == "vk" else
         "按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。")
-    reminders = [label for label in panel.findChildren(QLabel)
-                 if label.text() == "更换麦克风后请清除该通道旧校准并重新校准"]
-    assert len(reminders) == int(backend == "vk")
+    assert panel.layout().indexOf(panel.sensitivity_box) == panel.layout().indexOf(result_box) + 1
+    assert panel.sensitivity_box.title() == "加速度计标称灵敏度"
+    assert panel.sensitivity_edit.placeholderText() == "选填"
     dialog.show()
     ui_qapp.processEvents()
     initial_size = dialog.size()
@@ -299,7 +299,7 @@ def test_full_scale_dialog_layout(panel_factory, ui_qapp, layout_font, backend):
             for lower in full_scale_row:
                 assert upper.geometry().bottom() < lower.geometry().top()
         _assert_visible_layout_bounds(dialog)
-        # Chinese labels and the wrapped VK reminder must fit at the real size.
+        # Chinese labels must fit at the real size.
         for label in panel.findChildren(QLabel):
             if label.textFormat() == Qt.RichText or "<span" in label.text():
                 continue  # The existing recording countdown uses HTML.

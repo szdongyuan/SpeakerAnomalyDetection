@@ -955,13 +955,13 @@ def test_non_path_session_request_change_is_not_service_allocation(setup, monkey
     assert not setup.calibrations.path.exists()
 
 
-def test_ve_display_is_three_state_with_editable_pa_per_volt_and_reminder(setup):
+def test_ve_display_is_three_state_with_editable_pa_per_volt_without_reminder(setup):
     widget = setup.make()
     assert widget.channel_status_label.text() == "状态: 未校准，仅电压数据"
     assert not widget.v2pa_factor_lineedit.isReadOnly()
     labels = [label.text() for label in widget.findChildren(QLabel)]
     assert any("Pa/V" in text for text in labels)
-    assert "更换麦克风后请清除该通道旧校准并重新校准" in labels
+    assert "更换麦克风后请清除该通道旧校准并重新校准" not in labels
     old = seed_old(setup, widget)
     assert widget.channel_status_label.text() == "状态: 校准有效"
     assert widget.v2pa_factor_lineedit.text() == "73.000000"
