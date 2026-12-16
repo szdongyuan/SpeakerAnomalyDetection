@@ -61,12 +61,25 @@ def apply(window, row, label):
     window.apply_audio_label_update(AudioLabelUpdate(row[0], row[1], label))
 
 
+def test_label_cell_has_white_background_and_room_for_unlabeled(archive):
+    window, _, _, _, _ = archive
+    view = window.data_view
+    # Sample the empty space beside OK, away from the text and the arrow.
+    rect = view.visualRect(window.model().index(1, 4))
+    image = view.viewport().grab(rect).toImage()
+    assert image.pixelColor(image.width() // 2, image.height() // 2) == Qt.white
+    assert rect.width() >= window._label_combo.sizeHint().width() + 4
+
+
 def test_label_dropdown_updates_selected_record(archive, monkeypatch):
     window, _, rows, _, _ = archive
     change = Mock(return_value=rows[0][1])
     monkeypatch.setattr("ui.archive_audio_data_dialog.change_audio_label", change)
     window._on_data_view_clicked(window.model().index(0, 4))
-    assert [window._label_combo.itemText(i) for i in range(window._label_combo.count())] == ["not_labeled", "OK", "NG"]
+    combo = window._label_combo
+    assert [combo.itemText(i) for i in range(combo.count())] == ["OK", "NG", "not_labeled"]
+    assert combo.currentText() == "not_labeled"
+    change.assert_not_called()
     window._label_combo.activated[str].emit("NG")
     assert change.call_args.args[1:5] == (rows[0][0], rows[0][1], "not_labeled", "NG")
     assert window.model().item(0, 4).text() == "NG"

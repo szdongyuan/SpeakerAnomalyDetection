@@ -62,13 +62,27 @@ from ui.custom_ui_widget.audio_data_manage_dialog import (
 class _LabelDelegate(QStyledItemDelegate):
     """Draw a dropdown without creating a widget for every recording."""
 
+    def __init__(self, view, combo):
+        super().__init__(view)
+        self._combo = combo
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setWidth(self._combo.sizeHint().width() + 4)
+        return size
+
     def paint(self, painter, option, index):
+        combo = self._combo
         box = QStyleOptionComboBox()
+        combo.initStyleOption(box)
         box.rect = option.rect.adjusted(2, 1, -2, -1)
-        box.state = option.state | QStyle.State_Enabled
+        box.state = QStyle.State_Enabled
         box.currentText = str(index.data() or "")
-        option.widget.style().drawComplexControl(QStyle.CC_ComboBox, box, painter, option.widget)
-        option.widget.style().drawControl(QStyle.CE_ComboBoxLabel, box, painter, option.widget)
+        painter.save()
+        painter.setFont(combo.font())
+        combo.style().drawComplexControl(QStyle.CC_ComboBox, box, painter, combo)
+        combo.style().drawControl(QStyle.CE_ComboBoxLabel, box, painter, combo)
+        painter.restore()
 
 
 class _LabelComboBox(QComboBox):
@@ -177,10 +191,17 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
         # 而是在模型里放“播放/停止”文本项，并用 view.clicked 响应点击。
         self.data_view.clicked.connect(self._on_data_view_clicked)
-        self._label_delegate = _LabelDelegate(self.data_view)
-        self.data_view.setItemDelegateForColumn(4, self._label_delegate)
         self._label_combo = _LabelComboBox(self.data_view.viewport())
-        self._label_combo.addItems(("not_labeled", "OK", "NG"))
+        arrow = DEFAULT_DIR + "ui/ui_analysis_config/assets/combobox_down_arrow.svg"
+        self._label_combo.setStyleSheet(
+            "QComboBox { font: 16px 'Segoe UI'; padding: 0 2px; }"
+            "QComboBox::drop-down { width: 14px; }"
+            f'QComboBox::down-arrow {{ image: url("{arrow}"); }}'
+        )
+        self._label_combo.addItems(("OK", "NG", UNLABELED))
+        self._label_delegate = _LabelDelegate(self.data_view, self._label_combo)
+        self.data_view.setItemDelegateForColumn(4, self._label_delegate)
+        self.data_view.resizeColumnToContents(4)
         self._label_combo.hide()
         self._label_combo.activated[str].connect(self._apply_selected_label)
         self._label_record_id = None
