@@ -4,13 +4,21 @@ from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 import logging
 from pathlib import Path
-from base.workbench_audio_paths import classified_audio_root
 from uuid import uuid4
 
 from base.record_analysis_request import (
     RecordAnalysisConditionRequired, RecordAnalysisRequest, RecordAnalysisRequestError, build_record_analysis_request,
 )
+from base.workbench_audio_paths import classified_audio_root
 from ui.sequence.record_analysis_results import build_record_analysis_results
+from ui.sequence.record_waveform import WaveformReader
+
+
+@dataclass
+class _WavReaders:
+    """One file permit covers simultaneous analysis and waveform reads."""
+    permit: object = None
+    count: int = 0
 
 
 @dataclass
@@ -30,6 +38,7 @@ class _Session:
     waiting_for_file: bool = False
     startup_request: RecordAnalysisRequest | None = None
     selected_condition_id: str | None = None
+    readers: _WavReaders | None = None
 
 
 @dataclass
@@ -38,7 +47,7 @@ class _Task:
     station_id: str
     condition_id: str
     session_id: str | None
-    permit: object = None
+    readers: _WavReaders | None = None
     provisional: bool = True
     buffered: list = field(default_factory=list)
 
@@ -62,6 +71,7 @@ class RecordAnalysisCoordinator:
         self._create_view = create_view
         self._recent_capacity = recent_task_capacity
         self._sessions = {}
+        self._waveform_readers = {}
         self._parents = {}
         self._tasks = {}
         self._recent = OrderedDict()
@@ -103,7 +113,51 @@ class RecordAnalysisCoordinator:
         dialog.show_record(record)
         dialog.show()
         self._submit_view(session)
+        if reference is not None and session_id in self._sessions:
+            presenter.enable_waveform(lambda: self._load_waveform(session_id))
         return dialog
+
+    def _acquire_file(self, session):
+        wav = Path(session.reference.wav_path)
+        if self._file_ownership is None or not classified_audio_root(wav):
+            return None
+        if session.readers is None:
+            session.readers = _WavReaders()
+        readers = session.readers
+        if not readers.count:
+            if self._is_relocating_source and self._is_relocating_source(wav) and not wav.is_file():
+                return '录音正在归档，请稍后重试'
+            readers.permit = self._file_ownership.try_acquire_mutation((session.reference.wav_path,))
+            if readers.permit is None:
+                return '录音文件正在使用，请稍后重试'
+        readers.count += 1
+        return None
+
+    def _release_reader(self, readers):
+        readers.count -= 1
+        if not readers.count and readers.permit is not None:
+            self._file_ownership.release_mutation(readers.permit)
+            readers.permit = None
+
+    def _load_waveform(self, session_id):
+        session = self._sessions[session_id]
+        reason = self._acquire_file(session)
+        if reason:
+            session.presenter.show_waveform(None, reason)
+            return
+        readers = session.readers
+
+        def finished(waveform, error):
+            del self._waveform_readers[session_id]
+            if readers is not None:
+                self._release_reader(readers)
+            current = self._sessions.get(session_id)
+            if current is not None:
+                current.presenter.show_waveform(waveform, error)
+
+        # Keep the queued signal alive even when the dialog closes before the read completes.
+        reader = self._waveform_readers[session_id] = WaveformReader()
+        reader.start(session.reference, finished)
 
     def apply_wav_relocation(self, job):
         for session in self._sessions.values():
@@ -161,18 +215,13 @@ class RecordAnalysisCoordinator:
         target['wav_path'] = reference.wav_path
         task_id = target['task_id']
         task = _Task(task_id, target['station_id'], target['condition_id'], session_id)
-        wav = Path(reference.wav_path)
-        if self._file_ownership is not None and classified_audio_root(wav):
-            if self._is_relocating_source and self._is_relocating_source(wav) and not wav.is_file():
-                reason = '录音正在归档，请稍后重试'
-            else:
-                task.permit = self._file_ownership.try_acquire_mutation((reference.wav_path,))
-                reason = '录音文件正在使用，请稍后重试'
-            if task.permit is None:
-                session.waiting_for_file = True
-                presenter.show_status('暂不能分析', reason)
-                session.dialog.set_retry_available(True)
-                return
+        reason = self._acquire_file(session)
+        if reason:
+            session.waiting_for_file = True
+            presenter.show_status('暂不能分析', reason)
+            session.dialog.set_retry_available(True)
+            return
+        task.readers = session.readers
         self._tasks[task_id] = task
         try:
             receipt = self._service.submit_batch(request.payload)
@@ -272,9 +321,9 @@ class RecordAnalysisCoordinator:
                     '该工位已停止接收任务' if state == 'draining' else '分析服务启动失败')
 
     def _release_file(self, task):
-        if task.permit is not None:
-            self._file_ownership.release_mutation(task.permit)
-            task.permit = None
+        if task.readers is not None:
+            self._release_reader(task.readers)
+            task.readers = None
 
     def begin_shutdown(self):
         """Detach views without shutting down or reconfiguring the borrowed service."""

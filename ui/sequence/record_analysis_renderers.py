@@ -15,6 +15,7 @@ from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME, MOTOR_STATION_STATUS_COLORS
 from ui.plot_view import apply_plot_view_range
 from ui.plotting import heatmap, renderers
+from ui.sequence.record_analysis_results import RecordAnalysisPanel
 from ui.sequence.spectrogram_data import bin_edges
 from ui.sequence.station_plot_cell import _BottomAxis
 from ui.sequence.station_plot_legend import StationPlotLegend
@@ -180,6 +181,47 @@ def _legend_entry(entries, seen, raw, pen):
     seen.add(key)
 
 
+def _bind_curve_sampling(content, widget, curves):
+    view = widget.getViewBox()
+
+    def refresh(*_):
+        bounds = view.viewRange()[0]
+        width = max(1, view.width())
+        for curve in curves:
+            curve.refresh_display(bounds, width)
+
+    for signal in (view.sigXRangeChanged, view.sigResized):
+        signal.connect(refresh)
+        content._connections.append((signal, refresh))
+    refresh()
+
+
+def render_waveform(waveform, channel_index):
+    numbers = tuple(ch.wav_channel for ch in waveform.channels)
+    content = RecordAnalysisContent(numbers)
+    panel = RecordAnalysisPanel('waveform', 'curve', 's', '幅值')
+    content.display_units[id(panel)] = panel.y_unit
+    widget = _plot(content, panel)
+    widget.setMaximumHeight(480)
+    plot = widget.getPlotItem()
+    styles = resolve_channel_styles({}, numbers)
+    entries = []
+    for index, number in enumerate(numbers):
+        if channel_index is not None and index != channel_index:
+            continue
+        label = f'CH{number}'
+        pen = pg.mkPen(styles[number].color, width=1)
+        entries.append((label, pen))
+        curve = renderers.draw_curve(
+            plot, waveform.times, waveform.samples[:, index], name=label, pen=pen,
+            sampling={'method': 'waveform_m4', 'indices': waveform.indices[index]})
+        content.curves.append(curve)
+    content.legends[0].set_entries(entries)
+    widget.setXRange(0, len(waveform.times) / waveform.sample_rate, padding=0)
+    _bind_curve_sampling(content, widget, content.curves)
+    return content
+
+
 class CurveRenderer:
     _channel_styles = ((Qt.SolidLine, 'o'), (Qt.DashDotLine, 't'),
                        (Qt.DotLine, 's'), (Qt.DashDotDotLine, 'd'))
@@ -232,20 +274,12 @@ class CurveRenderer:
                 _legend_entry(entries, seen, raw, curve.opts['pen'])
         legend.set_entries(entries)
 
-        def refresh(*_):
-            view = widget.getViewBox()
-            for curve in owned:
-                curve.refresh_display(view.viewRange()[0], max(1, view.width()))
-
-        for signal in (widget.getViewBox().sigXRangeChanged, widget.getViewBox().sigResized):
-            signal.connect(refresh)
-            content._connections.append((signal, refresh))
         if (panel.metadata or {}).get('zero_based'):
             high = max((np.nanmax(curve.full_y) for curve in owned if curve.full_y.size), default=1)
             plot.setYRange(0, max(float(high) * 1.05, 1e-6), padding=0)
         if panel.key in ('SPL', 'FFT') or panel.key in SOUND_QUALITY_ANALYSES:
             apply_plot_view_range(widget, parameters)
-        refresh()
+        _bind_curve_sampling(content, widget, owned)
 
 
 class BandRenderer:

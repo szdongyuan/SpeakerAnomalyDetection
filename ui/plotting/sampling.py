@@ -14,6 +14,16 @@ def select_display_indices(x, y, settings, x_range, width):
     method = settings['method']
     if method == 'none' or size < 3:
         return np.arange(size)
+    if method == 'waveform_m4':
+        # The cached groups are anchored to the WAV, so panning cannot move a peak.
+        low, high = x_range
+        start = x.searchsorted(low)
+        stop = x.searchsorted(high, side='right')
+        if stop - start <= 2 * width:
+            return np.arange(max(0, start - 1), min(size, stop + 1))
+        indices = settings['indices']
+        first, last = indices.searchsorted((start, stop))
+        return indices[max(0, first - 1):last + 1]
     valid = np.isfinite(y)
     boundaries = np.flatnonzero(np.diff(np.r_[False, valid, False]))
     gaps = np.flatnonzero(np.diff(np.r_[False, ~valid, False])).reshape(-1, 2)

@@ -22,6 +22,7 @@ class RecordAnalysisDialog(QDialog):
     channel_selected = pyqtSignal(object)
     view_closed = pyqtSignal()
     retry_requested = pyqtSignal()
+    waveform_retry_requested = pyqtSignal()
     condition_selected = pyqtSignal(str)
 
     def __init__(self, parent=None):
@@ -108,8 +109,9 @@ class RecordAnalysisDialog(QDialog):
         self.condition_selector.activated[int].connect(self._choose_condition)
         right.addWidget(self.condition_selector, 0, Qt.AlignLeft)
         self.retry_button = QPushButton('重试')
+        self._analysis_retry = False
         self.retry_button.setAutoDefault(False)
-        self.retry_button.clicked.connect(self.retry_requested)
+        self.retry_button.clicked.connect(self._request_retry)
         self.retry_button.hide()
         right.addWidget(self.retry_button, 0, Qt.AlignLeft)
         self.content_scroll = QScrollArea()
@@ -134,8 +136,21 @@ class RecordAnalysisDialog(QDialog):
         self._elide_filename()
         self.original_result.setText('原测试结果：' + _result_token(record.result))
 
-    def set_retry_available(self, available):
-        self.retry_button.setVisible(available)
+    def _showing_waveform(self):
+        row = self.navigation.currentItem()
+        return row is not None and row.data(Qt.UserRole) == ''
+
+    def _request_retry(self):
+        if self._showing_waveform():
+            self.waveform_retry_requested.emit()
+        else:
+            self.retry_requested.emit()
+
+    def set_retry_available(self, available, *, waveform=False):
+        if not waveform:
+            self._analysis_retry = available
+        if waveform == self._showing_waveform():
+            self.retry_button.setVisible(available)
 
     def show_condition_choices(self, choices):
         self.condition_selector.clear()
@@ -177,6 +192,13 @@ class RecordAnalysisDialog(QDialog):
         body_width = self.contentsRect().width() - margins.left() - margins.right() - layout.spacing()
         nav.setFixedWidth(min(max(250, preferred), max(120, body_width // 3)))
 
+    def add_waveform_item(self):
+        # Analysis config keys are non-empty. Keep this view out of the queue.
+        row = QListWidgetItem('时域波形')
+        row.setData(Qt.UserRole, '')
+        self.navigation.addItem(row)
+        self._fit_navigation()
+
     def set_analysis_items(self, items):
         self.navigation.clear()
         for item in items:
@@ -189,6 +211,8 @@ class RecordAnalysisDialog(QDialog):
         self._fit_navigation()
 
     def _item_changed(self, current, previous):
+        if not self._showing_waveform():
+            self.retry_button.setVisible(self._analysis_retry)
         if current is not None:
             self.item_selected.emit(current.data(Qt.UserRole))
 

@@ -72,6 +72,9 @@ class Dialog:
 
 
 class Presenter:
+    def enable_waveform(self, load):
+        self.load_waveform = load
+
     def __init__(self):
         self.items = ()
         self.results = []
@@ -170,6 +173,32 @@ def test_wav_details_restart_opens_saved_wav_readonly(ports, restored_wav_record
     assert task['wav_path'] == ports.record.analysis_reference.wav_path
     assert (task['station_id'], task['condition_id']) == ('source', 'condition')
     assert task['persist_artifacts'] is False and task['analysis_result_directory'] is None
+
+
+@pytest.mark.parametrize('waveform_first', [True, False])
+def test_waveform_and_analysis_share_file_until_both_finish(ports, tmp_path, monkeypatch, waveform_first):
+    ref = replace(ports.record.analysis_reference, wav_path=str(tmp_path / 'audio' / 'NG' / 'test.wav'))
+    ports.coordinator._file_ownership = ledger = Mock()
+    callbacks = []
+    monkeypatch.setattr('ui.sequence.record_analysis_coordinator.WaveformReader.start',
+                        lambda self, reference, finished: callbacks.append(finished))
+    dialog = ports.coordinator.open_record(replace(ports.record, analysis_reference=ref), ports.parent)
+    presenter = ports.views[0][1]
+    presenter.load_waveform()
+    ledger.try_acquire_mutation.assert_called_once_with((ref.wav_path,))
+    dialog.close()
+    def finish_read():
+        callbacks[0](None, 'read failed')
+
+    def finish_task():
+        ports.coordinator.handle_analysis_event(terminal(ports))
+
+    first, last = (finish_read, finish_task) if waveform_first else (finish_task, finish_read)
+    first()
+    ledger.release_mutation.assert_not_called()
+    last()
+    ledger.release_mutation.assert_called_once_with(ledger.try_acquire_mutation.return_value)
+    assert not ports.coordinator._waveform_readers
 
 
 @pytest.mark.parametrize('same_name', [True, False])
