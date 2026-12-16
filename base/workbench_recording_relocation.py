@@ -14,6 +14,7 @@ from base.db_manager import sqlite_is_busy
 from base.recording_management import RecordingManager
 from base.workbench_audio_paths import (
     UNLABELED, VERDICTS, analysis_csv_directory, classified_audio_root, companion_names_taken,
+    saved_csv_directory,
 )
 from consts import running_consts
 
@@ -90,29 +91,40 @@ def _files_match_at(source, target, manifest):
     return csv.is_dir() and _identity(csv)[:2] == manifest["csv"]
 
 
-def _original_paths_confirmed(journal, source, label):
-    """Check a residual journal against the recording still registered at source."""
+def _journal_paths_confirmed(journal, wav, label):
+    """Verify the registered files and the empty side of a move or rollback."""
     try:
         manifest = _read_manifest(journal)
-        # A completed rollback keeps the DB label unclassified. Only the journal
-        # knows which destination must be empty. Never accept a path from JSON.
-        if label == UNLABELED:
-            label = manifest.get("verdict")
-        if label not in VERDICTS:
-            return False
-        target = source.parents[1] / label / source.name
-        return _files_match_at(source, target, manifest)
+        if wav.parent.name == UNLABELED:
+            # A completed rollback keeps the DB label unclassified.
+            verdict = manifest.get("verdict") if label == UNLABELED else label
+            if verdict not in VERDICTS:
+                return False
+            other_folder = verdict
+        else:
+            # Older journals omit the verdict. Never take a path from JSON.
+            if (label not in VERDICTS or wav.parent.name != label
+                    or manifest.get("verdict", label) != label):
+                return False
+            # Deletion also looks for CSVs in the historical, unclassified directory.
+            if ("verdict" in manifest and manifest["csv"] is None
+                    and saved_csv_directory(wav, wav.parents[2]).exists()):
+                return False
+            other_folder = UNLABELED
+        return _files_match_at(wav, wav.parents[1] / other_folder / wav.name, manifest)
     except (OSError, ValueError, RelocationError):
         return False
 
 
 def checked_recording_path(record_id, file_path, database_path, *, allow_database_only=False):
     """Resolve the registered WAV or reject an incomplete relocation before file operations."""
-    wav = Path(running_consts.DEFAULT_DIR) / file_path
+    wav = Path(os.path.abspath(Path(running_consts.DEFAULT_DIR) / file_path))
     audio = classified_audio_root(wav)
-    if audio is None or wav.parent.name != UNLABELED:
+    if audio is None:
         return file_path
     journal = relocation_journal(audio, record_id)
+    if wav.parent.name != UNLABELED and not journal.exists():
+        return file_path
     try:
         uri = Path(database_path).resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
@@ -126,13 +138,20 @@ def checked_recording_path(record_id, file_path, database_path, *, allow_databas
         raise ValueError(f"无法核对录音路径：{error}") from error
     if row is None:
         raise ValueError("录音记录已移除，请刷新列表。")
-    if (Path(running_consts.DEFAULT_DIR) / row[0] == wav and journal.exists()
-            and not _original_paths_confirmed(journal, wav, row[1])):
-        # Only an explicitly confirmed deletion may finish a row with no files left.
-        if allow_database_only and not wav.exists() and not companion_names_taken(wav):
-            return row[0]
-        raise ValueError("录音路径尚未同步，请稍后重试。")
-    return row[0]
+    if not journal.exists():
+        return row[0]
+    current = Path(os.path.abspath(Path(running_consts.DEFAULT_DIR) / row[0]))
+    if current != wav:
+        raise ValueError("录音路径已更新，请刷新列表。")
+    if _journal_paths_confirmed(journal, wav, row[1]):
+        return row[0]
+    # A database-only retry must not leave a WAV on either side of the move.
+    original = audio / UNLABELED / wav.name
+    if allow_database_only and not original.exists() and not companion_names_taken(wav):
+        return row[0]
+    if wav.parent.name != UNLABELED:
+        raise ValueError("无法核实文件与归档记录是否一致，请核对后再删除。")
+    raise ValueError("录音路径尚未同步，请稍后重试。")
 
 
 def _clear_journal(journal, wav):
