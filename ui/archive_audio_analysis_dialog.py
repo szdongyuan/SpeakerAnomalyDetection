@@ -1,5 +1,7 @@
 """Read-only view of saved CSV curves, summaries and historical images."""
 
+from ui.i18n import tr
+from ui.appearance.typography import stylesheet
 from pathlib import Path
 
 from PyQt5.QtCore import Qt, QTimer, QUrl
@@ -104,12 +106,12 @@ class SegmentSummaryTable(QTableWidget):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.setItemDelegate(SegmentSummaryDelegate(self))
-        self.setStyleSheet("""
+        self.setStyleSheet(stylesheet("""
             QTableWidget#segmentSummaryTable {
                 background: transparent; border: none; color: #26364a;
                 font-family: "Microsoft YaHei"; font-size: 14px;
             }
-        """)
+        """))
         self._column_minimums = []
         self._horizontal_summary = False
 
@@ -184,7 +186,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.loader.completed.connect(self._loaded)
         self.destroyed.connect(self.loader.cancel)
         self.destroyed.connect(self._loaded_data.clear)
-        self.setWindowTitle("分析结果")
+        self.setWindowTitle(tr("分析结果"))
         self.setWindowModality(Qt.WindowModal)
         self.resize(960, 680)
         screen = self.screen().availableGeometry()
@@ -206,7 +208,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         selectors = QHBoxLayout()
         self.item_combo = QComboBox()
         self.channel_combo = QComboBox()
-        for title, combo in (("分析项", self.item_combo), ("通道", self.channel_combo)):
+        for title, combo in ((tr('分析项'), self.item_combo), (tr('通道'), self.channel_combo)):
             selectors.addWidget(QLabel(title))
             selectors.addWidget(combo, 1)
             combo.setEnabled(False)
@@ -225,7 +227,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.source_combo.hide()
         layout.addLayout(sources)
         self.stack = QStackedWidget()
-        self.status_label = QLabel("正在加载…")
+        self.status_label = QLabel(tr('正在加载…'))
         self.status_label.setTextFormat(Qt.PlainText)
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setWordWrap(True)
@@ -255,7 +257,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.scalar_area.setWidgetResizable(True)
         self.scalar_area.setWidget(self.scalar_label)
         self.scalar_area.setFrameShape(QFrame.NoFrame)
-        self.scalar_area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.scalar_area.setStyleSheet(stylesheet("QScrollArea { background: transparent; border: none; }"))
         self.scalar_area.viewport().setAutoFillBackground(False)
         self.scalar_label.setAutoFillBackground(False)
         self.scalar_area.setMaximumHeight(self._MAX_SCALAR_HEIGHT)
@@ -273,13 +275,13 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         buttons.setSpacing(8)
         # Add to the outer layout's 12 px gap, separating results from actions.
         buttons.setContentsMargins(0, 20, 0, 0)
-        self.previous_button = QPushButton("上一张")
-        self.next_button = QPushButton("下一张")
+        self.previous_button = QPushButton(tr("上一张"))
+        self.next_button = QPushButton(tr("下一张"))
         self.image_counter = QLabel()
-        self.folder_button = QPushButton("打开目录")
-        self.fit_button = QPushButton("适应窗口")
-        self.original_button = QPushButton("原图")
-        self.restore_button = QPushButton("恢复全图")
+        self.folder_button = QPushButton(tr("打开目录"))
+        self.fit_button = QPushButton(tr("适应窗口"))
+        self.original_button = QPushButton(tr("原图"))
+        self.restore_button = QPushButton(tr("恢复全图"))
         self.restore_button.setAutoDefault(False)
         self.limits_check = self.plot_view.limits_check
         self.restore_button.hide()
@@ -337,7 +339,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
 
     def _show_issues(self, issues):
         issues = tuple(dict.fromkeys(issues))
-        self.issue_label.setText(issues[0] + (f"（共{len(issues)}项，悬停查看）" if len(issues) > 1 else "") if issues else "")
+        self.issue_label.setText(issues[0] + (tr('（共{value0}项，悬停查看）').format(value0=len(issues)) if len(issues) > 1 else "") if issues else "")
         self.issue_label.setToolTip("\n".join(issues))
         self.issue_label.setVisible(bool(issues))
 
@@ -346,13 +348,13 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             return
         if kind == "discover":
             if error:
-                self._show_status(f"结果读取失败：{error}")
+                self._show_status(tr('结果读取失败：{value0}').format(value0=error))
                 return
             self.results = result
             self.folder_button.setEnabled(bool(result.directories))
             if not result.items:
                 self._show_issues(())
-                self._show_status(result.issues[0] if result.issues else "暂无已保存的分析结果")
+                self._show_status(result.issues[0] if result.issues else tr('暂无已保存的分析结果'))
                 self.status_label.setToolTip("\n".join(result.issues))
                 return
             self._show_issues(result.issues)
@@ -425,9 +427,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
         if artifacts:
-            self.source_combo.addItem("CSV 结果", "csv")
+            self.source_combo.addItem(tr("CSV 结果"), "csv")
         if self.images:
-            self.source_combo.addItem("历史图片", "image")
+            self.source_combo.addItem(tr("历史图片"), "image")
         # Existing scalar-only records keep their saved picture as the main view.
         if self.images and not any(a.role == "curve" for a in artifacts):
             self.source_combo.setCurrentIndex(self.source_combo.findData("image"))
@@ -435,7 +437,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.source_combo.setVisible(self.source_combo.count() > 1)
         self._update_navigation()
         self.source_label.hide()
-        self._show_status("正在加载…")
+        self._show_status(tr("正在加载…"))
         if artifacts:
             self.source_combo.setEnabled(False)
             self._request("selection", (item, channel))
@@ -455,7 +457,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self._update_navigation()
         ai = bool(self.scalars and getattr(self.scalars[0], "judgement_scope", "") == "AI 判定")
         if image_mode:
-            self.source_label.setText("历史图片 · 下方摘要来自 CSV" if self.scalars and not ai else "历史图片")
+            self.source_label.setText(tr("历史图片 · 下方摘要来自 CSV") if self.scalars and not ai else tr("历史图片"))
             self._load_image()
             return
         if ai:
@@ -473,7 +475,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.limits_check.show()
             self.limits_check.setEnabled(bool(self.plot_view.limit_items))
         else:
-            self._show_status(self._selection_error or ("未保存可用曲线，请查看读取提示" if self.scalar_issues else "未保存曲线"))
+            self._show_status(self._selection_error or (tr("未保存可用曲线，请查看读取提示") if self.scalar_issues else tr("未保存曲线")))
 
     @staticmethod
     def _display_scalar_value(value):
@@ -551,7 +553,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
     def _segment_summary_rows(self, values):
         prefix = next((name for name in ("输出负载", "时间")
                        if all(value.segment_label.startswith(name) for value in values)), "")
-        heading = "时间范围" if prefix == "时间" else prefix or "分段"
+        heading = tr('时间范围') if prefix == "时间" else prefix or tr('分段')
         first = values[0]
         title = first.metric + (f"（{first.unit}）" if first.unit else "")
         scope = getattr(first, 'judgement_scope', '') or "判定"
@@ -598,9 +600,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         if not self.images:
             # Invalidate an in-flight image when switching to a channel without one.
             self._request_id = self.loader.invalidate()
-            self._show_status("未保存分析图片")
+            self._show_status(tr('未保存分析图片'))
             return
-        self._show_status("正在加载…")
+        self._show_status(tr('正在加载…'))
         self._request("image", self.images[self.image_index].path)
 
     def _open_folder(self):
@@ -618,7 +620,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
 
     def _open_directory(self, path):
         if not Path(path).is_dir() or not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
-            QMessageBox.warning(self, "提示", "无法打开结果文件夹。")
+            QMessageBox.warning(self, tr('提示'), tr('无法打开结果文件夹。'))
 
     def done(self, result):
         if not self._closing:

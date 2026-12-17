@@ -1,3 +1,5 @@
+
+from ui.appearance.typography import stylesheet
 import re
 from typing import List, Optional
 
@@ -12,6 +14,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ui.i18n import tr
 from consts import ui_style_const
 from consts.acoustic_analysis.specific_consts.fft_consts import (
     FFT_SIZE_PRESETS,
@@ -100,7 +103,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("FFT 分析配置")
+        self.setWindowTitle(tr('FFT 分析配置'))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -127,7 +130,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         compute_layout.setContentsMargins(0, 0, 0, 0)
         compute_layout.setSpacing(12)
 
-        fft_group = GroupBox("FFT 参数")
+        fft_group = GroupBox(tr('FFT 参数'))
         fft_layout = QFormLayout(fft_group)
         fft_layout.setContentsMargins(8, 12, 8, 8)
         fft_layout.setHorizontalSpacing(12)
@@ -145,14 +148,14 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         self.fft_size_box.setCurrentText(
             str(int(self.load_config.get("n_fft", 4096)))
         )
-        fft_layout.addRow(Label("FFT 点数:"), self.fft_size_box)
+        fft_layout.addRow(Label(tr('FFT 点数:')), self.fft_size_box)
 
         self.window_combo = ComboBox()
         self.window_combo.addItems(self.WINDOWS)
         self.window_combo.setCurrentText(
             str(self.load_config.get("window", "hann"))
         )
-        fft_layout.addRow(Label("窗函数:"), self.window_combo)
+        fft_layout.addRow(Label(tr('窗函数:')), self.window_combo)
 
         self.overlap_spin = DoubleSpinBox()
         self.overlap_spin.setRange(0, MAX_OVERLAP_RATIO * 100.0)
@@ -161,7 +164,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         self.overlap_spin.setValue(
             float(self.load_config.get("overlap_ratio", 0.5)) * 100.0
         )
-        fft_layout.addRow(Label("重叠率:"), self.overlap_spin)
+        fft_layout.addRow(Label(tr('重叠率:')), self.overlap_spin)
         compute_layout.addWidget(fft_group)
 
         self.weighting_selector = WeightingSelectorWidget(
@@ -179,15 +182,15 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         display_layout.setSpacing(12)
 
         self.spectrum_expand_button = QToolButton(self)
-        self.spectrum_expand_button.setText("频谱显示设置")
+        self.spectrum_expand_button.setText(tr('频谱显示设置'))
         self.spectrum_expand_button.setCheckable(True)
         self.spectrum_expand_button.setToolButtonStyle(
             Qt.ToolButtonTextBesideIcon
         )
         self.spectrum_expand_button.setCursor(Qt.PointingHandCursor)
         self.spectrum_expand_button.setStyleSheet(
-            f"color: {ui_style_const.COLOR_TEXT}; "
-            "font-size: 16px; font-weight: 600; border: none;"
+            stylesheet(f"color: {ui_style_const.COLOR_TEXT}; "
+            "font-size: 16px; font-weight: 600; border: none;")
         )
         display_layout.addWidget(self.spectrum_expand_button)
 
@@ -197,7 +200,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         spectrum_layout.setSpacing(10)
 
         axis_layout = QHBoxLayout()
-        axis_layout.addWidget(Label("横轴:"))
+        axis_layout.addWidget(Label(tr('横轴:')))
         self.x_axis_combo = ComboBox()
         self.x_axis_combo.addItems(self.X_AXIS_SCALES)
         self.x_axis_combo.setCurrentText(
@@ -206,7 +209,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         axis_layout.addWidget(self.x_axis_combo, 1)
         spectrum_layout.addLayout(axis_layout)
 
-        self.focus_checkbox = CheckBox("启用频率聚焦范围")
+        self.focus_checkbox = CheckBox(tr('启用频率聚焦范围'))
         self.focus_checkbox.setChecked(
             bool(self.load_config.get("focus_range_enabled", True))
         )
@@ -216,7 +219,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         self.focus_widget = QWidget(self)
         focus_layout = QHBoxLayout(self.focus_widget)
         focus_layout.setContentsMargins(0, 0, 0, 0)
-        focus_layout.addWidget(Label("最低:"))
+        focus_layout.addWidget(Label(tr('最低:')))
         self.focus_min_spin = SpinBox()
         self.focus_min_spin.setRange(1, 48000)
         self.focus_min_spin.setSuffix(" Hz")
@@ -224,7 +227,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
             int(self.load_config.get("focus_min_hz", 100))
         )
         focus_layout.addWidget(self.focus_min_spin)
-        focus_layout.addWidget(Label("最高:"))
+        focus_layout.addWidget(Label(tr('最高:')))
         self.focus_max_spin = SpinBox()
         self.focus_max_spin.setRange(1, 96000)
         self.focus_max_spin.setSuffix(" Hz")
@@ -251,7 +254,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         baseline_layout.setSpacing(12)
 
         file_layout = QHBoxLayout()
-        file_layout.addWidget(Label("背景音频:"))
+        file_layout.addWidget(Label(tr('背景音频:')))
         self.baseline_path_edit = LineEdit()
         self.baseline_path_edit.setReadOnly(True)
         self.baseline_path_edit.setText(
@@ -261,7 +264,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
             QIcon(DEFAULT_DIR + "ui/ui_pic/folder/folder-s.png"),
             LineEdit.TrailingPosition,
         )
-        baseline_action.setToolTip("选择背景噪声音频")
+        baseline_action.setToolTip(tr('选择背景噪声音频'))
         baseline_action.triggered.connect(
             self._on_baseline_file_clicked
         )
@@ -269,10 +272,10 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         baseline_layout.addLayout(file_layout)
 
         mode_layout = QHBoxLayout()
-        mode_layout.addWidget(Label("显示方式:"))
+        mode_layout.addWidget(Label(tr('显示方式:')))
         self.baseline_mode_combo = ComboBox()
         for value, label in self.BASELINE_DISPLAY_MODES.items():
-            self.baseline_mode_combo.addItem(label, value)
+            self.baseline_mode_combo.addItem(tr(label), value)
         saved_mode = str(
             self.load_config.get("baseline_display_mode", "overlay")
         )
@@ -284,7 +287,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         baseline_layout.addLayout(mode_layout)
 
         self.baseline_smooth_checkbox = CheckBox(
-            "使用 1/3 倍频程平滑背景基线"
+            tr('使用 1/3 倍频程平滑背景基线')
         )
         self.baseline_smooth_checkbox.setChecked(
             bool(
@@ -363,9 +366,9 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
     def _on_baseline_file_clicked(self):
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择背景噪声音频",
+            tr('选择背景噪声音频'),
             DEFAULT_DIR,
-            filter="音频文件 (*.wav *.flac *.mp3);;所有文件 (*.*)",
+            filter=tr('音频文件 (*.wav *.flac *.mp3);;所有文件 (*.*)'),
         )
         if file_path:
             self.baseline_path_edit.setText(file_path)
@@ -406,8 +409,8 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         ):
             MessageBox.warning(
                 self,
-                "设置警告",
-                f"FFT 点数必须在 {MIN_FFT_SIZE} ~ {MAX_FFT_SIZE} 范围内。",
+                tr('设置警告'),
+                tr('FFT 点数必须在 {value0} ~ {value1} 范围内。').format(value0=MIN_FFT_SIZE, value1=MAX_FFT_SIZE),
             )
             return False
         if (
@@ -416,8 +419,8 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         ):
             MessageBox.warning(
                 self,
-                "设置警告",
-                "频率聚焦上限必须大于下限。",
+                tr('设置警告'),
+                tr('频率聚焦上限必须大于下限。'),
             )
             return False
         if (
@@ -426,8 +429,8 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         ):
             MessageBox.warning(
                 self,
-                "设置警告",
-                "差值显示需要先选择背景音频。",
+                tr('设置警告'),
+                tr('差值显示需要先选择背景音频。'),
             )
             return False
         if not self.validate_plot_view_config():

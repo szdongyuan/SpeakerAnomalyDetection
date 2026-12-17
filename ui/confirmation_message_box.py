@@ -1,6 +1,7 @@
 """Localized confirmation prompts with explicit actions and Qt return values."""
 
 from PyQt5.QtWidgets import QDialogButtonBox, QMessageBox, QProxyStyle, QStyle
+from ui.i18n import tr
 
 
 class _ConfirmationButtonStyle(QProxyStyle):
@@ -37,7 +38,7 @@ class ConfirmationMessageBox(QMessageBox):
         ):
             button = self.button(standard)
             if button is not None:
-                button.setText(label)
+                button.setText(tr(label))
         self.setDefaultButton(default_button)
         self.setEscapeButton(
             QMessageBox.Cancel if buttons & QMessageBox.Cancel else QMessageBox.No

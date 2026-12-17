@@ -1,6 +1,7 @@
 """Condition waveforms sharing one physical unit at a time."""
 from PyQt5.QtWidgets import QComboBox
 
+from ui.i18n import tr
 from ui.sequence.condition_plot_cell import ConditionPlotCell
 
 
@@ -9,7 +10,7 @@ class VibrationPlotCell(ConditionPlotCell):
         self._waveforms = {}
         super().__init__(*args, **kwargs)
         self.unit_selector = QComboBox(self.header)
-        self.unit_selector.setToolTip("选择波形单位")
+        self.unit_selector.setToolTip(tr("选择波形单位"))
         self.header.layout().addWidget(self.unit_selector)
         self.unit_selector.hide()
         self.unit_selector.currentTextChanged.connect(self._render_unit)
@@ -37,7 +38,7 @@ class VibrationPlotCell(ConditionPlotCell):
     def _render_unit(self, unit):
         plot = self.plot_widget.getPlotItem()
         plot.setLabel("left", text="Amplitude" if unit in ("", "FS") else unit)
-        plot.getAxis("left").label.setToolTip("未配置灵敏度" if unit == "V" else "")
+        plot.getAxis("left").label.setToolTip(tr("未配置灵敏度") if unit == "V" else "")
         for condition, (values, show_rms) in self._waveforms.items():
             series = [item for item, u, _ in values if u == unit]
             summaries = [dict(wav_channel=item["wav_channel"], channel=item["name"],
@@ -52,15 +53,15 @@ class VibrationPlotCell(ConditionPlotCell):
             return self.conditions[key].warning
         text = super()._empty_condition_text(key, status)
         if not text and key in self._waveforms and not self._condition_series.get(key):
-            return "无此单位的通道"
+            return tr("无此单位的通道")
         return text
 
     def _channel_summary_text(self, summary):
         rms = summary["metrics"]["rms"]
         if rms is None:
-            text = "仅显示相对幅值" if summary["metrics"]["unit"] == "FS" else "未配置灵敏度"
+            text = tr("仅显示相对幅值") if summary["metrics"]["unit"] == "FS" else tr("未配置灵敏度")
         else:
-            text = f"RMS（去直流） {rms:.4g} m/s²"
+            text = tr("RMS（去直流） {rms:.4g} m/s²").format(rms=rms)
         return f'{summary["channel"]} · {text}'
 
     def _overall_spl_values(self, key):

@@ -1,3 +1,5 @@
+
+from ui.appearance.typography import stylesheet
 from cgi import print_arguments
 import sys
 from dataclasses import dataclass
@@ -23,6 +25,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from ui.i18n import tr
 from base.log_manager import LogManager
 from base.sound_device_manager import SoundDeviceManager
 from base.hardware_selection import is_ve_input, save_ve_selection, restore_or_default, save_if_changed
@@ -71,11 +74,11 @@ class SingleCheckTableView(QTableView):
         # 并将 selected 背景置为透明，避免出现点击高亮
         # 仅对本控件生效，避免影响其它页面表格样式
         self.setStyleSheet(
-            """
+            stylesheet("""
             QTableView::item { border: none; }
             QTableView::item:selected { background: transparent; color: inherit; }
             QTableView::item:focus { outline: none; }
-            """
+            """)
         )
 
     def clear_options(self) -> None:
@@ -172,11 +175,11 @@ class MultiCheckTableView(QTableView):
         # 覆盖项目全局 QTableView::item 的 border-top（横线）
         # 并将 selected 背景置为透明，避免出现点击高亮
         self.setStyleSheet(
-            """
+            stylesheet("""
             QTableView::item { border: none; }
             QTableView::item:selected { background: transparent; color: inherit; }
             QTableView::item:focus { outline: none; }
-            """
+            """)
         )
 
     def clear_options(self) -> None:
@@ -273,13 +276,13 @@ class HardwareSelectionView(ConfigDialogBase):
 
     def _init_ui(self) -> None:
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
-        self.setWindowTitle("硬件选择")
+        self.setWindowTitle(tr('硬件选择'))
         self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
 
         # 顶部：选择驱动
         top_layout = QHBoxLayout()
         top_layout.addStretch()
-        top_layout.addWidget(QLabel("选择驱动"))
+        top_layout.addWidget(QLabel(tr('选择驱动')))
         self.driver_combo = QComboBox()
         self.driver_combo.setMinimumWidth(220)
         top_layout.addWidget(self.driver_combo)
@@ -288,10 +291,10 @@ class HardwareSelectionView(ConfigDialogBase):
         self.mic_device_table = SingleCheckTableView()
         self.mic_channel_table = MultiCheckTableView()
 
-        mic_device_box = self._wrap_table_group("选择设备", self.mic_device_table)
-        mic_channel_box = self._wrap_table_group("选择通道", self.mic_channel_table)
+        mic_device_box = self._wrap_table_group(tr('选择设备'), self.mic_device_table)
+        mic_channel_box = self._wrap_table_group(tr('选择通道'), self.mic_channel_table)
 
-        input_group = QGroupBox("选择麦克风")
+        input_group = QGroupBox(tr('选择麦克风'))
         input_layout = QHBoxLayout()
         input_layout.addWidget(mic_device_box)
         input_layout.addWidget(mic_channel_box)
@@ -302,8 +305,8 @@ class HardwareSelectionView(ConfigDialogBase):
 
         # 底部按钮
         bottom_layout = QHBoxLayout()
-        self.refresh_btn = QPushButton(" 刷  新 ")
-        self.ok_btn = QPushButton(" 确  定 ")
+        self.refresh_btn = QPushButton(tr(' 刷  新 '))
+        self.ok_btn = QPushButton(tr(' 确  定 '))
         bottom_layout.addWidget(self.refresh_btn)
         bottom_layout.addItem(QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum))
         bottom_layout.addWidget(self.ok_btn)
@@ -509,7 +512,7 @@ class HardwareSelectionController:
         try:
             table = self.view.mic_device_table
             table.set_options([(device_display_name(d)
-                                + (" · 不可用" if not d.get("available") else ""), d)
+                                + (tr(' · 不可用') if not d.get("available") else ""), d)
                                for d in self.view.ve_controls.devices])
             table.set_checked_by_predicate(lambda d: bool(selection and selection.get("available"))
                 and self._device_key(d) == self._device_key(selection))
@@ -536,7 +539,7 @@ class HardwareSelectionController:
     def _on_ok_clicked(self) -> None:
         if self.busy_check():
             self._update_busy_state()
-            QMessageBox.warning(self.view, "提示", "录音或校准进行中，请等待完成后再修改硬件设置")
+            QMessageBox.warning(self.view, tr('提示'), tr('录音或校准进行中，请等待完成后再修改硬件设置'))
             return
         mic = self.model.state.mic_device
 
@@ -558,7 +561,7 @@ class HardwareSelectionController:
                     "VE hardware save failed for MachineId %s: %s", (mic or {}).get("machine_id"), exc)
                 message = ve_failure_text("hardware_save")
                 self.view.ve_status_label.setText(message)
-                QMessageBox.warning(self.view, "VE 硬件未保存", message)
+                QMessageBox.warning(self.view, tr('VE 硬件未保存'), message)
                 return
             self.model.state.mic_device = committed
             self.model.state.mic_channels = list(channels)
@@ -569,13 +572,13 @@ class HardwareSelectionController:
 
         valid_channels = self.model.channels_for_device(mic, "mic")
         if not mic or not mic_channels or not set(mic_channels).issubset(valid_channels):
-            QMessageBox.warning(self.view, "提示", "请选择麦克风设备及有效输入通道！")
+            QMessageBox.warning(self.view, tr('提示'), tr('请选择麦克风设备及有效输入通道！'))
             return
 
         try:
             save_if_changed(mic, None, mic_channels, [], path=self.selection_path, strict=True)
         except OSError as exc:
-            QMessageBox.warning(self.view, "硬件未保存", str(exc))
+            QMessageBox.warning(self.view, tr('硬件未保存'), str(exc))
             return
         SoundDeviceManager.change_default_input_device(int(mic["index"]))
         self.model.state.mic_channels = mic_channels

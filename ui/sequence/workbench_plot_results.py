@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.station_plot_validation import validate_curve_series
 
 
@@ -57,7 +58,7 @@ def build_condition_result(binding, segment, result):
     """
     instances = result.get('instance_results', [])
     if not isinstance(instances, (list, tuple)):
-        return ConditionPlotResult((), '结果格式错误', 'instance_results 必须是列表')
+        return ConditionPlotResult((), Status.INVALID_RESULT, 'instance_results 必须是列表')
     series, issues, summaries = [], [], []
     heatmap = None
     for channel, name in segment.channels:
@@ -156,5 +157,5 @@ def build_condition_result(binding, segment, result):
             issues.append(f'{label}：{error}')
         if instance.get('judgement_status') == 'failed':
             issues.append(f'{label}：{_message(instance.get("error"), "判定失败")}')
-    status = ('部分结果不可用' if series or heatmap is not None else '分析失败') if issues else ''
+    status = (Status.PARTIAL_RESULT if series or heatmap is not None else Status.ANALYSIS_FAILED) if issues else ''
     return ConditionPlotResult(tuple(series), status, '\n'.join(issues), heatmap, tuple(summaries))

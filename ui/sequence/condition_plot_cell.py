@@ -1,5 +1,6 @@
 """Render all applicable conditions in one canvas with one shared ordinate."""
 
+from ui.appearance.typography import font_pixels, stylesheet
 import math
 from copy import deepcopy
 from numbers import Real
@@ -9,6 +10,7 @@ import pyqtgraph as pg
 from PyQt5.QtCore import Qt, QTimer, QSize, pyqtSignal
 from PyQt5.QtWidgets import QLabel, QToolButton
 
+from ui.i18n import tr
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY
 from ui.sequence.station_plot_cell import StationPlotCell
 from ui.sequence.plot_channel_selector import PlotChannelSelector
@@ -59,8 +61,8 @@ class ConditionPlotCell(StationPlotCell):
         self._axis_breaks = []
         for _ in list(self.conditions)[1:]:
             label = self._label('')
-            label.setStyleSheet(label.styleSheet() +
-                               f'QLabel {{ background: {self._settings["plot_style"]["background_color"]}; }}')
+            label.setStyleSheet(stylesheet(label.styleSheet() +
+                               f'QLabel {{ background: {self._settings["plot_style"]["background_color"]}; }}'))
             self._axis_breaks.append(label)
         self._layout_width = 0
         self._resize_timer = QTimer(self)
@@ -69,7 +71,7 @@ class ConditionPlotCell(StationPlotCell):
         self._sampling_timer = QTimer(self)
         self._sampling_timer.setSingleShot(True)
         self._sampling_timer.timeout.connect(self._refresh_display_curves)
-        self._no_conditions = self._label('无适用工况')
+        self._no_conditions = self._label(tr('无适用工况'))
         self._no_conditions.setVisible(not self.conditions)
         settings = self._settings
         first = next(iter(self.conditions.values()), None)
@@ -83,8 +85,8 @@ class ConditionPlotCell(StationPlotCell):
             x_range=(0, 1), y_range=self._fixed_range(settings['y_axis']),
         )
         self.subheader.hide()
-        self.header.left.setStyleSheet(self.header.left.styleSheet() +
-                                      'QLabel { font-size: 14px; font-weight: normal; color: #3F5870; }')
+        self.header.left.setStyleSheet(stylesheet(self.header.left.styleSheet() +
+                                      'QLabel { font-size: 14px; font-weight: normal; color: #3F5870; }'))
         self.header.layout().setContentsMargins(10, 7, 10, 7)
         self.legend_bar = StationPlotLegend(self)
         legend = settings['plot_style']['legend']
@@ -103,7 +105,7 @@ class ConditionPlotCell(StationPlotCell):
             if legend['visible']:
                 self.legend_bar.channel_button = self.channel_selector
             else:
-                self.channel_selector.setText('通道')
+                self.channel_selector.setText(tr('通道'))
                 self.header.layout().addWidget(self.channel_selector)
             self.channel_selector.selection_changed.connect(self._channel_selection_changed)
         if not detail_view:
@@ -111,8 +113,8 @@ class ConditionPlotCell(StationPlotCell):
             self.expand_button.setAutoRaise(True)
             self.expand_button.setIcon(expand_plot_icon())
             self.expand_button.setIconSize(QSize(16, 16))
-            self.expand_button.setToolTip('放大查看')
-            self.expand_button.setAccessibleName('放大查看')
+            self.expand_button.setToolTip(tr('放大查看'))
+            self.expand_button.setAccessibleName(tr('放大查看'))
             self.expand_button.setFixedSize(24, 24)
             self.header.layout().addWidget(self.expand_button)
             self.expand_button.clicked.connect(self.open_detail)
@@ -135,10 +137,10 @@ class ConditionPlotCell(StationPlotCell):
         # Native auto-fit omits empty conditions; restore the configured canvas instead.
         plot.autoBtn.clicked.disconnect(plot.autoBtnClicked)
         plot.autoBtn.clicked.connect(self.reset_view)
-        plot.autoBtn.setToolTip('还原视图')
+        plot.autoBtn.setToolTip(tr('还原视图'))
         plot.getAxis('bottom').enableAutoSIPrefix(False)
         if settings['condition_display']['x_axis_mode'] == 'cumulative_time':
-            plot.getAxis('bottom').label.setToolTip('各工况显示时间首尾拼接，不包含工况切换或等待时间')
+            plot.getAxis('bottom').label.setToolTip(tr('各工况显示时间首尾拼接，不包含工况切换或等待时间'))
         plot.getAxis('left').setWidth(52)
         plot.getAxis('left').hide_top_grid_line = settings['chart_type'] == 'line'
         plot.layout.setContentsMargins(7, self._heading_height + 8, 7, 5)
@@ -218,10 +220,10 @@ class ConditionPlotCell(StationPlotCell):
         # QSS must specify the font too: the main window's QLabel rule otherwise
         # overrides setFont() and enlarges these labels to 20px.
         label.setStyleSheet(
-            f'QLabel {{ color: {"#8896A6" if muted else "#64748B"}; background: transparent; border: 0; '
-            f'font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: 13px; }}')
+            stylesheet(f'QLabel {{ color: {"#8896A6" if muted else "#64748B"}; background: transparent; border: 0; '
+            f'font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: 13px; }}'))
         font = self.font()
-        font.setPixelSize(13)
+        font.setPixelSize(font_pixels(13))
         label.setFont(font)
         return label
 
@@ -413,9 +415,10 @@ class ConditionPlotCell(StationPlotCell):
                     log_y=self._settings['y_axis']['scale'] == 'log')
                 name = item['name'] or f'CH{item["wav_channel"]}'
                 if item['role'] != 'curve':
-                    name = f'CH{item["wav_channel"]} ' + {'upper': '上限', 'lower': '下限', 'exceedance': '超限', 'baseline': '参考'}[item['role']]
+                    role_label = {'upper': '上限', 'lower': '下限', 'exceedance': '超限', 'baseline': '参考'}[item['role']]
                     if item.get('limit_scope') == 'scalar':
-                        name = name.replace('上限', '总体上限').replace('下限', '总体下限')
+                        role_label = {'upper': '总体上限', 'lower': '总体下限'}.get(item['role'], role_label)
+                    name = f'CH{item["wav_channel"]} ' + tr(role_label)
                 curve = dict(item, name=name, x=self._map_x(key, visible_x), y=visible_y)
                 if condition.curve_colors:
                     curve['analysis_colors'] = dict(condition.curve_colors)
@@ -488,10 +491,10 @@ class ConditionPlotCell(StationPlotCell):
     def _empty_condition_text(self, key, status):
         condition = self.conditions[key]
         if condition.missing_analysis:
-            return '未配置该分析项'
+            return tr('未配置该分析项')
         if condition.heading_suffix and condition.warning:
             return condition.warning
-        return '配置不匹配' if condition.warning else status
+        return tr('配置不匹配') if condition.warning else status
 
     def _channel_summary_text(self, summary):
         metrics = summary['metrics']
@@ -521,6 +524,7 @@ class ConditionPlotCell(StationPlotCell):
             width = max(0, int(right - left))
             label = self.condition_labels[key]
             status, detail = self._condition_states.get(key, ('', ''))
+            status = tr(status)
             has_data = self._has_condition_data(key)
             summaries = self._visible_channels_data(self._condition_summaries.get(key, ()))
             show_names = self._settings['condition_display']['show_condition_names']
@@ -554,7 +558,7 @@ class ConditionPlotCell(StationPlotCell):
             empty.setText(self._empty_condition_text(key, status))
             if (self.channel_selector is not None and not self.conditions[key].warning and
                     not any(ch in self.channel_selector.selected for ch, _ in self.conditions[key].channels)):
-                empty.setText('此工况未选该通道')
+                empty.setText(tr('此工况未选该通道'))
             empty.setToolTip(self.conditions[key].warning or detail)
             empty.setGeometry(int(left), rect.center().y() - 12, width, 24)
             empty.setVisible(bool(empty.text()) and not has_data and width > 0)

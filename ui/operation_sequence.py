@@ -1,3 +1,5 @@
+
+from ui.appearance.typography import stylesheet
 from collections.abc import Mapping
 import copy
 import json
@@ -20,6 +22,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtWidgets import QApplication, QMenu, QAction, QFileDialog, QMessageBox
 from time import time
 
+from ui.i18n import tr
+from ui.i18n.display import AnalysisItemDelegate
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.analysis_config_validation import validate_sequence_config
 from base.ai.model_catalog import AiModelCatalog
@@ -37,6 +41,7 @@ from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
 from ui.confirmation_message_box import ConfirmationMessageBox
 from ui.shared_queue_save_dialog import SharedQueueSaveDialog
 from base.recording_preview_config import resolve_recording_preview_time_mode
+from consts.acoustic_analysis.common_consts import SUPPORTED_ANALYSIS_ITEMS
 from consts import model_consts, ui_style_const
 from consts.recording_preview_consts import (
     PREVIEW_TIME_MODE_RELATIVE_LATEST,
@@ -62,17 +67,6 @@ from ui.ui_analysis_config.sound_quality_config_dialog import SoundQualityConfig
 
 SUPPORTED_ACQ_ITEMS = ["录制音频"]
 SUPPORTED_ACQ_MODES = {"RECORD_ONLY"}
-SUPPORTED_ANALYSIS_ITEMS = [
-    "声压级 (SPL) ",
-    "频谱分析 (Spec) ",
-    "频段能量 (FBA) ",
-    "快速傅里叶变换 (FFT) ",
-    "响度 (LOUD) ",
-    "AI 分析 ",
-    "尖锐度 (SHRP) ",
-    "粗糙度 (ROUGH) ",
-    "波动度 (FLUC) ",
-]
 PENDING_ANALYSIS_ITEMS = []
 SUPPORTED_ANALYSIS_TYPES = {
     "AI",
@@ -172,7 +166,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         try:
             using_path = (self.using_config_path or "").replace("\\", "/")
             if is_default_queue_path(using_path):
-                return "默认配置"
+                return tr("默认配置")
             registry = LoadUiConfig._load_sequence_config_registry() or {}
             if using_path:
                 directory = os.path.dirname(self.reference_scanner.queue_registry_path)
@@ -187,13 +181,13 @@ class AnalysisModelSelect(ConfigDialogBase):
                 return base or using_path
         except Exception:
             pass
-        return "未选择配置"
+        return tr("未选择配置")
 
     def _update_current_config_label(self):
         if not hasattr(self, "current_config_label") or self.current_config_label is None:
             return
         name = self._get_using_config_display_name()
-        self.current_config_label.setText(f"当前配置：{name}")
+        self.current_config_label.setText(tr('当前配置：{value0}').format(value0=name))
 
     def _can_persist_current_config(self) -> bool:
         if self._deletion_is_blocked():
@@ -246,8 +240,8 @@ class AnalysisModelSelect(ConfigDialogBase):
                         and notice_key != self._last_recording_only_notice):
                     QMessageBox.information(
                         self,
-                        "提示",
-                        "测试队列已保存。当前未配置分析项，可作为仅录音队列在产品测试配置中选择使用。",
+                        tr('提示'),
+                        tr('测试队列已保存。当前未配置分析项，可作为仅录音队列在产品测试配置中选择使用。'),
                     )
                     self._last_recording_only_notice = notice_key
             return result
@@ -264,12 +258,12 @@ class AnalysisModelSelect(ConfigDialogBase):
         error = _recording_preview_validation_error(self.select_list.config)
         if error:
             if explicit:
-                QMessageBox.warning(self, "警告", error)
+                QMessageBox.warning(self, tr('警告'), error)
             return "failed"
         payload = self.format_config_data(self.select_list.config)
         if not payload:
             if explicit:
-                QMessageBox.warning(self, "警告", "没有配置测试内容")
+                QMessageBox.warning(self, tr('警告'), tr('没有配置测试内容'))
             return "failed"
         try:
             self._validate_queue_suffix(target_path)
@@ -316,7 +310,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             # File/serialization boundary; retain draft and never report success.
             self.default_logger.error(f"Failed to save queue {target_path}: {error}")
             if explicit:
-                QMessageBox.warning(self, "保存失败", str(error))
+                QMessageBox.warning(self, tr('保存失败'), str(error))
             return "failed"
 
     def _show_missing_queue_channels(self, missing_by_product, references):
@@ -334,11 +328,11 @@ class AnalysisModelSelect(ConfigDialogBase):
             hint = "请将队列「另存为」，再到「产品测试配置」中为需要更改的工况选择新队列。"
         else:
             hint = "请取消勾选缺少的通道，或先在「产品测试配置」中为相应工位添加通道。"
-        box = QMessageBox(QMessageBox.Warning, "测试队列未保存", "", QMessageBox.Ok, self)
+        box = QMessageBox(QMessageBox.Warning, tr("测试队列未保存"), "", QMessageBox.Ok, self)
         box.setTextFormat(Qt.PlainText)
         box.setText("\n".join(summary))
         box.setInformativeText(hint)
-        box.button(QMessageBox.Ok).setText("返回队列")
+        box.button(QMessageBox.Ok).setText(tr("返回队列"))
         box.exec_()
         box.deleteLater()
 
@@ -390,7 +384,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         if not self.dirty:
             return True
         choice = ConfirmationMessageBox.question(
-            self, "未保存的测试队列", "测试队列有未保存的修改，是否保存？",
+            self, tr('未保存的测试队列'), tr('测试队列有未保存的修改，是否保存？'),
             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
             QMessageBox.Cancel,
         )
@@ -411,9 +405,9 @@ class AnalysisModelSelect(ConfigDialogBase):
             os.makedirs(default_dir, exist_ok=True)
         except OSError as error:
             self.default_logger.error(f"Failed to prepare queue save directory {default_dir}: {error}")
-            QMessageBox.warning(self, "保存失败", str(error))
+            QMessageBox.warning(self, tr('保存失败'), str(error))
             return None
-        dialog = QFileDialog(self, "保存测试队列")
+        dialog = QFileDialog(self, tr("保存测试队列"))
         dialog.setAcceptMode(QFileDialog.AcceptSave)
         dialog.setFileMode(QFileDialog.AnyFile)
         dialog.setNameFilter("JSON Files (*.json)")
@@ -427,10 +421,10 @@ class AnalysisModelSelect(ConfigDialogBase):
     def _save_current_config_explicitly(self):
         validation_error = _recording_preview_validation_error(self.select_list.config)
         if validation_error:
-            QMessageBox.warning(self, "警告", validation_error)
+            QMessageBox.warning(self, tr('警告'), validation_error)
             return False
         if not self.format_config_data(self.select_list.config):
-            QMessageBox.warning(self, "警告", "没有配置测试内容")
+            QMessageBox.warning(self, tr('警告'), tr('没有配置测试内容'))
             return False
         target_path = self._explicit_target_path()
         if not target_path:
@@ -458,10 +452,10 @@ class AnalysisModelSelect(ConfigDialogBase):
 
     def init_ui(self):
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
-        self.setWindowTitle("测试队列")
+        self.setWindowTitle(tr('测试队列'))
 
         self.current_config_label = QLabel()
-        self.current_config_label.setText("当前配置：")
+        self.current_config_label.setText(tr('当前配置：'))
         self.current_config_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         current_config_layout = QHBoxLayout()
         current_config_layout.addWidget(self.current_config_label)
@@ -474,8 +468,8 @@ class AnalysisModelSelect(ConfigDialogBase):
 
         add_analysis_btn = QPushButton()
         add_analysis_btn.setDisabled(True)
-        add_analysis_btn.setToolTip("添加分析")
-        add_analysis_btn.setStyleSheet(ui_style_const.toolbar_button_style)
+        add_analysis_btn.setToolTip(tr('添加分析'))
+        add_analysis_btn.setStyleSheet(stylesheet(ui_style_const.toolbar_button_style))
         add_analysis_btn.setIcon(
             QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/right_arrow.svg")
         )
@@ -504,9 +498,9 @@ class AnalysisModelSelect(ConfigDialogBase):
         if self.analysis_list.currentIndex().row() != -1:
             index = self.analysis_list.currentIndex()
             if not index.parent().isValid():
-                QMessageBox.information(self, "提示", "请选择要添加的子项")
+                QMessageBox.information(self, tr('提示'), tr('请选择要添加的子项'))
                 return
-            text = index.data()
+            text = index.data(Qt.UserRole) or index.data(Qt.DisplayRole)
             if text in PENDING_ANALYSIS_ITEMS:
                 return
             self.select_list.set_new_analysis_config(text)
@@ -539,22 +533,24 @@ class AnalysisModelSelect(ConfigDialogBase):
         self.select_list.itemmove("bottom")
 
     def create_analysis_list_layout(self):
-        analysis_label = QLabel("测试项目")
+        analysis_label = QLabel(tr('测试项目'))
 
         self.analysis_model = AnalysisModel()
-        sound_item = QStandardItem("音频设置")
+        sound_item = QStandardItem(tr("音频设置"))
         sound_items = SUPPORTED_ACQ_ITEMS
         for item in sound_items:
             list_item = QStandardItem(item.lstrip())
-            list_item.setData(item, Qt.DisplayRole)
+            list_item.setData(tr(item), Qt.DisplayRole)
+            list_item.setData(item, Qt.UserRole)
             sound_item.appendRow(list_item)
         self.analysis_model.appendRow(sound_item)
 
-        analysis_item_item = QStandardItem("音频分析")
+        analysis_item_item = QStandardItem(tr("音频分析"))
         analysis_items = SUPPORTED_ANALYSIS_ITEMS + PENDING_ANALYSIS_ITEMS
         for item in analysis_items:
             list_item = QStandardItem(item.lstrip())
-            list_item.setData(item, Qt.DisplayRole)
+            list_item.setData(tr(item), Qt.DisplayRole)
+            list_item.setData(item, Qt.UserRole)
             analysis_item_item.appendRow(list_item)
         self.analysis_model.appendRow(analysis_item_item)
         self.analysis_list.setModel(self.analysis_model)
@@ -597,7 +593,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         bottom_btn.clicked.connect(self.bottom_btn_clicked)
 
         clear_btn = QPushButton()
-        clear_btn.setToolTip("清空")
+        clear_btn.setToolTip(tr('清空'))
         clear_btn.setFixedSize(30, 30)
         clear_btn.setIcon(
             QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/clear_icon.png")
@@ -617,8 +613,8 @@ class AnalysisModelSelect(ConfigDialogBase):
         return layout
 
     def create_select_list_layout(self):
-        select_analysis_label = QLabel("测试序列")
-        self.auto_analysis_box = QCheckBox("自动分析")
+        select_analysis_label = QLabel(tr('测试序列'))
+        self.auto_analysis_box = QCheckBox(tr('自动分析'))
         self.auto_analysis_box.setChecked(True)
         if self.select_list.config:
             self.auto_analysis_box.setChecked(self.select_list.config[0].auto_analysis)
@@ -636,18 +632,18 @@ class AnalysisModelSelect(ConfigDialogBase):
         return layout
 
     def create_btn_layout(self):
-        new_btn = QPushButton("新建")
+        new_btn = QPushButton(tr('新建'))
         new_btn.clicked.connect(self.new_btn_clicked)
         new_btn.setMinimumWidth(100)
 
-        load_btn = QPushButton("导入")
+        load_btn = QPushButton(tr('导入'))
         load_btn.clicked.connect(self.load_btn_clicked)
-        save_btn = QPushButton("另存为")
+        save_btn = QPushButton(tr('另存为'))
         save_btn.clicked.connect(self.save_btn_clicked)
-        self.delete_config_btn = QPushButton("删除")
+        self.delete_config_btn = QPushButton(tr('删除'))
         self.delete_config_btn.clicked.connect(self._delete_queue_config)
         self.delete_config_btn.setMinimumWidth(100)
-        ok_btn = QPushButton("保存")
+        ok_btn = QPushButton(tr('保存'))
         ok_btn.clicked.connect(self.ok_btn_clicked)
         install_dialog_enter_policy(self, ok_btn)
         load_btn.setMinimumWidth(100)
@@ -698,7 +694,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             self._last_recording_only_notice = None
             self.select_list.clear_option_list(notify=False)
             self.dirty = False
-            self.current_config_label.setText("当前配置：未选择配置")
+            self.current_config_label.setText(tr('当前配置：未选择配置'))
         if self.deletion_completed:
             self.deletion_completed(target)
 
@@ -730,7 +726,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             pass
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "导入配置文件",
+            tr('导入配置文件'),
             default_dir,
             filter="JSON Files (*.json)",
         )
@@ -738,7 +734,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             try:
                 self._validate_queue_suffix(file_path)
             except ValueError as error:
-                QMessageBox.warning(self, "导入失败", str(error))
+                QMessageBox.warning(self, tr('导入失败'), str(error))
                 return
             try:
                 file_path = file_path.replace("\\", "/")
@@ -761,7 +757,7 @@ class AnalysisModelSelect(ConfigDialogBase):
                     # and retry registration on Save without rewriting it.
                     self.dirty = True
                     self.default_logger.error(f"Failed to register imported queue {file_path}: {error}")
-                    QMessageBox.warning(self, "导入队列注册失败", str(error))
+                    QMessageBox.warning(self, tr('导入队列注册失败'), str(error))
                 self._update_current_config_label()
             except Exception as e:
                 self.default_logger.error(
@@ -779,14 +775,14 @@ class AnalysisModelSelect(ConfigDialogBase):
         except Exception:
             pass
         # Use a non-native dialog so we can control button text ("确认").
-        dialog = QFileDialog(self, "新建配置文件")
+        dialog = QFileDialog(self, tr("新建配置文件"))
         dialog.setAcceptMode(QFileDialog.AcceptSave)
         dialog.setFileMode(QFileDialog.AnyFile)
         dialog.setNameFilter("JSON Files (*.json)")
         dialog.setDefaultSuffix("json")
         dialog.setDirectory(default_dir)
-        dialog.setLabelText(QFileDialog.Accept, "确认")
-        dialog.setLabelText(QFileDialog.Reject, "取消")
+        dialog.setLabelText(QFileDialog.Accept, tr("确认"))
+        dialog.setLabelText(QFileDialog.Reject, tr("取消"))
 
         if dialog.exec_() != QDialog.Accepted:
             return
@@ -800,7 +796,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         try:
             self._validate_queue_suffix(file_path)
         except ValueError as error:
-            QMessageBox.warning(self, "无法新建配置", str(error))
+            QMessageBox.warning(self, tr('无法新建配置'), str(error))
             return
         file_path = file_path.replace("\\", "/")
 
@@ -844,11 +840,11 @@ class AnalysisModelSelect(ConfigDialogBase):
             self.select_list.config
         )
         if validation_error:
-            QMessageBox.warning(self, "警告", validation_error)
+            QMessageBox.warning(self, tr('警告'), validation_error)
             return
         save_config = self.format_config_data(self.select_list.config)
         if not save_config:
-            QMessageBox.warning(self, "警告", "没有配置测试内容")
+            QMessageBox.warning(self, tr('警告'), tr('没有配置测试内容'))
             return
 
         default_dir = os.path.normpath(
@@ -860,7 +856,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             pass
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "另存为",
+            tr('另存为'),
             default_dir,
             filter="JSON Files (*.json)",
         )
@@ -884,6 +880,7 @@ class OptionList(QListView):
         self.data_struct = DataDealStruct()
         self.select_analysis_model = QStandardItemModel()
         self.setModel(self.select_analysis_model)
+        self.setItemDelegate(AnalysisItemDelegate(self))
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self.show_context_menu)
         self.select_analysis_model.dataChanged.connect(self.is_edit_model_item)
@@ -1007,12 +1004,12 @@ class OptionList(QListView):
         index = self.indexAt(pos)
         if index.isValid():
             menu = QMenu(self)
-            menu.setStyleSheet(ui_style_const.main_window_menubar_style)
-            open_action = QAction("打开", self)
+            menu.setStyleSheet(stylesheet(ui_style_const.main_window_menubar_style))
+            open_action = QAction(tr('打开'), self)
             open_action.triggered.connect(lambda: self.show_dialog(index.data()))
-            delete_action = QAction("删除", self)
+            delete_action = QAction(tr('删除'), self)
             delete_action.triggered.connect(lambda: self.delete_item(index))
-            rename_action = QAction("重命名", self)
+            rename_action = QAction(tr('重命名'), self)
             rename_action.triggered.connect(lambda: self.rename_item(index))
 
             self.old_name = index.data()
@@ -1169,7 +1166,7 @@ class OptionList(QListView):
             validate_sequence_config(config_info)
         except ValueError as exc:
             self.default_logger.error(str(exc))
-            QMessageBox.warning(self, "不支持的测试队列", str(exc))
+            QMessageBox.warning(self, tr('不支持的测试队列'), str(exc))
             return
 
         for i in config_info:
@@ -1403,7 +1400,7 @@ class OptionList(QListView):
         really_new_name = new_name.replace(" ", "")
         if new_name != self.old_name and really_new_name:
             if new_name in self.config[0].display_sequence:
-                QMessageBox.warning(self, "警告", "项目名称重复，请重新输入！")
+                QMessageBox.warning(self, tr('警告'), tr('项目名称重复，请重新输入！'))
                 self.set_model_data(index, self.old_name)
                 return
             if self.is_update_config:
@@ -1530,11 +1527,11 @@ class OptionList(QListView):
         text = event.mimeData().text().lstrip()
         if self.drop_is_accept is False:
             if text in SUPPORTED_ACQ_ITEMS:
-                QMessageBox.warning(self, "警告", "已选择测试模式")
+                QMessageBox.warning(self, tr('警告'), tr('已选择测试模式'))
             elif not self.config:
-                QMessageBox.warning(self, "警告", "请选择测试模式")
+                QMessageBox.warning(self, tr('警告'), tr('请选择测试模式'))
             else:
-                QMessageBox.warning(self, "警告", "当前模式不支持此功能")
+                QMessageBox.warning(self, tr('警告'), tr('当前模式不支持此功能'))
             self.drop_is_accept = True
             return
 
@@ -1585,7 +1582,7 @@ class OptionList(QListView):
                 self.default_logger.warning(
                     f"Failed to load recording defaults for {profile_key}: {exc}"
                 )
-                QMessageBox.warning(self, "设置警告", "默认配置读取失败，已使用原有默认参数")
+                QMessageBox.warning(self, tr('设置警告'), tr('默认配置读取失败，已使用原有默认参数'))
             else:
                 seq_item.detail.update(defaults)
         self.signal_len = seq_item.detail.get(
@@ -1681,7 +1678,8 @@ class AnalysisModel(QStandardItemModel):
 
     def mimeData(self, indexes):
         mime_data = super().mimeData(indexes)
-        texts = [index.data(Qt.DisplayRole) for index in indexes if index.isValid()]
+        texts = [index.data(Qt.UserRole) or index.data(Qt.DisplayRole)
+                 for index in indexes if index.isValid()]
         mime_data.setText("\n".join(texts))
         return mime_data
 
@@ -1691,7 +1689,8 @@ class AnalysisModel(QStandardItemModel):
         if not index.isValid():
             return default_flags
 
-        if not index.parent().isValid() or index.data() in PENDING_ANALYSIS_ITEMS:
+        item_name = index.data(Qt.UserRole) or index.data(Qt.DisplayRole)
+        if not index.parent().isValid() or item_name in PENDING_ANALYSIS_ITEMS:
             return default_flags & ~Qt.ItemIsDragEnabled
 
         return default_flags | Qt.ItemIsDragEnabled

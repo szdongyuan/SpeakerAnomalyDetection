@@ -11,6 +11,7 @@ from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QMessageBox
 
+from ui.i18n import tr
 from base.log_manager import LogManager
 from base.log_exit import ProcessLogDrain, run_with_log_drain
 from base.video.config import VideoConfig, load_config, migrate_config, save_config
@@ -318,7 +319,7 @@ class VideoController(VideoServiceBridge):
         # would run validation before it can be classified as a hardware change.
         preview_only = replace(self.config, enabled=False) == replace(config, enabled=False)
         if not self.can_configure() or self._shutdown_requested or self._saving:
-            QMessageBox.warning(self.parent(), "不能应用设置", "请使用工程师或管理员权限，并等待当前操作结束。")
+            QMessageBox.warning(self.parent(), tr('不能应用设置'), tr('请使用工程师或管理员权限，并等待当前操作结束。'))
             return
         self._applying_dialog = self.dialog
         if config == self.config:
@@ -379,7 +380,7 @@ class VideoController(VideoServiceBridge):
             self._finish_settings()
         if error:
             self._applying_dialog = None
-            QMessageBox.warning(self.parent(), "视频设置保存失败", error)
+            QMessageBox.warning(self.parent(), tr('视频设置保存失败'), error)
 
     def _apply_preview(self):
         self.preview_requested = self.config.enabled

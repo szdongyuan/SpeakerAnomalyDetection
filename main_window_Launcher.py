@@ -1,3 +1,4 @@
+
 import sys
 
 class MainWindowLauncher(object):
@@ -14,7 +15,11 @@ class MainWindowLauncher(object):
         from ui.raw_audio_csv_service_bridge import RawAudioCsvServiceBridge
 
         self.app = QApplication(sys.argv)
-        self.app.setFont(QFont(ui_style_const.UI_FONT_FAMILY_NAME))
+        from ui.i18n import initialize_language, show_startup_warnings
+        self.language_manager = initialize_language(self.app)
+        show_startup_warnings(self.language_manager)
+        if self.language_manager.active_language != "en_US":
+            self.app.setFont(QFont(ui_style_const.UI_FONT_FAMILY_NAME))
         self.ve_prewarm_lifetime = VePrewarmLifetime()
         self.recording_service = RecordingService()
         self.recording_bridge = RecordingServiceBridge(self.recording_service, self.app)
@@ -42,8 +47,9 @@ class MainWindowLauncher(object):
         self.loader.finished.connect(self.loader_thread.deleteLater)
 
     def run(self):
+        from ui.appearance.restart import run_application
         self.loader_thread.start()
-        sys.exit(self.app.exec())
+        sys.exit(run_application(self.app))
 
     def on_loader_finished(self):
         from PyQt5.QtWidgets import QMessageBox
@@ -57,14 +63,16 @@ class MainWindowLauncher(object):
             )
             self.window.show()
         except Exception as e:
-            msg = f"主界面启动失败：{str(e)}"
-            QMessageBox.critical(None, "错误", msg)
+            from ui.i18n import tr
+            msg = tr('主界面启动失败：{value0}').format(value0=str(e))
+            QMessageBox.critical(None, tr('错误'), msg)
             self.recording_bridge.shutdown(lambda: self.app.exit(1))
 
     def on_error(self, msg):
         from PyQt5.QtWidgets import QMessageBox
-        self.splash.lab.setText(f"启动失败")
-        QMessageBox.critical(self.splash, "错误", msg)
+        from ui.i18n import tr
+        self.splash.lab.setText(tr('启动失败'))
+        QMessageBox.critical(self.splash, tr('错误'), msg)
         self.recording_bridge.shutdown(lambda: self.app.exit(1))
 
 

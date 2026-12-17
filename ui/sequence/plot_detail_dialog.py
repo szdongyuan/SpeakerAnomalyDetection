@@ -3,12 +3,16 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QDialog, QVBoxLayout
 
+from ui.i18n import tr
+from ui.i18n.display import plot_title
+
 
 class PlotDetailDialog(QDialog):
     def __init__(self, source):
         super().__init__(source, Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setWindowTitle(f'{source.station_name or "工位" + str(source.column + 1)} · {source.display.title}')
+        station_name = source.station_name or tr('工位 {value0}').format(value0=source.column + 1)
+        self.setWindowTitle(f'{station_name} · {plot_title(source.display.title)}')
         self.resize(1000, 650)
         self.source = source
         self.cell = type(source)(source.display, self, row=source.row, column=source.column,

@@ -1,3 +1,5 @@
+
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtGui import QIcon, QPixmap
 from PyQt5.QtWidgets import (
@@ -8,6 +10,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ui.i18n import tr
 from consts import ui_style_const
 from consts.running_consts import DEFAULT_DIR
 from ui.sequence.toolbar_eliding_widgets import (
@@ -40,7 +43,7 @@ class SequenceToolsBar(QWidget):
         self.player_btn = QPushButton()
         self.tcp_btn = QPushButton('TCP')
         self.tcp_btn.setFixedHeight(40)
-        self.tcp_btn.setToolTip('TCP 服务设置')
+        self.tcp_btn.setToolTip(tr('TCP 服务设置'))
         self.tcp_btn.setStyleSheet(ui_style_const.main_window_toolbar_button_style)
         self.tcp_dialog = TcpServiceDialog(self)
         self.tcp_dialog.set_start_button(self.player_btn)
@@ -59,7 +62,7 @@ class SequenceToolsBar(QWidget):
 
         self.setLayout(tools_layout)
         self.setStyleSheet(
-            ui_style_const.toolbar_container_style + ui_style_const.main_window_tooltip_style
+            stylesheet(ui_style_const.toolbar_container_style + ui_style_const.main_window_tooltip_style)
         )
 
     def create_tools_layout(self):
@@ -88,13 +91,13 @@ class SequenceToolsBar(QWidget):
         layout.add_control(self._create_separator(QFrame.VLine), "fixed", 1, 1)
         self._configure_fields()
         for text, short_text, widget, preferred in (
-            ("型号：", "型号：", self.lineedit_type, 160),
-            ("使用配置：", "配置：", self.using_file_combobox, 200),
-            ("轮次：", "轮次：", self.sample_number_lineedit, 100),
+            (tr('型号：'), tr('型号：'), self.lineedit_type, 160),
+            (tr('使用配置：'), tr('配置：'), self.using_file_combobox, 200),
+            (tr('轮次：'), tr('轮次：'), self.sample_number_lineedit, 100),
         ):
             label = ToolbarFieldLabel(text, short_text)
             label.setFixedHeight(40)
-            label.setStyleSheet(ui_style_const.toolbar_field_label_style)
+            label.setStyleSheet(stylesheet(ui_style_const.toolbar_field_label_style))
             label.setBuddy(widget)
             layout.add_control(label, "label")
             layout.add_control(widget, "input", 55, preferred)
@@ -107,7 +110,7 @@ class SequenceToolsBar(QWidget):
     def set_play_btn(self):
         self._configure_icon_button(
             self.player_btn,
-            "开始录制",
+            tr('开始录制'),
             "ui/ui_pic/sequence_pic/play.png",
             QSize(35, 35),
         )
@@ -125,21 +128,21 @@ class SequenceToolsBar(QWidget):
             editor.setFixedHeight(35)
             editor.setMinimumWidth(55)
             editor.setAlignment(Qt.AlignCenter)
-            editor.setStyleSheet(ui_style_const.toolbar_input_style)
-        self.lineedit_type.setAccessibleName("型号")
+            editor.setStyleSheet(stylesheet(ui_style_const.toolbar_input_style))
+        self.lineedit_type.setAccessibleName(tr('型号'))
         self.lineedit_s_or_n.setAccessibleName("S/N")
         self.using_file_combobox.setMinimumWidth(55)
         self.using_file_combobox.setFixedHeight(35)
-        self.using_file_combobox.setAccessibleName("使用配置")
-        self.using_file_combobox.setStyleSheet(ui_style_const.toolbar_combobox_style)
+        self.using_file_combobox.setAccessibleName(tr('使用配置'))
+        self.using_file_combobox.setStyleSheet(stylesheet(ui_style_const.toolbar_combobox_style))
         self.sample_number_lineedit.setObjectName("sampleNumberLineEdit")
         self.sample_number_lineedit.setReadOnly(True)
-        self.sample_number_lineedit.setToolTip("每日共用轮次，自动更新")
-        self.sample_number_lineedit.setAccessibleName("轮次")
-        self.sample_number_lineedit.setAccessibleDescription("每日共用轮次，自动更新")
+        self.sample_number_lineedit.setToolTip(tr('每日共用轮次，自动更新'))
+        self.sample_number_lineedit.setAccessibleName(tr('轮次'))
+        self.sample_number_lineedit.setAccessibleDescription(tr('每日共用轮次，自动更新'))
         self.barcode_scanner_box.setChecked(False)
         self.barcode_scanner_box.setFixedHeight(40)
-        self.barcode_scanner_box.setStyleSheet(ui_style_const.toolbar_checkbox_style)
+        self.barcode_scanner_box.setStyleSheet(stylesheet(ui_style_const.toolbar_checkbox_style))
         self.lineedit_s_or_n.setDisabled(True)
         self.lineedit_s_or_n.setMinimumWidth(125)
         self.lineedit_s_or_n.setMaximumWidth(320)
@@ -149,7 +152,7 @@ class SequenceToolsBar(QWidget):
     def _create_separator(shape):
         line = QFrame()
         line.setFrameShape(shape)
-        line.setStyleSheet(ui_style_const.toolbar_separator_style)
+        line.setStyleSheet(stylesheet(ui_style_const.toolbar_separator_style))
         if shape == QFrame.HLine:
             line.setFixedHeight(1)
         else:
@@ -163,7 +166,7 @@ class SequenceToolsBar(QWidget):
         button.setToolTip(tooltip)
         button.setAccessibleName(tooltip)
         button.setAccessibleDescription(tooltip)
-        button.setStyleSheet(ui_style_const.main_window_toolbar_button_style)
+        button.setStyleSheet(stylesheet(ui_style_const.main_window_toolbar_button_style))
         button.setIcon(QIcon(DEFAULT_DIR + icon_path))
         button.setIconSize(icon_size)
 

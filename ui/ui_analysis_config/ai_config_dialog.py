@@ -1,5 +1,6 @@
 """LYL AI configuration interaction adapted to an injected model catalog."""
 
+from ui.i18n import tr
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
@@ -25,7 +26,7 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
         self.model_catalog = model_catalog
         self.available_channels = available_channels
         self.load_config = deepcopy(config_manager.config.get(model_type, {}))
-        self.setWindowTitle("AI 分析配置")
+        self.setWindowTitle(tr('AI 分析配置'))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -46,16 +47,16 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
         combo = self.channel_selector.combo_box
         saved_channel = self.load_config.get("analysis_channel")
         if type(saved_channel) is int and saved_channel >= 0 and combo.findData(saved_channel) < 0:
-            combo.addItem(f"In{saved_channel + 1}（不可用）", saved_channel)
+            combo.addItem(tr('In{number}（不可用）').format(number=saved_channel + 1), saved_channel)
             combo.setCurrentIndex(combo.count() - 1)
             combo.model().item(combo.currentIndex()).setEnabled(False)
         combo.currentIndexChanged.connect(self._update_save_buttons)
         self.add_semantic_section("input", widget=self.channel_selector)
         content = QWidget(self)
         layout = QVBoxLayout(content)
-        layout.addWidget(Label("分析模型："))
+        layout.addWidget(Label(tr('分析模型：')))
         self.analyse_model_combo_box = ComboBox(content)
-        self.analyse_model_combo_box.addItem("未选择模型", "")
+        self.analyse_model_combo_box.addItem(tr('未选择模型'), "")
         layout.addWidget(self.analyse_model_combo_box)
         self.model_status_label = Label(content)
         self.model_status_label.setObjectName("semanticSectionDescription")
@@ -81,7 +82,7 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
             combo.model().item(combo.count() - 1).setEnabled(choice.available)
         index = combo.findData(saved)
         if index < 0:
-            combo.addItem(f"{saved}（模型不可用，保留原配置）", saved)
+            combo.addItem(tr('{value0}（模型不可用，保留原配置）').format(value0=saved), saved)
             index = combo.count() - 1
             combo.model().item(index).setEnabled(False)
         combo.setCurrentIndex(index)
@@ -110,7 +111,7 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
                 self.model_status_label.hide()
             return
         self._allow_save(False)
-        self.model_status_label.setText("正在校验模型包…")
+        self.model_status_label.setText(tr("正在校验模型包…"))
         self.model_status_label.show()
         self._check_saved = initial
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-binding")
@@ -126,7 +127,7 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
             binding, _ = self._lookup.result()
             if self._check_saved and self.load_config.get("model_id") and any(
                     self.load_config.get(k) != v for k, v in binding.items()):
-                raise ValueError("模型包已变化，请先取消选择，再重新选择模型。")
+                raise ValueError(tr("模型包已变化，请先取消选择，再重新选择模型。"))
         except (OSError, ModelCatalogError, ValueError) as error:
             self.model_status_label.setText(str(error))
             return

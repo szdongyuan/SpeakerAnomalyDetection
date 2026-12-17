@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 
+from ui.i18n import tr
 from consts.acoustic_analysis.common_consts import (
     LIMIT_VALUE_SEMANTICS_BOUNDS,
     LIMIT_VALUE_SEMANTICS_OFFSET,
@@ -48,7 +49,7 @@ def load_threshold_csv(
         rows = list(csv.reader(file))
 
     if len(rows) < 2:
-        raise ThresholdCsvManualError(f"CSV文件为空或格式不正确:\n{csv_path}")
+        raise ThresholdCsvManualError(tr('CSV文件为空或格式不正确:\n{value0}').format(value0=csv_path))
 
     headers = [cell.strip().lower() for cell in rows[0]]
     upper_index, lower_index = _csv_bound_indexes(headers)
@@ -59,13 +60,13 @@ def load_threshold_csv(
     expected_columns = len(headers)
     for line_number, row in enumerate(rows[1:], start=2):
         if len(row) != expected_columns:
-            raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行列数不符合表头")
+            raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行列数不符合表头').format(value0=line_number))
 
         x_value = _parse_required_finite_float(row[0], line_number, "X")
-        upper_value = _parse_optional_bound(row[upper_index], line_number, "上限") if upper_index is not None else math.nan
-        lower_value = _parse_optional_bound(row[lower_index], line_number, "下限") if lower_index is not None else math.nan
+        upper_value = _parse_optional_bound(row[upper_index], line_number, tr('上限')) if upper_index is not None else math.nan
+        lower_value = _parse_optional_bound(row[lower_index], line_number, tr('下限')) if lower_index is not None else math.nan
         if _is_missing_number(upper_value) and _is_missing_number(lower_value):
-            raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行至少需要一个上下限值")
+            raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行至少需要一个上下限值').format(value0=line_number))
 
         x_values.append(x_value)
         upper_values.append(upper_value)
@@ -87,8 +88,8 @@ def manual_config_from_limit_data(
 ) -> dict:
     """Convert limit_data to manual_upper/lower segment config."""
     x_values, upper_values, lower_values = _limit_data_lists(limit_data)
-    upper_segments = _segments_from_side_limit_data(x_values, upper_values, label="上限")
-    lower_segments = _segments_from_side_limit_data(x_values, lower_values, label="下限")
+    upper_segments = _segments_from_side_limit_data(x_values, upper_values, label=tr('上限'))
+    lower_segments = _segments_from_side_limit_data(x_values, lower_values, label=tr('下限'))
     config = {
         "manual_upper_enabled": bool(upper_segments),
         "manual_lower_enabled": bool(lower_segments),
@@ -116,12 +117,12 @@ def validate_duplicate_x_limit_order(
         upper_segments = _segments_from_side_limit_data(
             x_values,
             upper_values,
-            label="上限",
+            label=tr('上限'),
         )
         lower_segments = _segments_from_side_limit_data(
             x_values,
             lower_values,
-            label="下限",
+            label=tr('下限'),
         )
     except ThresholdCsvManualError:
         return
@@ -137,14 +138,12 @@ def validate_duplicate_x_limit_order(
                 lower_y = _segment_value_at(lower_segment, x_value)
                 if lower_y > upper_y:
                     error_prefix = (
-                        "黄金样本上下框线偏移量配置错误"
+                        tr('黄金样本上下框线偏移量配置错误')
                         if value_semantics == LIMIT_VALUE_SEMANTICS_OFFSET
-                        else "CSV 上下限配置错误"
+                        else tr('CSV 上下限配置错误')
                     )
                     raise ThresholdCsvManualError(
-                        f"{error_prefix}：下限不能大于上限。\n"
-                        f"位置: X={x_value}\n"
-                        f"lower={lower_y}, upper={upper_y}"
+                        tr('{value0}：下限不能大于上限。\n位置: X={value1}\nlower={value2}, upper={value3}').format(value0=error_prefix, value1=x_value, value2=lower_y, value3=upper_y)
                     )
 
 
@@ -179,8 +178,8 @@ def csv_rows_from_manual_config(
     lower_enabled = bool(config.get("manual_lower_enabled", False))
     upper_segments = normalize_segments(config.get("manual_upper_segments", [])) if upper_enabled else []
     lower_segments = normalize_segments(config.get("manual_lower_segments", [])) if lower_enabled else []
-    upper_endpoints = _endpoint_map_from_segments(upper_segments, label="上限")
-    lower_endpoints = _endpoint_map_from_segments(lower_segments, label="下限")
+    upper_endpoints = _endpoint_map_from_segments(upper_segments, label=tr('上限'))
+    lower_endpoints = _endpoint_map_from_segments(lower_segments, label=tr('下限'))
 
     if upper_enabled and not lower_enabled:
         return _one_sided_rows(_UPPER_HEADER, upper_endpoints)
@@ -204,30 +203,30 @@ def write_manual_config_csv(
 
 def _csv_bound_indexes(headers: list[str]) -> tuple[int | None, int | None]:
     if len(headers) not in (2, 3) or not headers or headers[0] == "":
-        raise ThresholdCsvManualError("Excel/CSV 格式不符合要求!")
+        raise ThresholdCsvManualError(tr('Excel/CSV 格式不符合要求!'))
     if len(headers) == 2:
         if headers[1] == _UPPER_HEADER:
             return 1, None
         if headers[1] == _LOWER_HEADER:
             return None, 1
-        raise ThresholdCsvManualError("Excel/CSV 格式不符合要求!")
+        raise ThresholdCsvManualError(tr('Excel/CSV 格式不符合要求!'))
 
     bound_headers = headers[1:]
     if sorted(bound_headers) != [_LOWER_HEADER, _UPPER_HEADER]:
-        raise ThresholdCsvManualError("Excel/CSV 格式不符合要求!")
+        raise ThresholdCsvManualError(tr('Excel/CSV 格式不符合要求!'))
     return 1 + bound_headers.index(_UPPER_HEADER), 1 + bound_headers.index(_LOWER_HEADER)
 
 
 def _parse_required_finite_float(raw_value: str, line_number: int, label: str) -> float:
     text = raw_value.strip()
     if text == "":
-        raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行{label}为空,无法解析")
+        raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行{value1}为空,无法解析').format(value0=line_number, value1=label))
     try:
         value = float(text)
     except ValueError as exc:
-        raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行{label}不是数字,无法解析") from exc
+        raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行{value1}不是数字,无法解析').format(value0=line_number, value1=label)) from exc
     if not math.isfinite(value):
-        raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行{label}必须是有限数字")
+        raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行{value1}必须是有限数字').format(value0=line_number, value1=label))
     return value
 
 
@@ -238,30 +237,30 @@ def _parse_optional_bound(raw_value: str, line_number: int, label: str) -> float
     try:
         value = float(text)
     except ValueError as exc:
-        raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行{label}不是数字,无法解析") from exc
+        raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行{value1}不是数字,无法解析').format(value0=line_number, value1=label)) from exc
     if math.isnan(value):
         return math.nan
     if not math.isfinite(value):
-        raise ThresholdCsvManualError(f"CSV 数据错误:第 {line_number} 行{label}必须是有限数字")
+        raise ThresholdCsvManualError(tr('CSV 数据错误:第 {value0} 行{value1}必须是有限数字').format(value0=line_number, value1=label))
     return value
 
 
 def _limit_data_lists(limit_data) -> tuple[list[Any], list[Any], list[Any]]:
     if limit_data is None:
-        raise ThresholdCsvManualError("CSV阈值数据为空，无法转换为手动分段")
+        raise ThresholdCsvManualError(tr('CSV阈值数据为空，无法转换为手动分段'))
     try:
         x_values, upper_values, lower_values = limit_data
     except (TypeError, ValueError) as exc:
-        raise ThresholdCsvManualError("CSV阈值数据格式不正确，无法转换为手动分段") from exc
+        raise ThresholdCsvManualError(tr('CSV阈值数据格式不正确，无法转换为手动分段')) from exc
 
     try:
         x_list = list(x_values)
         upper_list = list(upper_values)
         lower_list = list(lower_values)
     except TypeError as exc:
-        raise ThresholdCsvManualError("CSV阈值数据字段格式不正确，无法转换为手动分段") from exc
+        raise ThresholdCsvManualError(tr('CSV阈值数据字段格式不正确，无法转换为手动分段')) from exc
     if not (len(x_list) == len(upper_list) == len(lower_list)):
-        raise ThresholdCsvManualError("CSV阈值数据长度不一致，无法转换为手动分段")
+        raise ThresholdCsvManualError(tr('CSV阈值数据长度不一致，无法转换为手动分段'))
     return x_list, upper_list, lower_list
 
 
@@ -282,9 +281,9 @@ def _segments_from_side_limit_data(x_values: list[Any], side_values: list[Any], 
     for x_value in sorted_x_values:
         collapsed = _collapse_consecutive_equal_values(grouped_values[x_value])
         if len(collapsed) > 2:
-            raise ThresholdCsvManualError(f"{label}重复X={x_value}存在多次跳变，无法自动转换为手动分段")
+            raise ThresholdCsvManualError(tr('{value0}重复X={value1}存在多次跳变，无法自动转换为手动分段').format(value0=label, value1=x_value))
         if len(collapsed) == 2 and (x_value == sorted_x_values[0] or x_value == sorted_x_values[-1]):
-            raise ThresholdCsvManualError(f"{label}重复X={x_value}缺少前后相邻点，无法自动转换为手动分段")
+            raise ThresholdCsvManualError(tr('{value0}重复X={value1}缺少前后相邻点，无法自动转换为手动分段').format(value0=label, value1=x_value))
         collapsed_by_x[x_value] = collapsed
 
     if len(sorted_x_values) < 2:
@@ -319,29 +318,29 @@ def _coerce_optional_limit_number(raw_value: Any, *, label: str, row_index: int)
     if isinstance(raw_value, str) and raw_value.strip() == "":
         return math.nan
     if isinstance(raw_value, (bool, np.bool_)):
-        raise ThresholdCsvManualError(f"{label}第{row_index}行阈值必须是数字")
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行阈值必须是数字').format(value0=label, value1=row_index))
     try:
         value = float(raw_value)
     except (TypeError, ValueError) as exc:
-        raise ThresholdCsvManualError(f"{label}第{row_index}行阈值必须是数字") from exc
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行阈值必须是数字').format(value0=label, value1=row_index)) from exc
     if math.isnan(value):
         return math.nan
     if not math.isfinite(value):
-        raise ThresholdCsvManualError(f"{label}第{row_index}行阈值必须是有限数字")
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行阈值必须是有限数字').format(value0=label, value1=row_index))
     return value
 
 
 def _coerce_required_limit_number(raw_value: Any, *, label: str, row_index: int, field: str) -> float:
     if raw_value is None or (isinstance(raw_value, str) and raw_value.strip() == ""):
-        raise ThresholdCsvManualError(f"{label}第{row_index}行{field}不能为空")
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行{value2}不能为空').format(value0=label, value1=row_index, value2=field))
     if isinstance(raw_value, (bool, np.bool_)):
-        raise ThresholdCsvManualError(f"{label}第{row_index}行{field}必须是数字")
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行{value2}必须是数字').format(value0=label, value1=row_index, value2=field))
     try:
         value = float(raw_value)
     except (TypeError, ValueError) as exc:
-        raise ThresholdCsvManualError(f"{label}第{row_index}行{field}必须是数字") from exc
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行{value2}必须是数字').format(value0=label, value1=row_index, value2=field)) from exc
     if not math.isfinite(value):
-        raise ThresholdCsvManualError(f"{label}第{row_index}行{field}必须是有限数字")
+        raise ThresholdCsvManualError(tr('{value0}第{value1}行{value2}必须是有限数字').format(value0=label, value1=row_index, value2=field))
     return value
 
 
@@ -361,8 +360,8 @@ def _endpoint_map_from_segments(segments: list[dict[str, float]], *, label: str)
 
     endpoints: dict[float, _SideEndpoint] = {}
     for x_value, values_by_orientation in raw_endpoints.items():
-        start = _single_endpoint_value(values_by_orientation["start"], label=label, x_value=x_value, orientation="起始")
-        end = _single_endpoint_value(values_by_orientation["end"], label=label, x_value=x_value, orientation="截止")
+        start = _single_endpoint_value(values_by_orientation["start"], label=label, x_value=x_value, orientation=tr('起始'))
+        end = _single_endpoint_value(values_by_orientation["end"], label=label, x_value=x_value, orientation=tr('截止'))
         endpoints[x_value] = _SideEndpoint(start=start, end=end)
     return endpoints
 
@@ -372,7 +371,7 @@ def _single_endpoint_value(values: list[float], *, label: str, x_value: float, o
         return None
     first = values[0]
     if any(value != first for value in values[1:]):
-        raise ThresholdCsvManualError(f"{label}X={x_value}存在多个{orientation}端点，无法导出CSV")
+        raise ThresholdCsvManualError(tr('{value0}X={value1}存在多个{value2}端点，无法导出CSV').format(value0=label, value1=x_value, value2=orientation))
     return first
 
 

@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import (
     CheckBox,
@@ -147,7 +148,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle(f"{self.model_type} 分析配置")
+        self.setWindowTitle(tr('{value0} 分析配置').format(value0=self.model_type))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -208,7 +209,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.show_overall_spl_box = None
         if self.model_type != "SPLF":
             self.show_overall_spl_box = CheckBox(
-                "显示总体声压级",
+                tr('显示总体声压级'),
                 self,
             )
             self.show_overall_spl_box.setChecked(
@@ -224,10 +225,10 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.smoothing_selector = None
         self.golden_sample_widget = None
         if self.model_type == "SPLF":
-            self.splf_mode_group = GroupBox("SPLF 计算方式", self)
+            self.splf_mode_group = GroupBox(tr('SPLF 计算方式'), self)
             mode_layout = QVBoxLayout(self.splf_mode_group)
-            self.radio_fundamental = RadioButton("仅基频", self)
-            self.radio_total = RadioButton("总 SPL", self)
+            self.radio_fundamental = RadioButton(tr('仅基频'), self)
+            self.radio_total = RadioButton(tr('总 SPL'), self)
             if (
                 str(
                     self.load_config.get(
@@ -255,7 +256,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
                 self,
             )
         else:
-            self.smooth_checkbox = CheckBox("平滑", self)
+            self.smooth_checkbox = CheckBox(tr('平滑'), self)
             self.smooth_checkbox.setChecked(
                 bool(self.load_config.get("smooth_checked", False))
             )
@@ -350,7 +351,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
                     self._overall_spl_limit_validation_config()
                 )
             except ManualLimitValidationError as exc:
-                MessageBox.warning(self, "提示", str(exc))
+                MessageBox.warning(self, tr('提示'), str(exc))
                 return False
             return True
         return self.threshold_widget.validate()
@@ -359,10 +360,10 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.limit_metric_widget = QWidget(self.threshold_widget)
         metric_layout = QHBoxLayout(self.limit_metric_widget)
         metric_layout.setContentsMargins(0, 0, 0, 0)
-        metric_layout.addWidget(Label("判定依据：", self.limit_metric_widget))
+        metric_layout.addWidget(Label(tr('判定依据：'), self.limit_metric_widget))
         self.limit_metric_combo = ComboBox(self.limit_metric_widget)
-        self.limit_metric_combo.addItem("总体声压级判定", "overall_spl")
-        self.limit_metric_combo.addItem("声压级曲线逐点判定", "curve_y")
+        self.limit_metric_combo.addItem(tr('总体声压级判定'), "overall_spl")
+        self.limit_metric_combo.addItem(tr('声压级曲线逐点判定'), "curve_y")
         metric = str(
             self.load_config.get("limit_metric", "overall_spl")
             or "overall_spl"
@@ -374,8 +375,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.limit_metric_combo.setMinimumWidth(220)
         self.limit_metric_combo.setMaximumWidth(320)
         self.limit_metric_combo.setToolTip(
-            "声压级曲线逐点判定：每个时间点均需满足曲线阈值。\n"
-            "总体声压级判定：分析时间段内的 RMS 总体声压级需满足固定上下限。"
+            tr('声压级曲线逐点判定：每个时间点均需满足曲线阈值。\n总体声压级判定：分析时间段内的 RMS 总体声压级需满足固定上下限。')
         )
         metric_layout.addWidget(self.limit_metric_combo)
         metric_layout.addStretch(1)
@@ -386,7 +386,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         scalar_layout.setSpacing(8)
 
         self.scalar_upper_check = CheckBox(
-            "上限",
+            tr('上限'),
             self.overall_spl_limit_widget,
         )
         self.scalar_upper_check.setChecked(
@@ -397,13 +397,13 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         )
         upper_layout = QHBoxLayout()
         upper_layout.addWidget(self.scalar_upper_check)
-        upper_layout.addWidget(Label("固定值：", self.overall_spl_limit_widget))
+        upper_layout.addWidget(Label(tr('固定值：'), self.overall_spl_limit_widget))
         upper_layout.addWidget(self.scalar_upper_spin)
         upper_layout.addStretch(1)
         scalar_layout.addLayout(upper_layout)
 
         self.scalar_lower_check = CheckBox(
-            "下限",
+            tr('下限'),
             self.overall_spl_limit_widget,
         )
         self.scalar_lower_check.setChecked(
@@ -414,7 +414,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         )
         lower_layout = QHBoxLayout()
         lower_layout.addWidget(self.scalar_lower_check)
-        lower_layout.addWidget(Label("固定值：", self.overall_spl_limit_widget))
+        lower_layout.addWidget(Label(tr('固定值：'), self.overall_spl_limit_widget))
         lower_layout.addWidget(self.scalar_lower_spin)
         lower_layout.addStretch(1)
         scalar_layout.addLayout(lower_layout)

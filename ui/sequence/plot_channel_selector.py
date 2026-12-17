@@ -4,6 +4,7 @@ from PyQt5.QtCore import QPoint, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPolygon
 from PyQt5.QtWidgets import QCheckBox, QMenu, QToolButton, QVBoxLayout, QWidget, QWidgetAction
 
+from ui.i18n import tr
 from ui.sequence.station_plot_legend import legend_pen_icon
 
 
@@ -19,8 +20,8 @@ class PlotChannelSelector(QToolButton):
         self.channel_pens = channel_pens
         self.channels = tuple(sorted(channel_pens))
         self.key = key
-        self.setAccessibleName('显示通道')
-        self.setToolTip('选择显示通道')
+        self.setAccessibleName(tr('显示通道'))
+        self.setToolTip(tr('选择显示通道'))
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAutoRaise(True)
@@ -32,7 +33,7 @@ class PlotChannelSelector(QToolButton):
         layout.setSpacing(1)
         if len(self.channels) > 2:
             select_all = QToolButton(panel)
-            select_all.setText('全选')
+            select_all.setText(tr('全选'))
             select_all.setAutoRaise(True)
             select_all.clicked.connect(lambda: self._save_selection(self.channels))
             layout.addWidget(select_all, alignment=Qt.AlignLeft)
@@ -92,4 +93,4 @@ class PlotChannelSelector(QToolButton):
         for ch, box in self.channel_buttons.items():
             box.setChecked(ch in self.selected)
             box.setEnabled(self.selected != (ch,))
-            box.setToolTip('至少保留一路通道' if self.selected == (ch,) else '')
+            box.setToolTip(tr('至少保留一路通道') if self.selected == (ch,) else '')

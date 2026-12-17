@@ -1,3 +1,4 @@
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFrame, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
@@ -27,7 +28,7 @@ class MotorDetectionLeftPanel(QWidget):
         # minimum so it does not collapse if it ever gets shown standalone.
         self.setMinimumWidth(340)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        self.setStyleSheet(ui_style_const.motor_left_panel_style)
+        self.setStyleSheet(stylesheet(ui_style_const.motor_left_panel_style))
 
         self.content_widget = QWidget(self)
         self.content_layout = QVBoxLayout()
@@ -44,7 +45,7 @@ class MotorDetectionLeftPanel(QWidget):
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll_area.setFrameShape(QFrame.NoFrame)
         self.scroll_area.setWidget(self.content_widget)
-        self.scroll_area.setStyleSheet(ui_style_const.motor_left_panel_scroll_area_style)
+        self.scroll_area.setStyleSheet(stylesheet(ui_style_const.motor_left_panel_scroll_area_style))
 
         layout = QVBoxLayout()
         layout.addWidget(self.scroll_area)

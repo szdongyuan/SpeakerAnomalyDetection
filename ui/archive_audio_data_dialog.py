@@ -1,3 +1,4 @@
+
 import os
 import sqlite3
 import time
@@ -31,6 +32,7 @@ from PyQt5.QtWidgets import (
 )
 from scipy.io import wavfile as scipy_wavfile
 
+from ui.i18n import tr
 from base.audio_record_delete import (
     count_audio_deletion_files, delete_audio_recordings, deletion_wav_path, plan_audio_record_deletion,
 )
@@ -104,17 +106,17 @@ class _AudioPackageProgressDialog(QProgressDialog):
 def confirm_audio_manager_open(parent, incomplete: bool) -> bool:
     prefix = "本轮测试尚未完成，" if incomplete else ""
     dialog = ConfigDialogBase(parent)
-    dialog.setWindowTitle("音频数据管理")
+    dialog.setWindowTitle(tr("音频数据管理"))
     dialog.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
     dialog.apply_config_dialog_theme("QLabel, QPushButton { font-size: 16px; }")
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(22, 20, 22, 16)
     layout.setSpacing(18)
-    layout.addWidget(QLabel(prefix + "打开期间无法启动测试，是否继续？"))
+    layout.addWidget(QLabel(prefix + tr("打开期间无法启动测试，是否继续？")))
     buttons = QHBoxLayout()
     buttons.addStretch()
-    cancel = QPushButton("取消")
-    proceed = QPushButton("继续打开")
+    cancel = QPushButton(tr("取消"))
+    proceed = QPushButton(tr("继续打开"))
     buttons.addWidget(cancel)
     buttons.addWidget(proceed)
     layout.addLayout(buttons)
@@ -148,8 +150,8 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._play_btn_col = 7
         self._analysis_btn_col = 8
         self._analysis_dialog = None
-        self._play_text = "\u64ad\u653e"
-        self._stop_text = "\u505c\u6b62"
+        self._play_text = tr('播放')
+        self._stop_text = tr('停止')
         self._is_desc_order = False
         self._play_col_debounce_ms = 250
         self._play_col_last_action_ts = 0.0
@@ -172,13 +174,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._playback_poll_timer.setInterval(150)
         self._playback_poll_timer.timeout.connect(self._on_playback_poll_timeout)
         # removed blink/flash logic for play column
-        self.order_btn = QPushButton(" 倒  序 ")
-        self.package_btn = QPushButton(" 打  包 ")
-        self.delete_btn = QPushButton(" 删  除 ")
+        self.order_btn = QPushButton(tr(' 倒  序 '))
+        self.package_btn = QPushButton(tr(' 打  包 '))
+        self.delete_btn = QPushButton(tr(' 删  除 '))
 
         self.set_h_header([
-            "", "文件名称", "产品型号", "条形码", "音频标签",
-            "采样率", "录音时间", "播放", "分析结果",
+            "", tr('文件名称'), tr('产品型号'), tr('条形码'), tr('音频标签'),
+            tr('采样率'), tr('录音时间'), tr('播放'), tr('分析结果'),
         ])
         self.horizontalHeader().setSectionsClickable(False)
         self.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -217,7 +219,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         try:
             recover_manual_audio_labels(self.recording_manager.db_path, application_root=DEFAULT_DIR)
         except (OSError, sqlite3.Error, ValueError) as error:
-            QMessageBox.warning(self, "录音恢复失败", f"请检查录音文件和数据库：{error}")
+            QMessageBox.warning(self, tr("录音恢复失败"), tr('请检查录音文件和数据库：{error}').format(error=error))
         super().init_base_ui()
 
     def _refresh_audio_filter_metadata(self):
@@ -387,22 +389,22 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             return
         source = Path(os.path.abspath(Path(DEFAULT_DIR) / record[1]))
         if self._analysis_dialog is not None or self._package_thread is not None:
-            QMessageBox.information(self, "提示", "请先关闭分析结果或等待打包完成，再修改标签。")
+            QMessageBox.information(self, tr("提示"), tr("请先关闭分析结果或等待打包完成，再修改标签。"))
             return
         if self._current_playing_file and Path(os.path.abspath(self._current_playing_file)) == source:
-            QMessageBox.information(self, "提示", "请先停止播放，再修改标签。")
+            QMessageBox.information(self, tr("提示"), tr("请先停止播放，再修改标签。"))
             return
         if ((self._is_relocating and self._is_relocating(record[0]))
                 or self._archive_path_problem(record[0], source)
                 or self._is_saving is not None and self._is_saving(source)):
-            QMessageBox.information(self, "提示", "录音正在保存或归档，请稍后修改标签。")
+            QMessageBox.information(self, tr("提示"), tr("录音正在保存或归档，请稍后修改标签。"))
             return
         audio = classified_audio_root(source) or source.parent
         target = audio / label / source.name
         ownership = self.raw_audio_csv_service
         permit = ownership.try_acquire_mutation((str(source), str(target))) if ownership else None
         if ownership and permit is None:
-            QMessageBox.information(self, "提示", "录音文件正在使用，请稍后修改标签。")
+            QMessageBox.information(self, tr("提示"), tr("录音文件正在使用，请稍后修改标签。"))
             return
         try:
             new_path = change_audio_label(self.recording_manager.db_path, record[0], record[1], record[5], label,
@@ -413,7 +415,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             else:
                 self.apply_wav_relocation(job)
         except (OSError, sqlite3.Error, ValueError) as error:
-            QMessageBox.warning(self, "修改音频标签失败", str(error))
+            QMessageBox.warning(self, tr("修改音频标签失败"), str(error))
         finally:
             if permit is not None:
                 ownership.release_mutation(permit)
@@ -431,7 +433,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         else:
             problem = self._archive_path_problem(record_id, wav)
         if problem:
-            QMessageBox.information(self, "提示", problem)
+            QMessageBox.information(self, tr("提示"), problem)
             return True
         return False
 
@@ -461,7 +463,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         if ownership is not None and source.parent.name == UNLABELED and classified_audio_root(source):
             permit = ownership.try_acquire_mutation((str(source),))
             if permit is None:
-                QMessageBox.information(self, "提示", "录音文件正在使用，请稍后查看分析结果。")
+                QMessageBox.information(self, tr("提示"), tr("录音文件正在使用，请稍后查看分析结果。"))
                 return
         try:
             dialog = ArchiveAudioAnalysisDialog(wav_path, self)
@@ -480,7 +482,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._analysis_dialog = None
 
     def init_ui(self):
-        self.setWindowTitle("音频数据管理")
+        self.setWindowTitle(tr('音频数据管理'))
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
 
         self.set_bottom_layout()
@@ -525,7 +527,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         file_name = extract_audio_file_name(record[1])
         barcode = record[6] or ""
         values = [None, file_name, record[2], barcode, record[5], record[3], record[4],
-                  self._play_text if with_actions else None, "查看" if with_actions else None]
+                  self._play_text if with_actions else None, tr('查看') if with_actions else None]
         items = []
         for column, value in enumerate(values):
             item = QStandardItem() if value is None else QStandardItem(str(value))
@@ -546,7 +548,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         return items
 
     def set_bottom_layout(self):
-        all_show_btn = QPushButton("全部显示")
+        all_show_btn = QPushButton(tr('全部显示'))
 
         all_show_btn.clicked.connect(self.show_all_wave)
         self.order_btn.clicked.connect(self.on_clicked_order_btn)
@@ -591,11 +593,11 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.remaining_time_label.hide()
 
     def _set_remaining_label_seconds(self, seconds: int):
-        self.remaining_time_label.setText(f"正在播放-剩余时长：{self._format_hhmmss(seconds)}")
+        self.remaining_time_label.setText(tr('正在播放-剩余时长：{value0}').format(value0=self._format_hhmmss(seconds)))
         self.remaining_time_label.show()
 
     def _update_order_button_text(self):
-        self.order_btn.setText(" 正  序 " if self._is_desc_order else " 倒  序 ")
+        self.order_btn.setText(tr(' 正  序 ') if self._is_desc_order else tr(' 倒  序 '))
 
     def on_clicked_order_btn(self):
         self._stop_playback_if_needed()
@@ -775,13 +777,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         for row, record in enumerate(rows):
             item = model.item(row, self._analysis_btn_col)
             if item is None:
-                item = QStandardItem("查看")
+                item = QStandardItem(tr('查看'))
                 model.setItem(row, self._analysis_btn_col, item)
-            item.setText("查看")
+            item.setText(tr('查看'))
             item.setTextAlignment(Qt.AlignCenter)
             item.setData((record[0], record[1]), Qt.UserRole)
             self._apply_play_action_item_style(item)
-        model.setHeaderData(self._analysis_btn_col, Qt.Horizontal, "分析结果")
+        model.setHeaderData(self._analysis_btn_col, Qt.Horizontal, tr('分析结果'))
         self.data_view.resizeColumnToContents(self._analysis_btn_col)
 
     def eventFilter(self, watched, event):
@@ -800,10 +802,10 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
     def _show_switch_playback_blocked_popup(self):
         msg_box = QMessageBox(self)
-        msg_box.setWindowTitle("提示")
-        msg_box.setText("当前有音频正在播放，请先停止后再播放其他音频。")
+        msg_box.setWindowTitle(tr('提示'))
+        msg_box.setText(tr('当前有音频正在播放，请先停止后再播放其他音频。'))
         msg_box.setIcon(QMessageBox.NoIcon)
-        msg_box.addButton("确定", QMessageBox.AcceptRole)
+        msg_box.addButton(tr('确定'), QMessageBox.AcceptRole)
         msg_box.exec_()
 
     def _clear_playing_state(self):
@@ -838,7 +840,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         try:
             row_path = self._resolve_row_file_path(row)
             if not row_path:
-                QMessageBox.warning(self, "提示", "未找到该行对应音频文件路径")
+                QMessageBox.warning(self, tr('提示'), tr('未找到该行对应音频文件路径'))
                 self._clear_playing_state()
                 return
 
@@ -861,11 +863,11 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             if self.raw_audio_csv_service is not None and classified_audio_root(wav):
                 self._wav_play_permit = self.raw_audio_csv_service.try_acquire_mutation((row_path,))
                 if self._wav_play_permit is None:
-                    QMessageBox.information(self, "提示", "录音文件正在使用，请稍后播放。")
+                    QMessageBox.information(self, tr("提示"), tr("录音文件正在使用，请稍后播放。"))
                     return
             code, msg = self.playback_controller.start_audio_playback(row_path)
             if code != error_code.OK:
-                QMessageBox.warning(self, "提示", msg)
+                QMessageBox.warning(self, tr('提示'), msg)
                 self._clear_playing_state()
                 return
 
@@ -901,17 +903,17 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self._update_current_playing_remaining_text()
 
     def _warn_cannot_close_while_playing(self):
-        QMessageBox.warning(self, "提示", "正在播放，请先停止播放后再退出")
+        QMessageBox.warning(self, tr('提示'), tr('正在播放，请先停止播放后再退出'))
 
     def _check_package_relocations(self, selected):
         for record_id, path in selected.items():
             wav = Path(DEFAULT_DIR) / path
             if self._is_relocating is not None and self._is_relocating(record_id):
-                QMessageBox.warning(self, "暂不能打包", f"录音 {wav.name} 正在归档，本次未打包。请稍后重试。")
+                QMessageBox.warning(self, tr("暂不能打包"), tr('录音 {filename} 正在归档，本次未打包。请稍后重试。').format(filename=wav.name))
                 return False
             problem = self._archive_path_problem(record_id, wav)
             if problem:
-                QMessageBox.warning(self, "暂不能打包", problem)
+                QMessageBox.warning(self, tr("暂不能打包"), problem)
                 return False
         return True
 
@@ -923,10 +925,10 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         package_files = ()
         if not self.select_wave_data:
             msg_box = QMessageBox(self)
-            msg_box.setWindowTitle("提示")
-            msg_box.setText("您未选择任何音频进行导出，程序将仅导出数据库，是否确定？")
-            confirm_btn = msg_box.addButton(" 确  认 ", QMessageBox.AcceptRole)
-            cancel_btn = msg_box.addButton(" 取  消 ", QMessageBox.RejectRole)
+            msg_box.setWindowTitle(tr('提示'))
+            msg_box.setText(tr('您未选择任何音频进行导出，程序将仅导出数据库，是否确定？'))
+            confirm_btn = msg_box.addButton(tr(' 确  认 '), QMessageBox.AcceptRole)
+            cancel_btn = msg_box.addButton(tr(' 取  消 '), QMessageBox.RejectRole)
             msg_box.exec_()
             if msg_box.clickedButton() != confirm_btn:
                 return
@@ -951,15 +953,15 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 confirmed_files = package_input_names(grouped, selected_kinds)
             except (OSError, ValueError) as error:
                 self.logger.error(f"failed to collect audio package files: {error}")
-                QMessageBox.warning(self, "打包失败", f"无法收集打包文件：{error}")
+                QMessageBox.warning(self, tr('打包失败'), tr('无法收集打包文件：{value0}').format(value0=error))
                 return
 
         file_name = "audio_data_export_%s" % datetime.now().strftime("%Y%m%d")
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "选择保存位置",
+            tr('选择保存位置'),
             os.path.join(model_consts.STORED_PACKAGE_PATH, file_name),
-            "压缩文件 (*.zip)",
+            tr('压缩文件 (*.zip)'),
         )
 
         if not file_path:
@@ -975,24 +977,24 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 if not self._check_package_relocations(current):
                     return
                 if current != selected:
-                    QMessageBox.warning(self, "暂不能打包", "所选录音已更新，本次未打包。请重新确认。")
+                    QMessageBox.warning(self, tr("暂不能打包"), tr("所选录音已更新，本次未打包。请重新确认。"))
                     return
                 paths = audio_record_mutation_paths(selected.values())
                 if self.raw_audio_csv_service is not None:
                     permit = self.raw_audio_csv_service.try_acquire_mutation(paths)
                     if permit is None:
-                        QMessageBox.warning(self, "暂不能打包", "录音或 CSV 文件正在保存/压缩，请稍后重试。")
+                        QMessageBox.warning(self, tr('暂不能打包'), tr('录音或 CSV 文件正在保存/压缩，请稍后重试。'))
                         return
                 if self.recording_service is not None and any(
                         self.recording_service.is_path_leased(path) for path in paths):
-                    QMessageBox.warning(self, "暂不能打包", "录音文件尚未释放，请稍后重试。")
+                    QMessageBox.warning(self, tr('暂不能打包'), tr('录音文件尚未释放，请稍后重试。'))
                     return
                 grouped = collect_audio_package_files(selected.values())
                 current_files = package_input_names(grouped, selected_kinds)
                 if current_files != confirmed_files:
                     missing = confirmed_files - current_files
                     detail = f"找不到已选文件 {Path(min(missing)).name}" if missing else "所选文件清单已更新"
-                    QMessageBox.warning(self, "暂不能打包", f"{detail}，本次未打包。请重新确认。")
+                    QMessageBox.warning(self, tr("暂不能打包"), tr('{detail}，本次未打包。请重新确认。').format(detail=detail))
                     return
                 package_files = select_audio_package_files(grouped, selected_kinds)
             file_path_list = [entry.source for entry in package_files]
@@ -1008,14 +1010,14 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 if (output_key == os.path.normcase(source_path)
                         or (os.path.exists(file_path) and os.path.exists(source_path)
                             and os.path.samefile(file_path, source_path))):
-                    raise ValueError("输出压缩文件不能与待打包文件相同，请选择其他保存位置。")
+                    raise ValueError(tr('输出压缩文件不能与待打包文件相同，请选择其他保存位置。'))
             self._start_audio_package(file_path_list, file_path, archive_names, database_path=database_path)
             # Qt finished delivery is queued, so ownership transfers before it runs.
             self._package_mutation_permit = permit
             permit = None
         except (OSError, ValueError, RuntimeError) as error:
             self.logger.error(f"failed to start audio package: {error}")
-            QMessageBox.warning(self, "打包失败", f"无法打包文件：{error}")
+            QMessageBox.warning(self, tr('打包失败'), tr('无法打包文件：{value0}').format(value0=error))
         finally:
             if permit is not None:
                 self.raw_audio_csv_service.release_mutation(permit)
@@ -1027,9 +1029,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             # Qt object creation/setup and QThread launch can fail before any
             # finished signal exists; dispose those objects and restore admission.
             progress = _AudioPackageProgressDialog(
-                "正在打包...", None, 0, len(file_paths), self,
+                tr('正在打包...'), None, 0, len(file_paths), self,
             )
-            progress.setWindowTitle("打包进度")
+            progress.setWindowTitle(tr('打包进度'))
             progress.setWindowModality(Qt.WindowModal)
             progress.setWindowFlags(progress.windowFlags() & ~Qt.WindowCloseButtonHint)
             progress.setAutoClose(False)
@@ -1069,7 +1071,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.package_btn.setEnabled(True)
         if error is not None:
             self.logger.error(f"failed to package audio data: {error}")
-            QMessageBox.warning(self, "打包失败", f"音频数据打包失败：{error}")
+            QMessageBox.warning(self, tr('打包失败'), tr('音频数据打包失败：{value0}').format(value0=error))
             return
         self.set_all_checkboxes_checked([0], False)
 
@@ -1078,13 +1080,13 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             for row in rows:
                 path = Path(DEFAULT_DIR) / row[1]
                 if self._is_relocating is not None and self._is_relocating(row[0]):
-                    QMessageBox.warning(self, "暂不能删除", f"录音 {path.name} 正在归档，请稍后重新删除。")
+                    QMessageBox.warning(self, tr("暂不能删除"), tr('录音 {filename} 正在归档，请稍后重新删除。').format(filename=path.name))
                     return False
                 if self._is_saving is not None and self._is_saving(path):
-                    QMessageBox.warning(self, "暂不能删除", f"录音的结果正在保存，请稍后重新删除：{path.name}")
+                    QMessageBox.warning(self, tr("暂不能删除"), tr('录音的结果正在保存，请稍后重新删除：{filename}').format(filename=path.name))
                     return False
         except (OSError, sqlite3.Error, ValueError) as error:
-            QMessageBox.warning(self, "暂不能删除", f"无法核对录音待办，请稍后重试：{error}")
+            QMessageBox.warning(self, tr("暂不能删除"), tr('无法核对录音待办，请稍后重试：{error}').format(error=error))
             return False
         return True
 
@@ -1093,7 +1095,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             return
         selected_rows = tuple(self.select_wave_data.values())
         if not selected_rows:
-            QMessageBox.information(self, "提示", "请先勾选需要删除的录音。")
+            QMessageBox.information(self, tr('提示'), tr('请先勾选需要删除的录音。'))
             return
         if not self._may_delete(selected_rows):
             return
@@ -1104,7 +1106,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
             )
             plans = plan_audio_record_deletion(selected_paths)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "无法删除", f"无法确认待删除文件：{error}")
+            QMessageBox.warning(self, tr('无法删除'), tr('无法确认待删除文件：{value0}').format(value0=error))
             return
         dialog = ArchiveAudioDeleteDialog(count_audio_deletion_files(plans), len(plans), self)
         if dialog.exec() != dialog.Accepted:
@@ -1115,30 +1117,30 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         selected_ids = {row[0] for row in selected_rows}
         current_rows = tuple(row for row in self.all_audio_data if row[0] in selected_ids)
         if {(r[0], r[1]) for r in current_rows} != {(r[0], r[1]) for r in selected_rows}:
-            QMessageBox.information(self, "提示", "录音路径已更新，请重新确认删除。")
+            QMessageBox.information(self, tr("提示"), tr("录音路径已更新，请重新确认删除。"))
             return
         paths = tuple(set(audio_record_mutation_paths(path for _, path in selected_paths)) | {
             path for plan in plans for files in plan.files.values() for path in files})
         csv_service = self.raw_audio_csv_service
         permit = csv_service.try_acquire_mutation(paths) if csv_service is not None else None
         if csv_service is not None and permit is None:
-            QMessageBox.warning(self, "暂不能删除", "录音或 CSV 文件正在保存，请稍后重试。")
+            QMessageBox.warning(self, tr('暂不能删除'), tr('录音或 CSV 文件正在保存，请稍后重试。'))
             return
         try:
             # Main recording startup holds the same CSV permit before obtaining
             # its recording lease. Existing leases may outlive CSV completion.
             if self.recording_service is not None and any(
                     self.recording_service.is_path_leased(path) for path in paths):
-                QMessageBox.warning(self, "暂不能删除", "录音文件尚未释放，请稍后重试。")
+                QMessageBox.warning(self, tr('暂不能删除'), tr('录音文件尚未释放，请稍后重试。'))
                 return
             try:
                 current_plans = plan_audio_record_deletion(selected_paths)
             except (OSError, ValueError) as error:
-                QMessageBox.warning(self, "无法删除", f"无法确认待删除文件：{error}")
+                QMessageBox.warning(self, tr('无法删除'), tr('无法确认待删除文件：{value0}').format(value0=error))
                 return
             if any(old != new and classified_audio_root(Path(old.wav_path))
                    for old, new in zip(plans, current_plans)):
-                QMessageBox.information(self, "提示", "录音文件已更新，请重新确认删除。")
+                QMessageBox.information(self, tr("提示"), tr("录音文件已更新，请重新确认删除。"))
                 return
             self._stop_playback_if_needed()
             deleted_ids, errors = delete_audio_recordings(current_plans, self.recording_manager)
@@ -1159,7 +1161,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         self.set_select_wave_num_text(0)
         if errors:
             message = QMessageBox(self)
-            message.setWindowTitle("部分录音未删除完成")
+            message.setWindowTitle(tr('部分录音未删除完成'))
             message.setIcon(QMessageBox.Warning)
             summary = f"已完整删除 {len(deleted_ids)} 条录音，{len(errors)} 条未完成。"
             message.setText(f"{summary}\n{errors[0]}")

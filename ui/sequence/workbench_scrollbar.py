@@ -1,5 +1,6 @@
 """Shared workbench horizontal appearance with native Qt scrolling."""
 
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import QRect, Qt
 from PyQt5.QtGui import QPainter, QPixmap, QTransform
 from PyQt5.QtWidgets import QScrollBar, QStyle, QStyleOptionSlider
@@ -13,7 +14,7 @@ class WorkbenchHorizontalScrollBar(QScrollBar):
     def __init__(self, parent, *, object_name):
         super().__init__(Qt.Horizontal, parent)
         self.setObjectName(object_name)
-        self.setStyleSheet(MOTOR_WORKBENCH_SCROLLBAR_STYLE)
+        self.setStyleSheet(stylesheet(MOTOR_WORKBENCH_SCROLLBAR_STYLE))
         arrow = QPixmap(':/qt-project.org/styles/commonstyle/images/titlebar-shade-16.png')
         self._left_arrow = arrow.transformed(QTransform().rotate(-90))
         self._right_arrow = arrow.transformed(QTransform().rotate(90))

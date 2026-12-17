@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (
     QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
 )
 
+from ui.i18n import tr
 from base.audio_record_filter import (
     METADATA_FILTER_FIELDS, UNKNOWN,
     matches_filter_value, natural_sort_key,
@@ -37,7 +38,7 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
         self.metadata_by_id = metadata_by_id
         self.filter_config = copy.deepcopy(filter_config or {})
         self.combos = {}
-        self.setWindowTitle("筛选音频")
+        self.setWindowTitle(tr('筛选音频'))
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
         self.resize(640, 510)
@@ -56,29 +57,29 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         project = self._new_combo("select_project")
-        grid.addWidget(QLabel("所属项目"), 0, 0, 1, 2)
+        grid.addWidget(QLabel(tr('所属项目')), 0, 0, 1, 2)
         grid.addWidget(project, 1, 0, 1, 2)
         for index, (key, label, _all_text) in enumerate(_SELECT_FIELDS):
             row, column = 2 + (index // 2) * 2, index % 2
-            grid.addWidget(QLabel(label), row, column)
+            grid.addWidget(QLabel(tr(label)), row, column)
             grid.addWidget(self._new_combo(key), row + 1, column)
         self.barcode_lineedit = QLineEdit()
-        self.barcode_lineedit.setAccessibleName("条形码")
-        self.barcode_lineedit.setPlaceholderText("完整条形码，留空不限")
-        grid.addWidget(QLabel("条形码"), 4, 1)
+        self.barcode_lineedit.setAccessibleName(tr('条形码'))
+        self.barcode_lineedit.setPlaceholderText(tr('完整条形码，留空不限'))
+        grid.addWidget(QLabel(tr('条形码')), 4, 1)
         grid.addWidget(self.barcode_lineedit, 5, 1)
         layout.addLayout(grid)
 
         labels_row, self.label_boxes = self._checkbox_row(
-            "音频标签", [("OK", "OK"), ("NG", "NG"), ("未标记", "not_labeled")],
+            tr('音频标签'), [("OK", "OK"), ("NG", "NG"), ("未标记", "not_labeled")],
         )
         layout.addLayout(labels_row)
 
         dates = QHBoxLayout()
         dates.setSpacing(8)
-        dates.addWidget(QLabel("录音日期"))
+        dates.addWidget(QLabel(tr('录音日期')))
         self.date_filter_combobox = QComboBox()
-        self.date_filter_combobox.setAccessibleName("录音日期")
+        self.date_filter_combobox.setAccessibleName(tr('录音日期'))
         self.date_filter_combobox.setEditable(True)
         self.date_filter_combobox.addItem("ALL")
         self.date_filter_combobox.addItems(sorted({row[4] for row in self.rows if row[4]}))
@@ -89,9 +90,9 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
 
         rates_row = QHBoxLayout()
         rates_row.setSpacing(8)
-        rates_row.addWidget(QLabel("采样率 (Hz)"))
+        rates_row.addWidget(QLabel(tr('采样率 (Hz)')))
         self.sample_rate_combobox = QComboBox()
-        self.sample_rate_combobox.setAccessibleName("采样率 (Hz)")
+        self.sample_rate_combobox.setAccessibleName(tr('采样率 (Hz)'))
         self.sample_rate_combobox.setEditable(True)
         self.sample_rate_combobox.setInsertPolicy(QComboBox.NoInsert)
         self.sample_rate_combobox.addItem("ALL")
@@ -102,17 +103,16 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
         ])
         self.sample_rate_combobox.setMinimumWidth(180)
         self.sample_rate_combobox.setToolTip(
-            f"输入 {_MIN_SAMPLE_RATE}–{_MAX_SAMPLE_RATE} Hz 的整数采样率（含边界），"
-            "多个值用逗号分隔；ALL 表示不限采样率。"
+            tr('输入 {value0}–{value1} Hz 的整数采样率（含边界），多个值用逗号分隔；ALL 表示不限采样率。').format(value0=_MIN_SAMPLE_RATE, value1=_MAX_SAMPLE_RATE)
         )
         rates_row.addWidget(self.sample_rate_combobox, 1)
         rates_row.addStretch(1)
         layout.addLayout(rates_row)
         layout.addStretch()
         buttons = QHBoxLayout()
-        self.reset_button = QPushButton("重置条件")
-        self.cancel_button = QPushButton("取消")
-        self.apply_button = QPushButton("应用筛选")
+        self.reset_button = QPushButton(tr('重置条件'))
+        self.cancel_button = QPushButton(tr('取消'))
+        self.apply_button = QPushButton(tr('应用筛选'))
         self.apply_button.setDefault(True)
         self.reset_button.clicked.connect(self.reset_filters)
         self.cancel_button.clicked.connect(self.reject)
@@ -140,7 +140,7 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
         row.addWidget(QLabel(label))
         boxes = {}
         for text, value in options:
-            box = QCheckBox(text)
+            box = QCheckBox(tr(text))
             box.setChecked(True)
             boxes[value] = box
             row.addWidget(box)
@@ -151,7 +151,7 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
     def _set_options(combo, all_text, options, selected=None):
         combo.blockSignals(True)
         combo.clear()
-        combo.addItem(all_text, None)
+        combo.addItem(tr(all_text), None)
         selected_index = 0
         for text, value, tooltip in options:
             combo.addItem(text, value)
@@ -174,8 +174,8 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
             text = f"{name} — {key}" if names[name] > 1 else name
             options.append((text, key, key))
         if any(info.project_key is None for info in self.metadata_by_id.values()):
-            options.append(("未识别", UNKNOWN, "无法从保存路径和文件名识别项目"))
-        self._set_options(self.combos["select_project"], "全部项目", options,
+            options.append((tr('未识别'), UNKNOWN, tr('无法从保存路径和文件名识别项目')))
+        self._set_options(self.combos["select_project"], tr('全部项目'), options,
                           self.filter_config.get("select_project"))
         self._project_changed()
         for key, _label, _all_text in _SELECT_FIELDS:
@@ -214,7 +214,7 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
                 for value in sorted((v for v in values if v is not None), key=natural_sort_key)
             ]
             if None in values:
-                options.append(("未识别", UNKNOWN, "该字段无法可靠解析"))
+                options.append((tr('未识别'), UNKNOWN, tr('该字段无法可靠解析')))
             combo = self.combos[key]
             self._set_options(combo, all_text, options, combo.currentData())
 
@@ -238,7 +238,7 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
             filters["select_barcode"] = barcode
         labels = [value for value, box in self.label_boxes.items() if box.isChecked()]
         if not labels:
-            QMessageBox.warning(self, "提示", "请至少选择一个标签。")
+            QMessageBox.warning(self, tr('提示'), tr('请至少选择一个标签。'))
             return
         if len(labels) != len(self.label_boxes):
             filters["select_labels"] = labels
@@ -253,9 +253,8 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
                     raise ValueError
             except ValueError:
                 QMessageBox.warning(
-                    self, "提示",
-                    f"请输入 {_MIN_SAMPLE_RATE}–{_MAX_SAMPLE_RATE} Hz 范围内的正整数采样率（含边界），"
-                    "多个值用逗号分隔，或选择 ALL。",
+                    self, tr('提示'),
+                    tr('请输入 {value0}–{value1} Hz 范围内的正整数采样率（含边界），多个值用逗号分隔，或选择 ALL。').format(value0=_MIN_SAMPLE_RATE, value1=_MAX_SAMPLE_RATE),
                 )
                 return
             filters["select_sample_rate"] = rates
@@ -263,7 +262,7 @@ class ArchiveAudioFilterDialog(ConfigDialogBase):
         if selected_date.upper() != "ALL":
             parsed_date = QDate.fromString(selected_date, "yyyy-MM-dd")
             if not parsed_date.isValid() or parsed_date.toString("yyyy-MM-dd") != selected_date:
-                QMessageBox.warning(self, "提示", "日期格式错误，请输入有效日期，例如 2026-09-14，或选择 ALL。")
+                QMessageBox.warning(self, tr('提示'), tr('日期格式错误，请输入有效日期，例如 2026-09-14，或选择 ALL。'))
                 return
             filters["select_record_date"] = selected_date
         self.filter_config = filters

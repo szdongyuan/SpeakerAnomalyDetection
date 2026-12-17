@@ -1,3 +1,4 @@
+from ui.appearance.typography import font_pixels
 import pyqtgraph as pg
 from PyQt5.QtGui import QIcon, QFont
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
@@ -26,7 +27,7 @@ class AnalysisGraphWidget(QWidget):
 
     def set_plot_font_size(self, font_size: int):
         font = QFont()
-        font.setPixelSize(font_size)
+        font.setPixelSize(font_pixels(font_size))
 
         b_axis = self.analysis_plot.getAxis("bottom")
         l_axis = self.analysis_plot.getAxis("left")

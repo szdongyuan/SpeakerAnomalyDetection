@@ -1,10 +1,13 @@
 """Current workbench view and operator inputs."""
+
+from ui.appearance.typography import stylesheet
 from html import escape
 
 from PyQt5.QtCore import Qt, QSignalBlocker, QTimer
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from base.log_manager import LogManager
 from base.unified_hid_device_manager import UnifiedHardwareManager
 from consts import ui_style_const
@@ -34,9 +37,9 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
         layout.addLayout(build_workbench_layout(self), stretch=1)
         layout.setContentsMargins(1, 0, 1, 0)
         self.setLayout(layout)
-        self.setStyleSheet(ui_style_const.qcombobox_style)
-        self.set_workbench_recording_state(False, "正在准备录制设备…")
-        self.using_file_combobox.setPlaceholderText("未选择产品")
+        self.setStyleSheet(stylesheet(ui_style_const.qcombobox_style))
+        self.set_workbench_recording_state(False, tr('正在准备录制设备…'))
+        self.using_file_combobox.setPlaceholderText(tr('未选择产品'))
         self.init_workbench_input(can_commit)
 
     def closeEvent(self, event):
@@ -56,7 +59,7 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
     def show_ai_error(self, message):
         heading, separator, detail = message.partition("\n")
         if not separator:
-            heading, detail = "AI 配置异常", message
+            heading, detail = tr("AI 配置异常"), message
         # Keep the dismissed dialog until recovery so a retry cannot repeat the warning.
         dialog = self._ai_error_dialog
         if dialog is not None:
@@ -68,7 +71,7 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
             self._ai_error_dialog = None
         if not message:
             return
-        dialog = workbench_warning_dialog(self, "无法启动录音", heading, detail)
+        dialog = workbench_warning_dialog(self, tr("无法启动录音"), heading, detail)
         dialog.setWindowModality(Qt.WindowModal)
         self._ai_error_dialog = dialog
         self._show_pending_ai_error()
@@ -100,7 +103,7 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
                 label = f"{name}（{file_name}）" if name_counts[name] > 1 else name
                 combo.addItem(label, file_name)
                 combo.setItemData(combo.count() - 1, f"<qt>{escape(name)}<br>{escape(file_name)}</qt>", Qt.ToolTipRole)
-            combo.setPlaceholderText("未选择产品" if entries else "暂无配置")
+            combo.setPlaceholderText(tr('未选择产品') if entries else tr('暂无配置'))
             combo.setCurrentIndex(combo.findData(selected_file))
         hint = combo.itemData(combo.currentIndex(), Qt.ToolTipRole) or ""
         combo.setToolTip(hint)

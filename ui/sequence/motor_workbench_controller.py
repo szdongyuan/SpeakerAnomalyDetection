@@ -5,6 +5,7 @@ and emit intents. The repository reads committed configuration, and the
 configuration editors own writes and send commit notifications to the caller.
 """
 
+from ui.i18n import tr
 import logging
 import math
 from collections.abc import Callable
@@ -40,6 +41,7 @@ from base.workbench_analysis_input import (
     build_analysis_payload, check_planned_analysis_input, check_recorded_analysis_input,
     make_analysis_recording_context, validate_workbench_limits,
 )
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.workbench_ui_projection import build_ui_projection, WorkbenchUiProjection, _PlotBindings
 from ui.sequence.workbench_plot_presenter import WorkbenchPlotPresenter
 from ui.sequence.workbench_result_state import WorkbenchResultState, selected_station_scalars
@@ -500,7 +502,7 @@ class MotorWorkbenchController:
         try:
             catalog = self._repository.load_product_catalog()
             if not any(file == file_name for file, _ in catalog):
-                raise WorkbenchConfigurationError(f"产品配置 {file_name!r} 已不在配置列表中")
+                raise WorkbenchConfigurationError(tr("产品配置 {file!r} 已不在配置列表中").format(file=file_name))
             self._product_catalog = catalog
             if file_name == self._selected_product_file():
                 self._publish_product_selection()
@@ -867,7 +869,7 @@ class MotorWorkbenchController:
         context = item.context
         condition = context.analysis.context.get_condition(context.condition_id)
         if not context.analysis.test_queues[condition.test_queue].analysis_config["display_sequence"]:
-            self._plot_presenter.recording_state(context, '未配置分析项')
+            self._plot_presenter.recording_state(context, Status.NOT_CONFIGURED)
             self._analysis_event_received({
                 "event_type": "analysis_skipped", "request_id": context.request_id,
                 "analysis_version": context.analysis_version, "payload": {"reason": "no_analysis_items"},
@@ -925,8 +927,8 @@ class MotorWorkbenchController:
             self._cancel_rejected_round(round_context)
         if context.analysis_version == self._analysis_version:
             self._plot_presenter.recording_state(
-                context, ('待分析' if receipt['accepted'] else
-                          '检查未通过' if receipt.get('precheck_failed') else '分析未提交'),
+                context, (Status.WAITING_FOR_ANALYSIS if receipt['accepted'] else
+                          Status.PRECHECK_FAILED if receipt.get('precheck_failed') else Status.NOT_SUBMITTED),
                 '\n'.join(issue['message'] for issue in receipt.get('issues', [])),
             )
         self._analysis_event_received({
@@ -1141,43 +1143,48 @@ class MotorWorkbenchController:
                 self._show_ai_error("AI 模型预热失败，请检查模型和录音参数。" if failed else "")
         return previous != self._ai_issue
 
-    def _recording_admission(self):
+    def _recording_admission(self, *, for_display=False):
+        # PLC acknowledgements must retain their original messages in either UI language.
+        def admission_text(source):
+            return tr(source) if for_display else source
+
         ports = self._recording
         if ports.is_closing():
-            return None, "应用正在退出。"
+            return None, admission_text("应用正在退出。")
         if self._confirming_plot_warning:
-            return None, "正在确认绘图配置。"
+            return None, admission_text("正在确认绘图配置。")
         attempt = self._in_flight
         if attempt is not None:
             if attempt.archiving:
-                return None, f"正在将工况「{attempt.condition_name}」的音频入库。"
-            return None, f"正在录制或保存工况「{attempt.condition_name}」的音频。"
+                return (None, admission_text('正在将工况「{value0}」的音频入库。').format(value0=attempt.condition_name))
+            return (None, admission_text('正在录制或保存工况「{value0}」的音频。').format(value0=attempt.condition_name))
         if not self._configuration_valid:
-            return None, "工作台配置不可用，请检查产品和测试队列配置。"
+            return (None, admission_text('工作台配置不可用，请检查产品和测试队列配置。'))
         config = self._applied_config
         if config is None:
-            return None, "没有活动产品，请先在产品测试配置中选择产品。"
+            return (None, admission_text('没有活动产品，请先在产品测试配置中选择产品。'))
         if not config.recording.context.conditions:
-            return None, "当前产品没有工况，请先配置录制工况。"
+            return None, admission_text("当前产品没有工况，请先配置录制工况。")
         if self._ai_issue:
             return None, self._ai_issue
         condition = config.recording.context.conditions[self._condition_index]
         if (self._analysis_service is not None
-                and config.analysis.test_queues[condition.test_queue].analysis_config["display_sequence"]):
+                and config.analysis.test_queues[condition.test_queue].analysis_config['display_sequence']):
             states = self._analysis_service.station_states
-            waiting = [station.station_name for station in config.analysis.stations_for(condition.condition_id)
-                       if states.get(station.station_id, {}).get("state") not in {"ready", "busy"}]
+            waiting = [station.station_name
+                       for station in config.analysis.stations_for(condition.condition_id)
+                       if states.get(station.station_id, {}).get('state') not in {'ready', 'busy'}]
             if waiting:
-                return None, "分析进程尚未就绪：" + "、".join(waiting)
+                return (None, admission_text('分析进程尚未就绪：') + '、'.join(waiting))
         device = ports.device
         if not device.login_ready:
-            return None, "登录后可以开始录制。"
+            return (None, admission_text('登录后可以开始录制。'))
         snapshot = device.snapshot
         if snapshot is None:
-            return None, device.detail or "录制设备不可用，请检查硬件设置。"
+            return None, device.detail or admission_text("录制设备不可用，请检查硬件设置。")
         if not self._capture_ready():
-            return None, "录制资源正在使用或回收，请等待后重试。"
-        return snapshot, f"开始录制工况「{config.recording.context.conditions[self._condition_index].condition_name}」"
+            return None, admission_text("录制资源正在使用或回收，请等待后重试。")
+        return snapshot, admission_text("开始录制工况「{name}」").format(name=condition.condition_name)
 
     def refresh_recording_state(self) -> None:
         run = self._full_cycle
@@ -1187,20 +1194,20 @@ class MotorWorkbenchController:
         self.refresh_product_selection_state()
         round_ready = self._refresh_round_counter()
         if self._recording is not None:
-            snapshot, detail = self._recording_admission()
+            snapshot, detail = self._recording_admission(for_display=True)
             if not round_ready:
                 snapshot, detail = None, self._round_error
             if self._plc_config is not None:
                 snapshot = None
-                detail = "PLC 控制中，手动启动已禁用。"
+                detail = tr("PLC 控制中，手动启动已禁用。")
                 if self.plc_requires_initialization():
-                    detail = "PLC 控制中，请重新初始化。"
+                    detail = tr("PLC 控制中，请重新初始化。")
                 elif self._plc_config.recording.context.execution.mode == 'full_cycle':
-                    detail = "PLC 控制中，按逐工况执行，产品的自动整轮配置不变。"
+                    detail = tr("PLC 控制中，按逐工况执行，产品的自动整轮配置不变。")
             elif self._full_cycle is not None:
                 snapshot = None
-                detail = ("整轮测试：等待下一工况。" if self._full_cycle.next_at is not None
-                          else "整轮测试执行及收尾中。")
+                detail = (tr("整轮测试：等待下一工况。") if self._full_cycle.next_at is not None
+                          else tr("整轮测试执行及收尾中。"))
             elif self._recording_requests:
                 snapshot = None
             self._recording.set_button_state(snapshot is not None, detail, self.recording_busy)
@@ -1238,7 +1245,7 @@ class MotorWorkbenchController:
             if self._schedule_execution is None:
                 self._recording.notify_error("整轮测试定时器尚未就绪。")
                 return
-            snapshot, detail = self._recording_admission()
+            snapshot, detail = self._recording_admission(for_display=True)
             if snapshot is None:
                 self._recording.set_button_state(False, detail, False)
                 return
@@ -1744,23 +1751,24 @@ class MotorWorkbenchController:
     def _recording_failed(self, session, failure):
         attempt = self._take_recording_terminal(session, failure)
         if attempt is not None:
-            self._plot_presenter.recording_state(attempt.analysis_context, '采集失败', failure.message)
+            self._plot_presenter.recording_state(attempt.analysis_context, Status.CAPTURE_FAILED, failure.message)
             self.refresh_recording_state()
             self._report_recording_error(
-                attempt, f"工况「{attempt.condition_name}」录制失败（{failure.stage}）：{failure.message}",
+                attempt, tr("工况「{name}」录制失败（{stage}）：{detail}").format(
+                    name=attempt.condition_name, stage=failure.stage, detail=failure.message),
             )
 
     def _recording_cancelled(self, session, cancellation):
         attempt = self._take_recording_terminal(session, cancellation)
         if attempt is not None:
-            self._plot_presenter.recording_state(attempt.analysis_context, '已取消')
+            self._plot_presenter.recording_state(attempt.analysis_context, Status.CANCELLED)
             self.refresh_recording_state()
 
     def _recording_release_failed(self, attempt, session, detail):
         if attempt.request_id != session.request.request_id:
             return
         self.refresh_recording_state()
-        message = f"工况「{attempt.condition_name}」录制暂存文件清理失败：{detail}"
+        message = tr("工况「{name}」录制暂存文件清理失败：{detail}").format(name=attempt.condition_name, detail=detail)
         logging.getLogger("core").warning("Workbench recording %s: %s", attempt.request_id, message)
         if not self._recording.is_closing():
             self._recording.notify_cleanup_error(message)

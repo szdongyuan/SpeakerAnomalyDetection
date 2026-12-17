@@ -1,9 +1,11 @@
 """Compact, external chart legend with a menu for entries that do not fit."""
 
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import QMenu, QToolButton, QWidget
 
+from ui.i18n import tr
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY, MAIN_UI_SMALL_FONT_FAMILY_NAME
 
 
@@ -32,11 +34,11 @@ class StationPlotLegend(QWidget):
         self.setFont(font)
         self.setFixedHeight(24)
         self.more = QToolButton(self)
-        self.more.setText('更多')
-        self.more.setStyleSheet(f'QToolButton {{ font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: 12px; color: #64748B; }}')
+        self.more.setText(tr('更多'))
+        self.more.setStyleSheet(stylesheet(f'QToolButton {{ font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: 12px; color: #64748B; }}'))
         self.more.setPopupMode(QToolButton.InstantPopup)
         self.menu = QMenu(self.more)
-        self.menu.setStyleSheet(f'QMenu {{ font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: 13px; }}')
+        self.menu.setStyleSheet(stylesheet(f'QMenu {{ font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: 13px; }}'))
         self.more.setMenu(self.menu)
         self.more.hide()
 

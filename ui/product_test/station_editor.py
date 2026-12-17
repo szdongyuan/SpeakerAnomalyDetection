@@ -1,10 +1,14 @@
 """Station mappings editor. Mutates only the dialog's unsaved draft."""
+from PyQt5.QtWidgets import QStyle, QStyleOptionComboBox
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import Qt, QSize, QSignalBlocker, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSpinBox, QPushButton,
     QTableWidget, QTableWidgetItem, QLineEdit, QComboBox, QHeaderView, QMessageBox, QToolButton, QListView,
 )
+from ui.i18n import tr
+from ui.i18n.display import hardware_channel_label
 from base.product_test.config_model import new_channel, resize_stations, SIGNAL_TYPES
 from consts.running_consts import DEFAULT_DIR
 from ui.product_test.station_selector import _PortSelectorBar, _PortTabScrollArea
@@ -28,8 +32,8 @@ class StationEditor(QWidget):
         self.tabs.setMinimumHeight(36)
         self.scroll = _PortTabScrollArea(self.tabs)
         self.scroll.setObjectName("productProjectPortScrollArea")
-        self.title = QLabel("通道映射")
-        self.add_button = QPushButton("+ 添加通道")
+        self.title = QLabel(tr("通道映射"))
+        self.add_button = QPushButton(tr("+ 添加通道"))
         self.current_device_label = QLabel()
         self.current_device_label.setWordWrap(True)
         self.hardware_hint = QLabel()
@@ -39,10 +43,10 @@ class StationEditor(QWidget):
         self.hardware_hint.hide()
         self.table = QTableWidget(0, 5)
         self.table.setObjectName("productProgramTable")
-        self.table.setStyleSheet(TABLE_STYLE)
+        self.table.setStyleSheet(stylesheet(TABLE_STYLE))
         self.table.setAlternatingRowColors(True)
-        self.table.setHorizontalHeaderLabels(["WAV通道", "通道名称", "信号类型", "硬件通道", ""])
-        self.table.horizontalHeaderItem(4).setToolTip("移除通道")
+        self.table.setHorizontalHeaderLabels([tr('WAV通道'), tr('通道名称'), tr('信号类型'), tr('硬件通道'), ""])
+        self.table.horizontalHeaderItem(4).setToolTip(tr('移除通道'))
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
         self.table.setColumnWidth(4, 46)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
@@ -56,7 +60,7 @@ class StationEditor(QWidget):
         layout.setSpacing(9)
         bar = QHBoxLayout()
         bar.setSpacing(10)
-        bar.addWidget(QLabel("工位数量："))
+        bar.addWidget(QLabel(tr('工位数量：')))
         bar.addWidget(self.count)
         bar.addWidget(self.scroll, 1)
         layout.addLayout(bar)
@@ -91,43 +95,51 @@ class StationEditor(QWidget):
             return
         old = len(self.project["stations"])
         if count < old and QMessageBox.question(
-                self, "减少工位", f"移除最后 {old-count} 个工位及其通道映射，并清理工况中的工位引用。工况本身保留。",
+                self, tr('减少工位'), tr('移除最后 {value0} 个工位及其通道映射，并清理工况中的工位引用。工况本身保留。').format(value0=old - count),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             self.count.blockSignals(True)
             self.count.setValue(old)
             self.count.blockSignals(False)
             return
         resize_stations(self.project, count)
+        for number, station in enumerate(self.project["stations"][old:], start=old + 1):
+            station["station_name"] = tr('工位{value0}').format(value0=number)
         self.set_project(self.project)
         self.changed.emit()
 
     def _rename(self, index, name):
-        if not self.loading:
-            self.project["stations"][index]["station_name"] = name
-            self._show_station(index)
-            self.changed.emit()
+        if self.loading or self.project["stations"][index]["station_name"] == name:
+            return
+        self.project["stations"][index]["station_name"] = name
+        self.tabs.setTabText(index, name)
+        if index == self.tabs.currentIndex():
+            self._set_mapping_title(name)
+        self.changed.emit()
+
+    def _set_mapping_title(self, name):
+        self.title.setText(tr('{value0} · 通道映射').format(value0=name))
 
     def _show_station(self, index):
         if self.loading or self.project is None or index < 0:
             return
         station = self.project["stations"][index]
-        self.title.setText(f"{station['station_name']} · 通道映射")
+        self._set_mapping_title(station['station_name'])
         self.table.setRowCount(0)
         self._hardware_state = self.hardware_provider()
         for row, channel in enumerate(station["channels"]):
             self.table.insertRow(row)
-            item = QTableWidgetItem(f"第 {row+1} 通道")
+            item = QTableWidgetItem(tr('第 {value0} 通道').format(value0=row + 1))
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
             self.table.setItem(row, 0, item)
             name = QLineEdit(channel["channel_name"])
-            name.setStyleSheet(CONTROL_STYLE)
+            name.setStyleSheet(stylesheet(CONTROL_STYLE))
             name.textEdited.connect(lambda value, c=channel: self._set(c, "channel_name", value))
             self._set_cell_control(row, 1, name)
             signal = QComboBox()
-            signal.setStyleSheet(SELECTOR_STYLE)
-            signal.addItem("请选择信号类型", "")
+            signal.setStyleSheet(stylesheet(SELECTOR_STYLE))
+            signal.addItem(tr('请选择信号类型'), "")
             for key, label in SIGNAL_TYPES.items():
-                signal.addItem(label, key)
+                signal.addItem(tr(label), key)
             signal.setCurrentIndex(signal.findData(channel["signal_type"]))
             signal.currentIndexChanged.connect(lambda _, c=channel, combo=signal: self._set(c, "signal_type", combo.currentData()))
             self._set_cell_control(row, 2, signal)
@@ -144,12 +156,12 @@ class StationEditor(QWidget):
             remove.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/main_window_pic/close.svg"))
             remove.setIconSize(QSize(12, 12))
             remove.setFixedWidth(28)
-            remove.setToolTip(f"移除此通道：WAV 第 {row + 1} 通道")
+            remove.setToolTip(tr('移除此通道：WAV 第 {value0} 通道').format(value0=row + 1))
             if len(station["channels"]) == 1:
                 remove.setEnabled(False)
-                remove.setToolTip("每个工位至少保留一个通道")
-            remove.setAccessibleName(f"移除 WAV 第 {row + 1} 通道")
-            remove.setStyleSheet(REMOVE_BUTTON_STYLE)
+                remove.setToolTip(tr('每个工位至少保留一个通道'))
+            remove.setAccessibleName(tr('移除 WAV 第 {value0} 通道').format(value0=row + 1))
+            remove.setStyleSheet(stylesheet(REMOVE_BUTTON_STYLE))
             remove.clicked.connect(lambda _, r=row: self._remove(r))
             self._set_cell_control(row, 4, remove)
         self._update_hardware_hint()
@@ -159,6 +171,30 @@ class StationEditor(QWidget):
             + visible_rows * self.table.verticalHeader().defaultSectionSize()
             + 2 * self.table.frameWidth()
         )
+        self._fit_signal_type_column()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit_signal_type_column()
+
+    def _fit_signal_type_column(self):
+        # Measure after the parent theme is applied, including the arrow and padding.
+        width = 180
+        for row in range(self.table.rowCount()):
+            cell = self.table.cellWidget(row, 2)
+            combo = cell.findChild(QComboBox)
+            combo.ensurePolished()
+            option = QStyleOptionComboBox()
+            combo.initStyleOption(option)
+            text_rect = combo.style().subControlRect(
+                QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, combo)
+            text_width = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i))
+                             for i in range(combo.count()))
+            margins = cell.layout().contentsMargins()
+            cell_inset = max(0, self.table.columnWidth(2) - cell.width())
+            width = max(width, text_width + combo.width() - text_rect.width()
+                        + margins.left() + margins.right() + cell_inset + 2)
+        self.table.setColumnWidth(2, width)
 
     def _set_cell_control(self, row, column, control):
         cell = QWidget()
@@ -178,9 +214,9 @@ class StationEditor(QWidget):
     def _update_hardware_hint(self):
         station = self.project["stations"][self.tabs.currentIndex()]
         state = self._hardware_state
-        status = {"ready": "就绪", "preparing": "正在准备", "unavailable": "设备不可用",
-                  "unselected": "未选择输入设备", "closed": "应用正在退出"}[state.status]
-        self.current_device_label.setText(f"当前录制设备：{state.device_name or '—'}（{status}）")
+        status = {"ready": tr("就绪"), "preparing": tr("正在准备"), "unavailable": tr("设备不可用"),
+                  "unselected": tr("未选择输入设备"), "closed": tr("应用正在退出")}[state.status]
+        self.current_device_label.setText(tr('当前录制设备：{device}（{status}）').format(device=state.device_name or '—', status=status))
         self.current_device_label.setToolTip(state.detail)
         affected = []
         reasons = set()
@@ -196,18 +232,18 @@ class StationEditor(QWidget):
         if len(affected) > 3:
             names += f" 等 {len(affected)} 个通道"
         if state.status != "ready":
-            message = f"{names} 的硬件通道暂时无法确认。"
+            message = tr("{names} 的硬件通道暂时无法确认。").format(names=names)
         else:
             if reasons == {"未选用"}:
-                message = f"{names} 绑定了其他设备。"
+                message = tr("{names} 绑定了其他设备。").format(names=names)
             elif reasons == {"通道未勾选或不可用"}:
-                message = f"{names} 绑定的输入通道当前不可用。"
+                message = tr("{names} 绑定的输入通道当前不可用。").format(names=names)
             else:
-                message = f"{names} 的硬件通道需要重新确认。"
+                message = tr("{names} 的硬件通道需要重新确认。").format(names=names)
             if state.channels:
-                message += "请在下表的“硬件通道”列重新选择输入。"
+                message += tr("请在下表的“硬件通道”列重新选择输入。")
             else:
-                message += "当前设备没有可选输入。"
+                message += tr("当前设备没有可选输入。")
         self.hardware_hint.setText(message)
 
     def _populate_hardware(self, combo, channel):
@@ -215,19 +251,21 @@ class StationEditor(QWidget):
         with QSignalBlocker(combo):
             combo.hidePopup()
             combo.clear()
-            combo.addItem("请选择硬件通道", {"device_ref": "", "physical_channel_index": 0})
+            combo.addItem(tr("请选择硬件通道"), {"device_ref": "", "physical_channel_index": 0})
             for entry in self._hardware_state.hardware_channels():
-                combo.addItem(entry["label"], {key: value for key, value in entry.items() if key != "label"})
-                combo.setItemData(combo.count() - 1, entry["label"], Qt.ToolTipRole)
+                label = hardware_channel_label(entry["label"], entry["physical_channel_index"])
+                combo.addItem(label, {key: value for key, value in entry.items() if key != "label"})
+                combo.setItemData(combo.count() - 1, label, Qt.ToolTipRole)
             hw = channel["hardware_channel"]
             selected = 0 if not hw["device_ref"] else -1
             if self._hardware_state.matches(hw["device_ref"]):
                 selected = next((i for i in range(1, combo.count())
                                  if combo.itemData(i)["physical_channel_index"] == hw["physical_channel_index"]), -1)
             if selected < 0:
-                name = hw.get("device_name", "设备名称未保存")
+                name = hw.get("device_name", tr("设备名称未保存"))
                 status = self._hardware_state.binding_status(hw)
-                label = f"{name} / 输入通道 {hw['physical_channel_index'] + 1}"
+                label = tr("{device} / 输入通道 {number}").format(
+                    device=name, number=hw["physical_channel_index"] + 1)
                 combo.addItem(f"{label}（{status}）" if status else label, hw.copy())
                 selected = combo.count() - 1
                 combo.model().item(selected).setEnabled(False)
@@ -263,19 +301,19 @@ class StationEditor(QWidget):
         has_queue = any(station["station_id"] in c["applicable_station_ids"] and c["test_queue"]
                         for c in self.project["conditions"])
         channel = station["channels"][row]
-        message = f"移除“{station['station_name']}”的 {channel['channel_name']}（WAV 第 {row + 1} 通道）？"
+        message = tr('移除“{value0}”的 {value1}（WAV 第 {value2} 通道）？').format(value0=station['station_name'], value1=channel['channel_name'], value2=row + 1)
         if row == len(station["channels"]) - 1:
             impact = ""
         else:
-            impact = "后续 WAV 通道序号将前移一位。"
+            impact = tr('后续 WAV 通道序号将前移一位。')
         if has_queue:
-            impact = (impact + "\n" if impact else "") + "移除后，请检查测试队列的通道选择。"
+            impact = (impact + "\n" if impact else "") + tr('移除后，请检查测试队列的通道选择。')
         prompt = ConfirmationMessageBox(
-            self, "移除通道", message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            self, tr('移除通道'), message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         prompt.setTextFormat(Qt.PlainText)
         prompt.setInformativeText(impact)
-        prompt.button(QMessageBox.Yes).setText("移除通道")
+        prompt.button(QMessageBox.Yes).setText(tr('移除通道'))
         result = prompt.exec_()
         prompt.deleteLater()
         if result != QMessageBox.Yes:

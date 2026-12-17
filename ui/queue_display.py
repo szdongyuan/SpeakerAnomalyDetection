@@ -4,6 +4,7 @@ import os
 
 from base.sequence_queue_references import queue_path_key
 from consts.running_consts import DEFAULT_DIR
+from ui.i18n import tr
 
 
 def is_default_queue_path(path):
@@ -12,7 +13,7 @@ def is_default_queue_path(path):
 
 
 def queue_display_name(name, path):
-    return "默认配置" if is_default_queue_path(path) else name
+    return tr("默认配置") if is_default_queue_path(path) else name
 
 
 def queue_display_options(catalog, names, current_queue):

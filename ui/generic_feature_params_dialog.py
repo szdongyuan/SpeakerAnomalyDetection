@@ -1,13 +1,15 @@
+
 from PyQt5.QtGui import QIntValidator, QDoubleValidator
 from PyQt5.QtWidgets import QLineEdit, QFormLayout, QVBoxLayout, QPushButton, QHBoxLayout
 
+from ui.i18n import tr
 from ui.config_dialog_base import ConfigDialogBase
 
 
 class GenericFeatureParamsDialog(ConfigDialogBase):
     def __init__(self, param_definitions, current_values):
         super().__init__()
-        self.setWindowTitle("特征参数配置")
+        self.setWindowTitle(tr('特征参数配置'))
         self.param_definitions = param_definitions
         self.current_values = current_values
         self.editors = {}
@@ -15,7 +17,7 @@ class GenericFeatureParamsDialog(ConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("特征参数配置")
+        self.setWindowTitle(tr('特征参数配置'))
 
         self.main_layout = QVBoxLayout()
         form_layout = QFormLayout()
@@ -42,8 +44,8 @@ class GenericFeatureParamsDialog(ConfigDialogBase):
 
     def create_button(self):
         button_layout = QHBoxLayout()
-        ok_button = QPushButton("确认")
-        cancel_button = QPushButton("取消")
+        ok_button = QPushButton(tr('确认'))
+        cancel_button = QPushButton(tr('取消'))
         ok_button.clicked.connect(self.accept)
         cancel_button.clicked.connect(self.reject)
         button_layout.addWidget(cancel_button)

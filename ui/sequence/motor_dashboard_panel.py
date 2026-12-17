@@ -1,5 +1,6 @@
 """Station display above a summary that stays visible during station scrolling."""
 
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
@@ -15,7 +16,7 @@ class MotorDashboardPanel(QWidget):
         super().__init__(parent)
         self.setObjectName("motorDashboardPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(MOTOR_DASHBOARD_PANEL_STYLE)
+        self.setStyleSheet(stylesheet(MOTOR_DASHBOARD_PANEL_STYLE))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

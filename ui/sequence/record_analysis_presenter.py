@@ -1,5 +1,6 @@
 """Local item/channel selection and rendering of detached result models."""
 
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer, render_waveform
 from ui.sequence.record_analysis_results import build_record_analysis_results
 
@@ -34,7 +35,7 @@ class RecordAnalysisPresenter:
         if self._load_waveform is not None:
             self.dialog.add_waveform_item()
         if not items:
-            self.show_status('当前工况未配置分析项')
+            self.show_status(Status.CONDITION_NOT_CONFIGURED)
 
     def enable_waveform(self, load):
         self._load_waveform = load
@@ -59,10 +60,10 @@ class RecordAnalysisPresenter:
         waveform = self._waveform
         self.dialog.set_retry_available(bool(self._waveform_error), waveform=True)
         if self._waveform_error:
-            self.dialog.show_status('无法显示波形', self._waveform_error)
+            self.dialog.show_status(Status.WAVEFORM_UNAVAILABLE, self._waveform_error)
             return
         if waveform is None:
-            self.dialog.show_status('正在读取波形…')
+            self.dialog.show_status(Status.LOADING_WAVEFORM)
             return
         self.dialog.show_status(f'{waveform.sample_rate} Hz  ·  {len(waveform.times) / waveform.sample_rate:g} s')
         self.dialog.set_channels(waveform.channels, self.selected_channel, allow_all=len(waveform.channels) > 1)

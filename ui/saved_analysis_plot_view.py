@@ -8,6 +8,7 @@ from PyQt5.QtCore import QObject, Qt, pyqtSlot
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from base.analysis_curve_style import resolve_curve_colors
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting import renderers
@@ -49,7 +50,7 @@ class SavedAnalysisPlotView(QScrollArea):
         self._header_layout = QHBoxLayout(self._header)
         self._header_layout.setContentsMargins(0, 0, 10, 0)
         self._header_layout.setSpacing(12)
-        self.limits_check = QCheckBox('显示限值', self._header)
+        self.limits_check = QCheckBox(tr('显示限值'), self._header)
         self.limits_check.setStyleSheet(
             'QCheckBox { font-size: 12px; color: #64748b; spacing: 6px; }'
             'QCheckBox:disabled { color: #a0a0a0; }'
