@@ -10,6 +10,7 @@ from PyQt5.QtNetwork import QHostAddress, QTcpSocket
 from PyQt5.QtTest import QTest
 
 from base.recording_process_protocol import RecordingCaptureTiming
+from base.workbench_analysis_config import AnalysisTestQueue
 from base.workbench_config_values import WorkbenchExecution
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
 from unit_test.ui.test_motor_workbench_controller import (
@@ -18,6 +19,7 @@ from unit_test.ui.test_motor_workbench_controller import (
 from unit_test.ui.test_plc_tcp_service import Client
 from unit_test.ui.test_workbench_full_cycle import Timer
 from unit_test.ui.test_workbench_round_counter_integration import rounds
+from unit_test.ui.test_workbench_result_state import instance
 from unit_test.ui.test_workbench_result_sync import result_event
 
 
@@ -238,15 +240,23 @@ def test_missing_station_rejected_before_capture(plc):
     assert not plc.controller.plc_initialize()[0]
 
 
-def test_analysis_failure_before_reverse_ends_round(plc, rounds):
+def test_analysis_failure_before_reverse_still_allows_reverse(plc, rounds):
+    configure_stations(plc, 1)
     start(plc)
     capture(plc, 0)
     plc.complete()
     task = rounds.service.submissions[0]['tasks'][0]
     rounds.service.events.append(result_event(task, failed=True))
     plc.controller.poll_analysis_events()
-    assert [item['type'] for item in plc.events] == ['forward_complete', 'plc_error']
-    assert not plc.controller.plc_start('reverse', 'r1')[0]
+    assert [item['type'] for item in plc.events] == ['forward_complete']
+    assert plc.controller.plc_start('reverse', 'r1')[0]
+    capture(plc, 1)
+    plc.complete()
+    deliver_results(rounds, rounds.service.submissions[-1])
+    plc.controller.poll_analysis_events()
+    station, = plc.events[-1]['stations']
+    assert station['forward'] == station['result'] == 'NG' and station['forward_spl'] is None
+    assert station['reverse'] == 'OK' and station['reverse_spl'] == 60.
     assert plc.controller.plc_start('forward', 'r2')[0]
 
 
@@ -274,13 +284,15 @@ def finish_recordings(w, rounds, rid):
 
 
 @pytest.mark.parametrize('failure_first', [True, False])
-def test_invalid_round_discards_all_stations_then_retries(plc, rounds, failure_first):
+def test_unjudged_station_keeps_internal_label_and_does_not_cancel_round(plc, rounds, failure_first):
     w, c = plc, plc.controller
     configure_stations(w, 2)
     c._recording = replace(c._recording, read_station_sn_codes=lambda: ('A1', 'A2', '', ''))
     assert c.plc_initialize()[0]
     day = rounds.clock.value.date()
     daily = []
+    jobs = []
+    c.bind_audio_label_sync(jobs.append)
     c.bind_result_summary(lambda records, date: daily.append(records))
     finish_recordings(w, rounds, 'r1')
     events = rounds.service.events
@@ -291,32 +303,35 @@ def test_invalid_round_discards_all_stations_then_retries(plc, rounds, failure_f
     c.poll_analysis_events()
     assert not c._result_state.records_for(day)
     rounds.assert_number(1)
-    if not failure_first:
-        rounds.service.events.append(last)
-        c.poll_analysis_events()
-    assert [e['type'] for e in w.events] == ['forward_complete', 'plc_error']
+    assert [e['type'] for e in w.events] == ['forward_complete']
     assert not any(daily)
-    rounds.assert_number(1)
+    rounds.service.events.append(last)
+    c.poll_analysis_events()
+    assert [e['type'] for e in w.events] == ['forward_complete', 'plc_results']
+    results = w.events[-1]
+    assert results['request_id'] == 'r1'
+    assert [s['result'] for s in results['stations']] == ['OK', 'NG']
+    assert results['stations'][1]['reverse_spl'] is None
+    assert sorted(job.label for job in jobs) == ['OK'] * 3 + ['not_labeled']
+    assert {r['station_id']: r['result'] for r in daily[-1]} == {1: 'OK', 2: '结果不完整'}
+    assert c._station_panel.get_station_data(2)['reverse'] == '结果不完整'
+    rounds.assert_number(2)
     assert not w.states[-1][0]
-    for i in (1, 2):
-        data = c._station_panel.get_station_data(i)
-        assert (data['forward'], data['reverse'], data['result']) == ('--', '--', '测试异常')
-        assert c._plot_grid._headers[i - 1].property('stationResult') == '测试异常'
     assert not c.plc_start('reverse', 'r1')[0]
     finish_recordings(w, rounds, 'r2')
-    assert w.requests[-1].station_group.stations[0].filename.endswith('_M-02_1_SN-A1.wav')
-    if failure_first:
-        rounds.service.events.insert(0, last)
+    assert w.requests[-1].station_group.stations[0].filename.endswith('_M-02_2_SN-A1.wav')
+    rounds.service.events.insert(0, last)
     rounds.service.events[-1]['payload']['instance_results'][0]['judgement'] = 'NG'
     c.poll_analysis_events()
-    assert [record['result'] for record in daily[-1]] == ['OK', 'NG']
+    assert len(daily[-1]) == 4
+    assert [record['result'] for record in daily[-1][-2:]] == ['OK', 'NG']
     assert [e['type'] for e in w.events] == [
-        'forward_complete', 'plc_error', 'forward_complete', 'plc_results']
-    rounds.assert_number(2)
+        'forward_complete', 'plc_results', 'forward_complete', 'plc_results']
+    rounds.assert_number(3)
 
 
 @pytest.mark.parametrize('failure', ['conflict', 'missing_spl', 'abort', 'disconnect'])
-def test_invalid_final_result_clears_early_ok(plc, rounds, failure):
+def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, failure):
     w, c = plc, plc.controller
     configure_stations(w, 1)
     assert c.plc_initialize()[0]
@@ -335,13 +350,44 @@ def test_invalid_final_result_clears_early_ok(plc, rounds, failure):
         last['payload']['instance_results'][0]['metrics'] = {}
     rounds.service.events.append(last)
     c.poll_analysis_events()
-    assert c._station_panel.get_station_data(1)['result'] != 'OK'
-    assert not c._result_state.records_for(rounds.clock.value.date())
-    rounds.assert_number(1)
+    records = c._result_state.records_for(rounds.clock.value.date())
+    if failure in ('abort', 'disconnect'):
+        assert c._station_panel.get_station_data(1)['result'] != 'OK'
+        assert not records
+        assert [e['type'] for e in w.events] == ['forward_complete']
+        rounds.assert_number(1)
+    else:
+        station, = w.events[-1]['stations']
+        assert station['result'] == station['reverse'] == ('NG' if failure == 'conflict' else 'OK')
+        assert station['reverse_spl'] == (60. if failure == 'conflict' else None)
+        assert len(records) == 1
+        rounds.assert_number(2)
     if failure == 'disconnect':
         assert not c.plc_start('forward', 'r2')[0]
         assert c.plc_initialize()[0]
     assert c.plc_start('forward', 'r2')[0]
+
+
+def test_optional_spl_failure_preserves_other_required_judgement(plc, rounds):
+    queue = AnalysisTestQueue('wav', {
+        'display_sequence': ['SPL', 'SHRP'],
+        'SPL': {'type': 'SPL', 'analysis_channels': [0]},
+        'SHRP': {'type': 'SHRP', 'analysis_channels': [0], 'limit_checked': True,
+                 'limit_metric': 's_max_acum', 'scalar_upper_enabled': True, 'scalar_upper_value': 3.0},
+    })
+    plc.config = configuration_with(plc.config, test_queues={'queue-a': queue})
+    configure_stations(plc, 1)
+    assert plc.controller.plc_initialize()[0]
+    finish_recordings(plc, rounds, 'r1')
+    for event in rounds.service.events:
+        event['payload']['instance_results'] = [
+            instance(judgement=None, execution_status='分析失败'),
+            instance('SHRP', 'SHRP', 'OK', metrics={'s_max_acum': 1.0}),
+        ]
+    plc.controller.poll_analysis_events()
+    station, = plc.events[-1]['stations']
+    assert station['forward'] == station['reverse'] == station['result'] == 'OK'
+    assert station['forward_spl'] is None and station['reverse_spl'] is None
 
 
 def wait_until(predicate):
@@ -386,7 +432,8 @@ def test_station_count_change_requires_init_before_sn_validation(plc):
 
 
 @pytest.mark.parametrize('count', [1, 2, 3, 4])
-def test_live_tcp_handoff_and_disconnect(plc, rounds, count):
+@pytest.mark.parametrize('failed_forward', [False, True])
+def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
     w = plc
     c = w.controller
     configure_stations(w, count)
@@ -456,9 +503,17 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count):
         for batch in rounds.service.submissions:
             assert len(batch['tasks']) == count
             deliver_results(rounds, batch)
+        if failed_forward:
+            # Reverse was archived first. The last batch belongs to forward.
+            task = rounds.service.submissions[-1]['tasks'][-1]
+            rounds.service.events[-1] = result_event(task, failed=True)
         c.poll_analysis_events()
         results = receive(owner)
         assert results['type'] == 'plc_results' and len(results['stations']) == count
+        assert results['stations'][-1]['result'] == ('NG' if failed_forward else 'OK')
+        assert results['stations'][-1]['forward_spl'] == (None if failed_forward else 60.)
+        assert results['stations'][-1]['reverse_spl'] == 60.
+        assert all(station['result'] == 'OK' for station in results['stations'][:-1])
         assert not w.states[-1][0]
         send(owner, 'start_forward', 'r2', sn_codes=codes)
         assert receive(owner)['success']
