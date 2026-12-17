@@ -5,13 +5,14 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from .runtime_protocol import (
-    RunTask, StopWorker, WorkerEvent, failed_task, runtime_error,
+    PrepareModels, RunTask, StopWorker, WorkerEvent, failed_task, runtime_error,
 )
 
 
 def analysis_worker_main(connection, station_id, generation):
     logger = logging.getLogger(__name__)
     save_executor = None
+    models = None
 
     def emit(kind, task_id=None, payload=None):
         connection.send(WorkerEvent(
@@ -36,12 +37,20 @@ def analysis_worker_main(connection, station_id, generation):
                 raise ValueError("Task station does not match worker station")
             emit("task_started", task.task_id)
             try:
-                result = execute_task(
-                    task, save_executor=save_executor,
-                    on_judgement_ready=lambda payload: emit("judgement_ready", task.task_id, payload),
-                    on_item_result=(lambda payload: emit("item_result", task.task_id, payload))
-                    if task.stream_item_results else None,
-                )
+                preparing = isinstance(task, PrepareModels)
+                if models is None and (preparing or any(i.analysis_type == "AI" for i in task.instances)):
+                    from base.ai.workbench_inference import StationModels
+                    models = StationModels()
+                if preparing:
+                    models.prepare(task.models, task.model_root)
+                    result = {"task_id": task.task_id, "station_id": station_id, "condition_id": "", "error": None}
+                else:
+                    result = execute_task(
+                        task, save_executor=save_executor, ai_models=models,
+                        on_judgement_ready=lambda payload: emit("judgement_ready", task.task_id, payload),
+                        on_item_result=(lambda payload: emit("item_result", task.task_id, payload))
+                        if task.stream_item_results else None,
+                    )
             except Exception as error:
                 # Last boundary around the executor, not a silent retry.
                 logger.exception("Unhandled analysis task failure: %s", task.task_id)
@@ -65,4 +74,6 @@ def analysis_worker_main(connection, station_id, generation):
     finally:
         if save_executor is not None:
             save_executor.shutdown(wait=True)
+        if models is not None:
+            models.close()
         connection.close()

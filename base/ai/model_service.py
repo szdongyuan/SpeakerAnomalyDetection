@@ -57,10 +57,11 @@ class AiModelService:
                 continue
             directory = self.managed_root / record.model_id
             if (self.model_root / record.model_path).resolve() == directory / "model.onnx":
-                directory = self._managed_directory(record.model_id)
+                directory = self.managed_directory(record.model_id)
                 (directory / "validation.json").unlink(missing_ok=True)
 
-    def _managed_directory(self, model_id):
+    def managed_directory(self, model_id):
+        """Resolve a managed ID without trusting paths from queue files."""
         if not re.fullmatch(r"[0-9a-f]{32}", model_id):
             raise AiModelError("registry_write", "受管模型 ID 格式无效")
         path = self.managed_root / model_id
@@ -75,7 +76,7 @@ class AiModelService:
         for journal in self.managed_root.glob("*.operation.json"):
             operation = read_json(journal)
             model_id = operation["model_id"]
-            target = self._managed_directory(model_id)
+            target = self.managed_directory(model_id)
             temporary = self.managed_root / f".{model_id}.pending"
             trash = self.managed_root / f".{model_id}.deleted"
             for path in (temporary, trash):
@@ -134,6 +135,12 @@ class AiModelService:
                 existing = self.package_for(record.model_id)
             except (AiModelError, OSError) as error:
                 if self._matches_damaged_model(record, package):
+                    references = self.usage(record.model_id)
+                    if references:
+                        raise AiModelError(
+                            "package_validate",
+                            f"模型文件或配置不可用。请先在队列「{'、'.join(references)}」中取消引用，再删除模型并重新导入。",
+                        ) from error
                     raise AiModelError(
                         "package_validate", f"模型「{record.model_name}」的文件或配置不可用，请先删除该模型登记后重新导入"
                     ) from error
@@ -144,7 +151,7 @@ class AiModelService:
                     raise AiModelError("package_validate", "同一模型版本内容不同，请使用新的版本号")
                 return {"model_id": record.model_id, "duplicate": True}
         model_id = uuid4().hex
-        target = self._managed_directory(model_id)
+        target = self.managed_directory(model_id)
         temporary = self.managed_root / f".{model_id}.pending"
         journal = self.managed_root / f"{model_id}.operation.json"
         write_json(journal, {"kind": "import", "model_id": model_id})
@@ -168,15 +175,17 @@ class AiModelService:
             progress("正在保存模型登记…")
             temporary.rename(target)
             with closing(sqlite3.connect(self.database_path)) as db, db:
-                db.execute(
+                inserted = db.execute(
                     "INSERT INTO training_model_table "
                     "(model_id,model_name,model_path,config_path,input_dim,output_dim,accuracy,update_date,model_description) "
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(model_name) DO NOTHING",
                     (model_id, copied.name, str((target / "model.onnx").relative_to(self.model_root)),
                      str((target / copied.filenames[0]).relative_to(self.model_root)),
                      str(copied.manifest["input"]["shape"]), copied.manifest["output"]["shape"][-1],
                      None, datetime.now().isoformat(timespec="seconds"), ""),
                 )
+                if inserted.rowcount == 0:
+                    raise AiModelError("registry_write", "已存在同名模型，请修改模型名称后重新导入。")
         finally:
             if runtime is not None:
                 runtime.close()
@@ -233,7 +242,7 @@ class AiModelService:
         managed = self.is_managed_copy(record)
         journal = None
         if managed:
-            target = self._managed_directory(model_id)
+            target = self.managed_directory(model_id)
             journal = self.managed_root / f"{model_id}.operation.json"
             write_json(journal, {"kind": "delete", "model_id": model_id})
             if target.exists():

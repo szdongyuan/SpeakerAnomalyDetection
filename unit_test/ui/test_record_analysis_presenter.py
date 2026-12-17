@@ -72,7 +72,7 @@ def test_detail_states_judgement_even_when_outputs_are_hidden(qt_app, real_resul
     ('SPL', {'limit_checked': False, 'show_overall_spl': True}, '未判定', ''),
     ('Spec', {}, '未判定', ''),
     ('FFT', {'limit_checked': True, 'limit_mode': 'csv'}, '判定失败', 'CSV'),
-    ('AI', {'analyse_model_name': 'example'}, '未判定', '尚未开放'),
+    ('AI', {'analyse_model_name': 'example'}, '未判定', '确认模型版本'),
     ('RSC', {}, '未判定', '不支持'), ('LP', {}, '未判定', '不支持'),
 ])
 def test_detail_without_completed_judgement(qt_app, real_results, kind, params, status, reason):

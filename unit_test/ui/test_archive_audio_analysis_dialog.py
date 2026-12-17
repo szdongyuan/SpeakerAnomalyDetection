@@ -69,6 +69,38 @@ def view(qapp, tmp_path):
     close_view(dialog)
 
 
+@pytest.mark.parametrize("verdict,score,condition,display,limit", [
+    ("NG", "0.4123456789", "OK 概率 ≥ 0.5", "41.23%", "OK 概率 ≥ 50.00%"),
+    ("OK", "0.507541239", "OK 概率 ≥ 0.5", "50.75%", "OK 概率 ≥ 50.00%"),
+    ("NG", "0.4999997615814209", "OK 概率 ≥ 0.5", "<50.00%", "OK 概率 ≥ 50.00%"),
+    ("NG", "0.5000002384185791", "决策分数 ≤ 0.5", ">0.50", "决策分数 ≤ 0.5"),
+    ("OK", "0.5", "OK 概率 ≥ 0.5", "50.00%", "OK 概率 ≥ 50.00%"),
+    ("OK", "0.699999988079071", "OK 概率 ≥ 0.7", "70.00%", "OK 概率 ≥ 70.00%"),
+    ("NG", "0.800000011920929", "OK 概率 > 0.8", "80.00%", "OK 概率 > 80.00%"),
+    ("OK", "0.8", "OK 得票率 ≥ 0.75001", "80.00%", "OK 得票率 ≥ 75.001%"),
+    ("NG", "1000001.0", "OK 票数 ≥ 1000002（共 2000000 票）", "1000001", "OK 票数 ≥ 1000002（共 2000000 票）"),
+    ("未判定：缺少标定信息", "", "", "—", "—"),
+])
+def test_ai_summary_shows_one_row_and_no_diagnostic_list(qapp, tmp_path, verdict, score, condition, display, limit):
+    wav, _, data = recording(tmp_path)
+    header = ["通道", "判定结果", "模型名称", "分数", "通过条件"]
+    write_csv(data / "AI_分析_1_AI判定汇总.csv", [header, ["CH1", verdict, "电机模型", score, condition]])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        wait_until(lambda: dialog.ai_table.isVisible())
+        table = dialog.ai_table
+        assert table.rowCount() == 2 and table.columnCount() == 5
+        assert [table.item(0, i).text() for i in range(5)] == header
+        assert [table.item(1, i).text() for i in range(5)] == [
+            "CH1", verdict if score else "未判定", "电机模型", display, limit,
+        ]
+        assert not dialog.scalar_area.isVisible()
+        assert dialog.ai_error.text() == ("" if score else "缺少标定信息")
+    finally:
+        close_view(dialog)
+
+
 def test_default_channels_segments_scalars_only_and_zoom(view):
     dialog, _ = view
     assert dialog.item_combo.currentText() == "声压级"

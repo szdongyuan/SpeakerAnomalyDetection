@@ -7,9 +7,10 @@ from PyQt5.QtGui import QColor, QDesktopServices, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView, QComboBox, QFrame, QGraphicsScene, QGraphicsView, QHBoxLayout, QHeaderView, QLabel,
     QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QStyle, QVBoxLayout,
-    QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+    QStyledItemDelegate, QTableWidget, QTableWidgetItem, QWidget,
 )
 
+from base.ai.result_summary import AI_HEADER, archived_score_and_condition
 from base.audio_analysis_result_source import item_channels
 from base.analysis_display_format import format_analysis_measurement
 from base.saved_analysis_models import SAVED_SOUND_QUALITY_ANALYSES as SOUND_QUALITY_ANALYSES
@@ -233,6 +234,17 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.stack.addWidget(self.image_view)
         self.plot_view = SavedAnalysisPlotView()
         self.stack.addWidget(self.plot_view)
+        self.ai_page = QWidget()
+        ai_layout = QVBoxLayout(self.ai_page)
+        ai_layout.setContentsMargins(0, 0, 0, 0)
+        self.ai_table = SegmentSummaryTable()
+        ai_layout.addWidget(self.ai_table)
+        self.ai_error = QLabel()
+        self.ai_error.setTextFormat(Qt.PlainText)
+        self.ai_error.setWordWrap(True)
+        ai_layout.addWidget(self.ai_error)
+        ai_layout.addStretch()
+        self.stack.addWidget(self.ai_page)
         layout.addWidget(self.stack, 1)
         self.scalar_label = QLabel()
         self.scalar_label.setContentsMargins(6, 4, 6, 4)
@@ -441,9 +453,16 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.fit_button.setVisible(image_mode)
         self.original_button.setVisible(image_mode)
         self._update_navigation()
+        ai = bool(self.scalars and getattr(self.scalars[0], "judgement_scope", "") == "AI 判定")
         if image_mode:
-            self.source_label.setText("历史图片 · 下方摘要来自 CSV" if self.scalars else "历史图片")
+            self.source_label.setText("历史图片 · 下方摘要来自 CSV" if self.scalars and not ai else "历史图片")
             self._load_image()
+            return
+        if ai:
+            self.image_view.clear_image()
+            self.restore_button.hide()
+            self.limits_check.hide()
+            self.stack.setCurrentWidget(self.ai_page)
             return
         if self._selection is not None and self._selection.curves:
             if self.plot_view.result is not self._selection:
@@ -464,6 +483,14 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         return format_analysis_measurement(float(value.value), analysis_type)
 
     def _show_scalars(self, values):
+        if values and getattr(values[0], "judgement_scope", "") == "AI 判定":
+            self.scalar_area.hide()
+            self.scalar_table.hide()
+            self.ai_table.set_summary([AI_HEADER, self._ai_summary_row(values)], horizontal=True)
+            reason = next((v.value for v in values if v.metric == "错误原因"), "")
+            self.ai_error.setText(reason)
+            self.ai_error.setVisible(bool(reason))
+            return
         segmented = (
             len(values) > 1 and any(value.segment_label for value in values)
             and len({(value.metric, value.unit) for value in values}) == 1
@@ -478,6 +505,15 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.scalar_label.setText(self._scalar_lines(values))
             height = len(self.scalar_label.text().splitlines()) * self.scalar_label.fontMetrics().lineSpacing() + 8
             self.scalar_area.setFixedHeight(min(self._MAX_SCALAR_HEIGHT, max(32, height)))
+
+    @staticmethod
+    def _ai_summary_row(values):
+        fields = {v.metric: v.value for v in values}
+        score, condition = "—", "—"
+        if "分数" in fields:
+            score, condition = archived_score_and_condition(fields["分数"], fields["通过条件"])
+        return (values[0].channel_id, values[0].judgement or "未判定",
+                fields.get("模型名称", "—"), score, condition)
 
     def _scalar_lines(self, values):
         lines = []

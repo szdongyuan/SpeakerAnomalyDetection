@@ -72,6 +72,24 @@ def real_payload(batch_payload, tmp_path):
     return payload
 
 
+def test_model_preparation_failure_is_private_and_retries_on_refresh(tmp_path):
+    service = AnalysisService(model_root=tmp_path)
+    models = (("0" * 32, "0" * 64, "1.0", 48000, 16),)
+    try:
+        ready(service, ["s"])
+        for retry in (False, True):
+            status = service.prepare_models("s", models, retry_failed=retry)
+            assert "正在预热" in status.issue and not status.failed
+            events = pump(service, lambda _: service.station_states["s"]["state"] == "ready")
+            assert all(e["event_type"] == "station_status" for e in events)
+            assert service.pending_task_count == 0
+            status = service.prepare_models("s", models)
+            assert "预热失败" in status.issue and status.failed
+            assert service.station_states["s"]["state"] == "ready"
+    finally:
+        finish(service)
+
+
 def test_four_stations_two_conditions_real_wavs(real_payload):
     service = AnalysisService()
     ids = [s["station_id"] for s in real_payload["stations"]]

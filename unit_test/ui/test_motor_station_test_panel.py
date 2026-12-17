@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
     QTableWidget, QToolTip, QVBoxLayout, QWidget,
 )
 
-from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
+from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME, MOTOR_STATION_STATUS_COLORS
 from ui.sequence.motor_station_test_panel import MotorStationTestPanel
 
 
@@ -101,6 +101,45 @@ def test_new_snapshot_dismisses_visible_tooltip_under_stationary_pointer(panel, 
     finally:
         hide_tip()
         QCursor.setPos(original)
+
+
+def test_ai_score_colors_are_local_and_cleared_on_replacement(panel):
+    panel.show_workbench_stations([("工位1", ["检测", "SPL"])])
+    rows = [["检测", "98.50%", "12.50%"], ["SPL", "53.12 dB(A)", "分析完成"]]
+    panel.show_condition_result(1, ("OK", "NG"), "NG", rows,
+                                ng_ranges={(0, 2): ((0, 6),)}, ok_ranges={(0, 1): ((0, 6),)})
+    view = table(panel)
+    for col, verdict in ((1, "OK"), (2, "NG")):
+        assert view.item(0, col).text() == rows[0][col]
+        assert view.item(0, col).foreground().color() == QColor(MOTOR_STATION_STATUS_COLORS[verdict])
+    neutral = view.item(1, 1).foreground().color()
+    assert neutral == QColor("#293b4d")
+    panel.set_station_cell(1, 0, 2, "分析失败")
+    assert view.item(0, 2).foreground().color() == neutral
+    assert view.item(0, 1).foreground().color() == QColor(MOTOR_STATION_STATUS_COLORS["OK"])
+    panel.set_station_cell(1, 0, 1, "--")
+    assert view.item(0, 1).foreground().color() == neutral
+
+
+def test_multichannel_limits_color_each_reading_and_clear_on_new_round(panel, qt_app, main_ui_font):
+    panel.show_workbench_stations([("工位1", ["SPL"])])
+    text = "CH1: 54.00 dB(A)\nCH2: 62.00 dB(A)"
+    panel.show_condition_result(1, ("NG", "--"), "--", [["SPL", text, "--"]],
+                                ng_ranges={(0, 1): ((text.index("62"), len(text)),)},
+                                ok_ranges={(0, 1): ((5, text.index("\n")),)})
+    header(panel).click()
+    qt_app.processEvents()
+    view = table(panel)
+    cell = view.item(0, 1)
+    assert cell.foreground().color() == QColor("#293b4d")
+    assert [text[a:b] for a, b in cell.data(Qt.UserRole)] == ["62.00 dB(A)"]
+    assert [text[a:b] for a, b in cell.data(Qt.UserRole + 1)] == ["54.00 dB(A)"]
+    image = view.viewport().grab(view.visualItemRect(cell)).toImage()
+    pixels = [image.pixelColor(x, y) for y in range(image.height()) for x in range(image.width())]
+    assert any(c.green() > c.red() + 60 for c in pixels)
+    assert any(c.red() > c.green() + 60 for c in pixels)
+    panel.show_condition_result(1, ("--", "--"), "--", [["SPL", "--", "--"]])
+    assert all(view.item(0, 1).data(role) is None for role in (Qt.UserRole, Qt.UserRole + 1))
 
 
 def test_partial_replacements_invalidate_only_their_result_tips(panel):

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from base.ai.result_summary import AI_HEADER, LEGACY_AI_HEADER, pass_condition
 from base.analysis.storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
 from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
 from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
@@ -23,6 +24,35 @@ def read(path):
     descriptor, _, _ = describe_saved_csv(path)
     assert descriptor is not None
     return read_saved_csv(descriptor)
+
+
+def test_legacy_ai_summary_is_compact_without_rewriting_or_rejudging(tmp_path):
+    data = dict(zip(LEGACY_AI_HEADER, ["1", "CH2", "NG", "", "", "In2", "1", "model", "1.0",
+                                      "0.5", "probability", "gt", "0.5"]))
+    data["模型包摘要"] = "private-metadata"
+    path = write(tmp_path / "item_AI判定汇总.csv", LEGACY_AI_HEADER,
+                 [[data.get(key, "") for key in LEGACY_AI_HEADER]])
+    before = path.read_bytes()
+    result = read(path)
+    assert result.read_ok and path.read_bytes() == before
+    assert [(m.metric, m.value) for m in result.metrics] == [
+        ("模型名称", "model"), ("分数", "0.5"), ("通过条件", "OK 概率 > 0.5"),
+    ]
+    assert all(m.judgement == "NG" and m.channel_id == "CH2" for m in result.metrics)
+    path.write_bytes(before.replace(b"In2", b"In1"))
+    assert not read(path).read_ok
+
+
+@pytest.mark.parametrize("score,condition", [("nan", "OK 概率 ≥ 0.5"), ("0.5", "")])
+def test_ai_summary_rejects_invalid_success(tmp_path, score, condition):
+    path = write(tmp_path / "item_AI判定汇总.csv", AI_HEADER, [["CH1", "OK", "model", score, condition]])
+    assert not read(path).read_ok
+
+
+def test_ai_summary_conditions_use_the_model_score_units():
+    assert pass_condition("vote_count", "ge", 0.55, 10) == "OK 票数 ≥ 6（共 10 票）"
+    assert pass_condition("vote_ratio", "le", 0.3) == "OK 得票率 ≤ 0.3"
+    assert pass_condition("decision", "lt", -0.1) == "决策分数 < -0.1"
 
 
 def test_legacy_summary_preserves_explicit_limit_weighting(tmp_path):

@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-from PyQt5.QtCore import Qt, QModelIndex, QSize
+from PyQt5.QtCore import Qt, QModelIndex, QSize, pyqtSignal
 from PyQt5.QtGui import QIcon, QStandardItemModel, QStandardItem
 from PyQt5.QtWidgets import (
     QDialog,
@@ -118,6 +118,7 @@ def _recording_preview_validation_error(config_data):
 
 
 class AnalysisModelSelect(ConfigDialogBase):
+    queue_committed = pyqtSignal()
 
     def __init__(self, using_config_path, mic=None, speaker=None, mic_channels=None, speaker_channels=None, *, reference_scanner=None, parent_draft_provider=None, confirm_shared_save=None, ve_profile_provider=None,
                  deletion_busy=None, deletion_completed=None, deletion_failed=None, deletion_error=None):
@@ -229,9 +230,12 @@ class AnalysisModelSelect(ConfigDialogBase):
             return "deferred"
         self._saving = True
         try:
+            retry_registration = target_path in self._pending_registration
             result = self._save_queue_once(
                 target_path, explicit=explicit, activate_default=activate_default
             )
+            if result == "saved" or (retry_registration and result == "unchanged"):
+                self.queue_committed.emit()
             if explicit and result in {"saved", "unchanged"}:
                 sequence = next(iter(self.last_persisted_payload[0].values()))
                 notice_key = (
@@ -1307,7 +1311,11 @@ class OptionList(QListView):
 
     def add_config(self, class_name, config_data):
         if class_name in self.config[0].analysis_list:
-            self.config[0].analysis_list[class_name].update(config_data)
+            current = self.config[0].analysis_list[class_name]
+            if current.get("type") == "AI":
+                for field in ("analysis_channels", "model_id", "model_version", "model_digest"):
+                    current.pop(field, None)
+            current.update(config_data)
         else:
             self.config[0].analysis_list[class_name] = config_data
         self._notify_config_changed()

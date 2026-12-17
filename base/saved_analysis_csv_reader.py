@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from base.ai.result_summary import AI_HEADER, LEGACY_AI_HEADER, pass_condition
 from base.analysis_artifact_names import (
     CHANNEL_ARTIFACT_RE, parse_saved_csv_name, split_segment_channel,
 )
@@ -231,7 +232,58 @@ def _metric_columns(descriptor, header):
     return columns
 
 
+def _legacy_ai_summary(data):
+    index = int(data["WAV 列索引（从 0 开始）"])
+    if index < 0 or data["通道"] != f"CH{index + 1}" or data["分析输入"] != f"In{index + 1}":
+        raise ValueError("AI 摘要通道与 WAV 列不一致")
+    verdict, reason = data["判定结果"], data["错误原因"]
+    if data["格式版本"] != "1" or bool(verdict) == bool(reason):
+        raise ValueError("AI 摘要版本或判定无效")
+    if reason:
+        return f"未判定：{reason}", "", ""
+    threshold = _number(data["阈值"], row=2, column="阈值")
+    if not math.isfinite(threshold):
+        raise ValueError("AI 阈值无效")
+    condition = pass_condition(data["分数类型"], data["比较符"], threshold, data["总票数"])
+    return verdict, data["OK 分数"], condition
+
+
+def _read_ai_summary(descriptor, header, reader, cancel_requested):
+    if tuple(header) not in (AI_HEADER, LEGACY_AI_HEADER):
+        raise ValueError("AI 摘要表头不匹配")
+    rows = _rows(reader, header, cancel_requested)
+    _, row = next(rows, (0, []))
+    if not row or next(rows, None) is not None:
+        raise ValueError("AI 摘要记录数无效")
+    data = dict(zip(header, row))
+    _, channel, label = saved_channel(data["通道"])
+    if not channel or channel != data["通道"]:
+        raise ValueError("AI 摘要通道无效")
+    if tuple(header) == LEGACY_AI_HEADER:
+        verdict, score, condition = _legacy_ai_summary(data)
+    else:
+        verdict, score, condition = data["判定结果"], data["分数"], data["通过条件"]
+    fields = {"模型名称": data["模型名称"]}
+    if verdict in ("OK", "NG"):
+        if not math.isfinite(_number(score, row=2, column="分数")) or not condition.strip():
+            raise ValueError("AI 分数或通过条件无效")
+        fields.update({"分数": score, "通过条件": condition})
+    else:
+        status, _, reason = verdict.partition("：")
+        if status != "未判定" or not reason.strip() or score or condition:
+            raise ValueError("AI 摘要判定无效")
+        fields["错误原因"] = reason
+        verdict = ""
+    return SavedFileResult(metrics=tuple(
+        SavedMetric(channel, label, "", name, value, "", verdict,
+                    judgement_scope="AI 判定", source_path=descriptor.path)
+        for name, value in fields.items() if value
+    ))
+
+
 def _read_metrics(descriptor, header, reader, cancel_requested):
+    if descriptor.analysis_type == "AI":
+        return _read_ai_summary(descriptor, header, reader, cancel_requested)
     columns = _metric_columns(descriptor, header)
     lower_col, upper_col, limit_unit = _limit_columns(header)
     channel_col = header.index("通道") if "通道" in header else None

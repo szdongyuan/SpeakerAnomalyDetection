@@ -11,13 +11,22 @@ from ui.ai.model_evaluation_dialog import AiModelEvaluationDialog
 from unit_test.ai_model_cases import make_package, sample
 
 
-def test_batch_channel_edit_preserves_manual_labels(ui_qapp, monkeypatch):
+def wait_channels(settings):
+    deadline = monotonic() + 5
+    while not settings.channel.isEnabled() and monotonic() < deadline:
+        QTest.qWait(20)
+    assert settings.channel.isEnabled(), settings.channel.placeholderText()
+
+
+def test_batch_channel_edit_preserves_manual_labels(ui_qapp, monkeypatch, tmp_path):
     from PyQt5.QtCore import QItemSelectionModel
     from ui.ai.sample_dialog import AiSampleSettings
     from unit_test.ui.test_ai_model_manager_dialog import model_record
 
     dialog = AiModelEvaluationDialog(model_record())
-    dialog.samples = [sample("first.wav", "OK"), sample("second.wav", "NG")]
+    dialog.samples = [sample(tmp_path / "first.wav", "OK"), sample(tmp_path / "second.wav", "NG")]
+    for item in dialog.samples:
+        sf.write(item["path"], np.zeros((16, 2)), 8000)
     dialog._reset_results()
     selection = dialog.result_table.selectionModel()
     for row in (0, 1):
@@ -25,8 +34,10 @@ def test_batch_channel_edit_preserves_manual_labels(ui_qapp, monkeypatch):
                          QItemSelectionModel.Select | QItemSelectionModel.Rows)
 
     def change_channel(settings):
+        wait_channels(settings)
+        assert settings.channel.findText("CH3") == -1
         assert settings.label.currentText() == "保留各自标签"
-        settings.channel.setValue(2)
+        settings.channel.setCurrentText("CH2")
         return settings.Accepted
 
     monkeypatch.setattr(AiSampleSettings, "exec", change_channel)
@@ -43,6 +54,31 @@ def wait_finished(app, controller, timeout=30):
         app.processEvents()
         QTest.qWait(20)
     assert not controller.busy, "Background model job did not stop"
+
+
+def test_manager_distinguishes_repeat_import_from_name_conflict(ui_qapp, tmp_path):
+    source = make_package(tmp_path / "source")
+    other = make_package(tmp_path / "other", package_id="different")
+    service = AiModelService(tmp_path / "app/db.sqlite", tmp_path / "app")
+    manager = AiModelManagerDialog(service.catalog, service=service)
+    manager.show()
+    try:
+        manager._start("import", {"source": str(source)})
+        wait_finished(ui_qapp, manager.job)
+        original, = manager.records
+        for directory, message in (
+            (source, "该模型已导入，无需重复导入。"),
+            (other, "已存在同名模型，请修改模型名称后重新导入。"),
+        ):
+            manager._start("import", {"source": str(directory)})
+            wait_finished(ui_qapp, manager.job)
+            assert manager.error_label.isVisible()
+            assert manager.error_label.text() == message
+            assert [r.model_id for r in manager.records] == [original.model_id]
+            assert manager.import_button.isEnabled()
+    finally:
+        manager.job.shutdown()
+        manager.close()
 
 
 def test_spawned_import_evaluation_and_delete(ui_qapp, tmp_path):
@@ -90,7 +126,7 @@ def test_spawned_import_evaluation_and_delete(ui_qapp, tmp_path):
             assert evaluation.metric_labels["accuracy"].text() == "100.00%"
             assert evaluation.status_label.text().splitlines()[0] == "评估完成 · 推理成功 2 条"
             assert evaluation.progress_bar.value() == 2
-            assert evaluation.result_table.item(1, 2).text() == "NG"
+            assert evaluation.result_table.item(1, 3).text() == "NG"
             assert not (service.model_root / "output").exists()
         finally:
             evaluation.close()
@@ -166,15 +202,20 @@ def test_timeout_and_shutdown_reap_worker(ui_qapp, tmp_path):
         controller.shutdown()
 
 
-def test_mixdown_is_visible_and_channel_setting_hidden(ui_qapp, monkeypatch, tmp_path):
+def test_mixdown_default_can_be_changed_for_a_stereo_file(ui_qapp, monkeypatch, tmp_path):
     from PyQt5.QtGui import QFontDatabase
     font_id = QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
     from ui.ai.sample_dialog import AiSampleSettings
     from unit_test.ui.test_ai_model_manager_dialog import model_record
-    dialog = AiModelEvaluationDialog(model_record(channel_policy="mixdown"))
+    service = AiModelService(tmp_path / "models.db", tmp_path)
+    dialog = AiModelEvaluationDialog(model_record(channel_policy="mixdown"), service=service)
+    sf.write(tmp_path / "stereo.wav", np.zeros((16, 2)), 8000)
     def accept(settings):
-        assert settings.channel.isHidden()
-        assert "channel" not in settings.values()
+        wait_channels(settings)
+        assert settings.channel.count() == 3
+        assert settings.channel.currentData() == "mixdown"
+        if dialog.samples:
+            settings.channel.setCurrentText("CH2")
         return settings.Accepted
     monkeypatch.setattr(AiSampleSettings, "exec", accept)
     try:
@@ -182,7 +223,10 @@ def test_mixdown_is_visible_and_channel_setting_hidden(ui_qapp, monkeypatch, tmp
         assert "混合全部通道" in dialog.result_table.item(0, 0).toolTip()
         assert "CH1" not in dialog.result_table.item(0, 0).toolTip()
         dialog.result_table.selectRow(0)
-        dialog.edit_samples()
+        assert dialog.edit_button.isEnabled()
+        dialog.edit_button.click()
+        assert dialog.samples[0]["channel"] == 1
+        assert dialog.result_table.item(0, 1).text() == "CH2"
         dialog.resize(1040, 740)
         dialog.show()
         ui_qapp.processEvents()

@@ -57,6 +57,21 @@ def test_unavailable_saved_model_is_retained_and_not_replaced(ui_qapp):
         dialog.close()
 
 
+def test_unavailable_saved_channel_does_not_fall_back_to_in1(ui_qapp):
+    dialog = make_dialog({"analysis_channel": 1}, Mock(list_models=lambda: ()))
+    try:
+        combo = dialog.channel_selector.combo_box
+        assert "In2" in combo.currentText() and "不可用" in combo.currentText()
+        assert not dialog.semantic_ok_btn.isEnabled()
+        assert not dialog.semantic_default_btn.isEnabled()
+        combo.setCurrentIndex(combo.findData(2))
+        assert dialog.semantic_ok_btn.isEnabled()
+        dialog.on_click_ok_btn()
+        assert dialog.get_accepted_config()["analysis_channel"] == 2
+    finally:
+        dialog.close()
+
+
 def test_catalog_failure_is_visible(ui_qapp):
     catalog = Mock()
     catalog.list_models.side_effect = ModelCatalogError("模型目录读取失败")

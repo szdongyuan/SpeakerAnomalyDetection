@@ -2,7 +2,9 @@ from pathlib import Path
 import sqlite3
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
+import soundfile as sf
 from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QMessageBox, QLineEdit, QMenu, QPushButton
@@ -20,6 +22,7 @@ from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
 from ui.archive_audio_filter_dialog import ArchiveAudioFilterDialog
 from base.recording_management import RecordingManager
 from consts import error_code
+from unit_test.ui.test_ai_management_jobs import wait_channels, wait_finished
 
 
 def record():
@@ -28,18 +31,21 @@ def record():
 
 
 @pytest.mark.parametrize('mixdown', [True, False])
-def test_sample_settings_show_only_relevant_inputs(ui_qapp, mixdown):
-    dialog = AiSampleSettings(initial={'channel': 1, 'label': 'NG'}, mixdown=mixdown)
+def test_sample_settings_show_only_relevant_inputs(ui_qapp, mixdown, tmp_path):
+    path = tmp_path / 'stereo.wav'
+    sf.write(path, np.zeros((16, 2)), 8000)
+    dialog = AiSampleSettings(initial={'channel': 1, 'label': 'NG'}, mixdown=mixdown, paths=[path])
     try:
         dialog.show()
-        ui_qapp.processEvents()
-        assert dialog.windowTitle() == '修改标签'
-        assert dialog.channel.isVisible() == (not mixdown)
+        wait_channels(dialog)
+        assert dialog.windowTitle() == '通道与标签'
+        assert dialog.channel.isVisible()
         assert {'确定', '取消'} <= {button.text() for button in dialog.findChildren(QPushButton)}
         assert dialog.values()['label'] == 'NG'
-        assert ('channel' in dialog.values()) == (not mixdown)
-        if not mixdown:
-            assert dialog.values()['channel'] == 1
+        assert dialog.values()['channel_policy'] == ('mixdown' if mixdown else 'selected')
+        dialog.channel.setCurrentText('CH2')
+        assert dialog.values()['channel'] == 1
+        assert dialog.values()['channel_policy'] == 'selected'
     finally:
         dialog.close()
 
@@ -49,6 +55,8 @@ def test_context_menu_preserves_batch_selection_and_resets_changed_results(ui_qa
     dialog = AiModelEvaluationDialog(record(), service=service)
     samples = [dict(path=str(tmp_path / f'{i}.wav'), channel=0, start=0, end=0,
                     label='NG', label_source='human_confirmed', source='local_file') for i in range(3)]
+    for item in samples:
+        sf.write(item['path'], np.zeros(16), 8000)
     dialog._append_samples(samples)
     dialog.show()
     ui_qapp.processEvents()
@@ -59,8 +67,9 @@ def test_context_menu_preserves_batch_selection_and_resets_changed_results(ui_qa
             selection.select(dialog.result_table.model().index(row, 0),
                              QItemSelectionModel.Select | QItemSelectionModel.Rows)
         def change(settings):
+            wait_channels(settings)
             assert settings.label.currentData() == 'keep'
-            assert settings.channel.isHidden()
+            assert settings.channel.currentData() == 'keep'
             settings.label.setCurrentIndex(settings.label.findData('OK'))
             return settings.Accepted
         monkeypatch.setattr(AiSampleSettings, 'exec', change)
@@ -131,6 +140,9 @@ def test_library_picker_reuses_current_archive_view_and_filter(ui_qapp, library_
 
 
 def test_library_selection_keeps_labels_for_manual_confirmation(ui_qapp, library_rows, tmp_path, monkeypatch):
+    path = Path(library_rows[1][1])
+    path.parent.mkdir(parents=True)
+    sf.write(path, np.zeros((16, 2)), 8000)
     service = AiModelService(tmp_path / 'models.db', tmp_path)
     evaluation = AiModelEvaluationDialog(record(), service=service)
     def select_one(dialog):
@@ -138,16 +150,92 @@ def test_library_selection_keeps_labels_for_manual_confirmation(ui_qapp, library
         dialog.accept()
         return dialog.Accepted
     monkeypatch.setattr(AiLibrarySelection, 'exec', select_one)
-    monkeypatch.setattr(AiSampleSettings, 'exec', lambda dialog: dialog.Accepted)
+    def choose_second(settings):
+        wait_channels(settings)
+        settings.channel.setCurrentText('CH2')
+        return settings.Accepted
+    monkeypatch.setattr(AiSampleSettings, 'exec', choose_second)
     try:
         evaluation.select_library()
         assert len(evaluation.samples) == 1
         sample = evaluation.samples[0]
         assert sample['path'] == str(Path(library_rows[1][1]).resolve())
         assert sample['source'] == 'audio_library'
+        assert sample['channel'] == 1 and sample['channel_policy'] == 'selected'
+        assert evaluation.result_table.item(0, 1).text() == 'CH2'
         assert sample['label'] is None and sample['label_source'] == 'unlabeled'
     finally:
         evaluation.close()
+
+
+def test_folder_and_library_evaluate_selected_channel(ui_qapp, library_rows, tmp_path, monkeypatch):
+    from base.ai.ai_model_contract import read_json, write_json
+    from unit_test.ai_model_cases import make_package
+
+    source = make_package(tmp_path / 'source')
+    manifest = read_json(source / 'manifest.json')
+    manifest['audio']['channel_policy'] = 'mixdown'
+    write_json(source / 'manifest.json', manifest)
+    # CH1 and the mix predict OK. Only CH2 predicts NG.
+    root = tmp_path / 'batch'
+    stereo = np.tile([0.75, -0.25], (16, 1))
+    for path in (root / 'NG/stereo.wav', Path(library_rows[1][1]), root / 'OK/mono.wav'):
+        path.parent.mkdir(parents=True)
+        sf.write(path, stereo[:, 0] if path.name == 'mono.wav' else stereo, 8000)
+
+    def import_folder(dialog):
+        dialog.paths['root'].setText(str(root))
+        wait_channels(dialog)
+        assert dialog.channel.count() == 3
+        dialog.channel.setCurrentIndex(dialog.channel.findData(1))
+        assert dialog.channel.currentText() == 'CH2（1/2 条可用）'
+        dialog._import()
+        return dialog.result()
+
+    def select_library(dialog):
+        dialog.model().item(1, 0).setCheckState(Qt.Checked)
+        dialog.accept()
+        return dialog.result()
+
+    def select_channel(dialog):
+        wait_channels(dialog)
+        assert dialog.channel.findText('CH3') == -1
+        dialog.channel.setCurrentText('CH2')
+        return dialog.Accepted
+
+    monkeypatch.setattr(QMessageBox, 'question', lambda *args: QMessageBox.Yes)
+    monkeypatch.setattr(AiFolderImportDialog, 'exec', import_folder)
+    monkeypatch.setattr(AiLibrarySelection, 'exec', select_library)
+    monkeypatch.setattr(AiSampleSettings, 'exec', select_channel)
+    service = AiModelService(tmp_path / 'app/db.sqlite', tmp_path / 'app')
+    manager = AiModelManagerDialog(service.catalog, service=service)
+    try:
+        manager._start('import', {'source': str(source)})
+        wait_finished(ui_qapp, manager.job)
+        assert len(manager.records) == 1, manager.error_label.text()
+        evaluation = AiModelEvaluationDialog(manager.records[0], service=service)
+        try:
+            evaluation.select_folders()
+            evaluation.select_library()
+            assert len(evaluation.samples) == 3
+            evaluation.start_evaluation()
+            wait_finished(ui_qapp, evaluation.job)
+            table = evaluation.result_table
+            for row in range(3):
+                assert table.item(row, 1).text() == 'CH2'
+                if table.item(row, 0).text() == 'mono.wav':
+                    assert table.item(row, 3).text() == '执行失败'
+                    assert '通道不存在' in table.item(row, 5).toolTip()
+                else:
+                    assert table.item(row, 3).text() == 'NG'
+            assert '推理成功 2 条，失败 1 条' in evaluation.status_label.text()
+            assert evaluation.metric_labels['accuracy'].text() == '100.00%'
+        finally:
+            evaluation.job.shutdown()
+            evaluation.close()
+    finally:
+        manager.job.shutdown()
+        manager.close()
 
 
 def test_confirming_library_selection_stops_preview(ui_qapp, library_rows, monkeypatch):
@@ -192,6 +280,13 @@ def test_probability_display_does_not_change_value(score, expected):
     assert prediction['score'] == score
 
 
+@pytest.mark.parametrize('score,expected', [
+    (0.4999998, '<50.00%'), (0.5, '50.00%'), (0.5000002, '>50.00%'),
+])
+def test_evaluation_score_near_threshold(score, expected):
+    assert score_text(dict(score=score, score_kind='probability', threshold=0.5)) == expected
+
+
 def test_non_probability_scores_are_not_percentages():
     assert score_text(dict(score=7, score_kind='vote_count')) == '7 票'
     assert score_text(dict(score=-0.234567, score_kind='decision')) == '-0.2346'
@@ -200,40 +295,48 @@ def test_non_probability_scores_are_not_percentages():
 def test_folder_dialog_requires_explicit_label_confirmation(ui_qapp, tmp_path, monkeypatch):
     for name in ['OK', 'NG']:
         (tmp_path / name).mkdir()
-        (tmp_path / name / 'sample.wav').touch()
+        sf.write(tmp_path / name / 'sample.wav', np.zeros(16), 8000)
     dialog = AiFolderImportDialog(mixdown=True)
     dialog.paths['root'].setText(str(tmp_path))
+    wait_channels(dialog)
     monkeypatch.setattr(QMessageBox, 'question', lambda *args: QMessageBox.No)
     dialog._import()
     assert not dialog.entries
     monkeypatch.setattr(QMessageBox, 'question', lambda *args: QMessageBox.Yes)
     dialog._import()
     assert len(dialog.entries) == 2
-    assert not dialog.channel.isEnabled()
+    assert dialog.channel.count() == 1 and dialog.channel.currentText() == 'CH1'
     dialog.close()
     separate = AiFolderImportDialog()
     separate.mode.setCurrentIndex(1)
     separate.paths['OK'].setText(str(tmp_path / 'OK'))
     separate.paths['NG'].setText(str(tmp_path / 'NG'))
+    wait_channels(separate)
     separate._import()
     assert separate.entries == dialog.entries
     separate.close()
 
 
 @pytest.mark.parametrize('mixdown', [False, True])
-def test_folder_channel_visibility_matches_model_policy(ui_qapp, mixdown):
+def test_folder_channel_visibility_matches_model_policy(ui_qapp, mixdown, tmp_path):
     dialog = AiFolderImportDialog(mixdown=mixdown)
     try:
+        assert not dialog.channel.isEnabled() and dialog.channel.count() == 0
+        for name in ('OK', 'NG'):
+            (tmp_path / name).mkdir()
+            sf.write(tmp_path / name / 'sample.wav', np.zeros((16, 2)), 8000)
+            dialog.paths[name].setText(str(tmp_path / name))
+        dialog.paths['root'].setText(str(tmp_path))
         for mode in (0, 1, 0):
             dialog.mode.setCurrentIndex(mode)
             dialog.show()
-            ui_qapp.processEvents()
-            assert dialog.channel.isVisible() == (not mixdown)
-            assert dialog.channel.isEnabled() == (not mixdown)
-            if not mixdown:
-                dialog.channel.setValue(2)
-                assert dialog.channel.value() == 2
-                assert dialog.channel.geometry().top() > dialog.mode.geometry().bottom()
+            wait_channels(dialog)
+            assert dialog.channel.count() == 2 + int(mixdown)
+            assert dialog.channel.isVisible() and dialog.channel.isEnabled()
+            assert (dialog.channel.findData('mixdown') >= 0) == mixdown
+            dialog.channel.setCurrentText('CH2')
+            assert dialog.channel.selection() == dict(channel=1, channel_policy='selected')
+            assert dialog.channel.geometry().top() > dialog.mode.geometry().bottom()
             dialog.hide()
     finally:
         dialog.close()
@@ -246,6 +349,37 @@ def test_folder_scan_reports_unreadable_directory(tmp_path, monkeypatch):
     monkeypatch.setattr('base.ai.sample_import.os.walk', denied)
     with pytest.raises(PermissionError, match='access denied'):
         collect_labeled_folders([(tmp_path, 'OK')])
+
+
+def test_folder_change_clears_previous_channels_and_unreadable_files(ui_qapp, tmp_path):
+    for name in ('OK', 'NG'):
+        for folder, size in [('stereo', 2), ('mono', 1), ('invalid', 0)]:
+            path = tmp_path / folder / name / 'test.wav'
+            path.parent.mkdir(parents=True)
+            if size:
+                sf.write(path, np.zeros((16, size)), 8000)
+            else:
+                path.touch()
+    dialog = AiFolderImportDialog(mixdown=True)
+    try:
+        root = dialog.paths['root']
+        root.setText(str(tmp_path / 'stereo'))
+        wait_channels(dialog)
+        dialog.channel.setCurrentText('CH2')
+        root.setText(str(tmp_path / 'mono'))
+        assert not dialog.channel.isEnabled() and not dialog.channel.entries
+        wait_channels(dialog)
+        assert dialog.channel.count() == 1 and dialog.channel.currentText() == 'CH1'
+        root.setText(str(tmp_path / 'invalid'))
+        for _ in range(100):
+            if '无法读取' in dialog.channel.placeholderText():
+                break
+            QTest.qWait(30)
+        assert '无法读取' in dialog.channel.placeholderText()
+        assert dialog.channel.count() == 0 and not dialog.channel.isEnabled()
+        assert not dialog.channel.entries
+    finally:
+        dialog.close()
 
 
 def test_sample_conflict_is_atomic_and_duplicates_keep_metrics(ui_qapp, tmp_path, monkeypatch):
@@ -273,19 +407,20 @@ def test_evaluation_colors_scores_errors_and_raw_precision(ui_qapp, tmp_path):
     prediction = dict(label='OK', score=0.5000000001, score_kind='probability', threshold=0.5, comparison='ge')
     dialog._progress(dict(sample=dialog.samples[0], prediction=prediction, error=None))
     table = dialog.result_table
-    assert table.columnCount() == 5
-    assert table.item(0, 3).text() == '50.00%'
-    assert '0.5000000001' in table.item(0, 3).toolTip()
-    assert table.item(0, 4).text() == '误判'
-    assert table.item(0, 1).foreground().color() != table.item(0, 2).foreground().color()
+    assert table.columnCount() == 6
+    assert table.item(0, 1).text() == '混合全部通道'
+    assert table.item(0, 4).text() == '50.00%'
+    assert '0.5000000001' in table.item(0, 4).toolTip()
+    assert table.item(0, 5).text() == '误判'
+    assert table.item(0, 2).foreground().color() != table.item(0, 3).foreground().color()
     assert table.item(0, 0).text() == 'a.wav'
-    assert '混合全部通道，按模型配置' in table.item(0, 0).toolTip()
+    assert '混合全部通道' in table.item(0, 0).toolTip()
     assert dialog.status_label.text() == '已处理 1 / 1'
     dialog._reset_results()
     dialog._progress(dict(sample=dialog.samples[0], prediction=None, error={'message': '文件无法读取'}))
     assert dialog.status_label.text() == '已处理 1 / 1'
-    assert table.item(0, 4).text() == '失败'
-    assert table.item(0, 4).toolTip() == '文件无法读取'
+    assert table.item(0, 5).text() == '失败'
+    assert table.item(0, 5).toolTip() == '文件无法读取'
     dialog.close()
 
 

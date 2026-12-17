@@ -15,6 +15,11 @@ from ui.ai.job_controller import AiJobController
 from ui.ai.result_presentation import ResultLabelDelegate, color_result, report_summary, score_text
 
 
+def _sample_key(sample):
+    channel = None if sample["channel_policy"] == "mixdown" else sample["channel"]
+    return sample["path"], channel, sample["start"], sample["end"]
+
+
 class AiModelEvaluationDialog(AiModelDialogBase):
     def __init__(self, record: ModelRecord, parent=None, *, service=None):
         super().__init__(tr('模型评估'), parent)
@@ -87,22 +92,25 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         self.folder_button.clicked.connect(self.select_folders)
         self.library_button = model_button(tr('从音频库选择'), content)
         self.library_button.clicked.connect(self.select_library)
+        self.edit_button = model_button(tr('通道与标签'), content)
+        self.edit_button.setToolTip(tr('选择一条或多条音频，修改评估通道和人工标签'))
+        self.edit_button.clicked.connect(self.edit_samples)
         self.clear_button = model_button(tr('清空'), content)
         self.clear_button.clicked.connect(self.clear_samples)
-        for button in (self.select_audio_button, self.folder_button, self.library_button, self.clear_button):
+        for button in (self.select_audio_button, self.folder_button, self.library_button, self.edit_button, self.clear_button):
             samples.addWidget(button)
         samples.addStretch()
         layout.addLayout(samples)
-        self.result_table = model_table([tr('音频'), tr('人工标注'), tr('模型判断'), tr('模型分数'), tr('结果')], content)
-        for column in (1, 2, 4):
+        self.result_table = model_table([tr('音频'), tr('评估通道'), tr('人工标注'), tr('模型判断'), tr('模型分数'), tr('结果')], content)
+        for column in (2, 3, 5):
             self.result_table.setItemDelegateForColumn(column, ResultLabelDelegate(self.result_table))
-        for column, width in ((1, 90), (2, 90), (3, 120), (4, 90)):
+        for column, width in ((1, 112), (2, 90), (3, 90), (4, 120), (5, 90)):
             self.result_table.horizontalHeader().setSectionResizeMode(column, QHeaderView.Interactive)
             self.result_table.setColumnWidth(column, width)
             self.result_table.horizontalHeaderItem(column).setTextAlignment(Qt.AlignCenter)
         self.result_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.result_table.setMinimumHeight(150)
-        self.edit_action = QAction(tr('修改标签…'), self.result_table)
+        self.edit_action = QAction(tr('通道与标签…'), self.result_table)
         self.edit_action.triggered.connect(self.edit_samples)
         self.result_table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.result_table.customContextMenuRequested.connect(self._show_sample_menu)
@@ -140,7 +148,9 @@ class AiModelEvaluationDialog(AiModelDialogBase):
 
     def _sample_selection_changed(self):
         busy = bool(self.job and self.job.busy)
-        self.edit_action.setEnabled(self.service is not None and not busy and bool(self.result_table.selectedIndexes()))
+        enabled = self.service is not None and not busy and self.result_table.selectionModel().hasSelection()
+        self.edit_action.setEnabled(enabled)
+        self.edit_button.setEnabled(enabled)
 
     def _show_sample_menu(self, position):
         index = self.result_table.indexAt(position)
@@ -171,7 +181,8 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         dialog = AiFolderImportDialog(self, mixdown=self.record.channel_policy == 'mixdown')
         try:
             if dialog.exec() == dialog.Accepted:
-                candidates = [dict(path=path, label=label, channel=dialog.channel.value() - 1,
+                settings = dialog.channel.selection()
+                candidates = [dict(settings, path=path, label=label,
                                    start=0, end=0, label_source='human_confirmed', source='labeled_folder')
                               for path, label in dialog.entries]
                 self._append_samples(candidates)
@@ -182,30 +193,29 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         if not paths:
             return
         from ui.ai.sample_dialog import AiSampleSettings
-        dialog = AiSampleSettings(self, mixdown=self.record.channel_policy == "mixdown")
-        if dialog.exec() != dialog.Accepted:
-            return
-        settings = dialog.values()
-        settings.setdefault("channel", 0)
+        dialog = AiSampleSettings(self, mixdown=self.record.channel_policy == "mixdown", paths=paths)
+        try:
+            if dialog.exec() != dialog.Accepted:
+                return
+            settings = dialog.values()
+        finally:
+            dialog.deleteLater()
         settings.update(start=0, end=0)
         self._append_samples([dict(settings, path=str(Path(path).resolve()), source=source) for path in paths])
 
     def _append_samples(self, candidates):
-        def identity(sample):
-            channel = 0 if self.record.channel_policy == 'mixdown' else sample['channel']
-            return str(Path(sample['path']).resolve()), channel, sample['start'], sample['end']
-
-        existing = {identity(s): s for s in self.samples}
+        existing = {_sample_key(s): s for s in self.samples}
         added = []
-        for sample in candidates:
-            key = identity(sample)
+        for candidate in candidates:
+            sample = dict(candidate, path=str(Path(candidate['path']).resolve()), sample_id=uuid4().hex)
+            sample.setdefault("channel_policy", self.record.channel_policy)
+            key = _sample_key(sample)
             if key in existing:
                 if existing[key]['label'] != sample['label']:
                     QMessageBox.warning(self, tr('样本标签冲突'),
-                                        tr('同一音频已存在不同标签，本次未添加。请先右键该音频，选择“修改标签”确认。') + '\n' + sample['path'])
+                                        tr('同一音频的该通道已有不同标签，请先在“通道与标签”中确认。') + '\n' + sample['path'])
                     return
                 continue
-            sample = dict(sample, path=key[0], channel=key[1], sample_id=uuid4().hex)
             existing[key] = sample
             added.append(sample)
         if added:
@@ -222,20 +232,25 @@ class AiModelEvaluationDialog(AiModelDialogBase):
             return
         from ui.ai.sample_dialog import AiSampleSettings
         dialog = AiSampleSettings(self, self.samples[rows[0]] if len(rows) == 1 else None,
+                                  paths=[self.samples[row]["path"] for row in rows],
                                   batch=len(rows) > 1, mixdown=self.record.channel_policy == "mixdown")
-        if dialog.exec() == dialog.Accepted:
+        try:
+            if dialog.exec() != dialog.Accepted:
+                return
             changes = dialog.values()
-            if not changes or all(all(self.samples[row].get(k) == v for k, v in changes.items()) for row in rows):
-                return
-            candidate = copy.deepcopy(self.samples)
-            for row in rows:
-                candidate[row].update(changes)
-            identities = [(s["path"], s["channel"], s["start"], s["end"]) for s in candidate]
-            if len(set(identities)) != len(identities):
-                QMessageBox.warning(self, tr('样本设置无效'), tr('修改后存在重复样本'))
-                return
-            self.samples = candidate
-            self._reset_results()
+        finally:
+            dialog.deleteLater()
+        if not changes or all(all(self.samples[row].get(k) == v for k, v in changes.items()) for row in rows):
+            return
+        candidate = copy.deepcopy(self.samples)
+        for row in rows:
+            candidate[row].update(changes)
+        identities = [_sample_key(s) for s in candidate]
+        if len(set(identities)) != len(identities):
+            QMessageBox.warning(self, tr('样本设置无效'), tr('修改后存在重复样本'))
+            return
+        self.samples = candidate
+        self._reset_results()
 
     def clear_samples(self):
         self.samples = []
@@ -250,16 +265,17 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         ng = sum(s["label"] == "NG" for s in self.samples)
         self.counts_label.setText(tr('正常 {value0} 条    异常 {value1} 条    未标注 {value2} 条').format(value0=ok, value1=ng, value2=len(self.samples) - ok - ng))
         for row, sample in enumerate(self.samples):
-            channel = tr('混合全部通道') if self.record.channel_policy == "mixdown" else f"CH{sample['channel'] + 1}"
-            tooltip = f"{sample['path']}\n{channel}，{tr('按模型配置')}"
-            values = [Path(sample['path']).name, sample["label"] or tr('未标注'), "—", "—", "—"]
+            policy = sample.setdefault("channel_policy", self.record.channel_policy)
+            channel = tr('混合全部通道') if policy == "mixdown" else f"CH{sample['channel'] + 1}"
+            tooltip = f"{sample['path']}\n{channel}"
+            values = [Path(sample['path']).name, channel, sample["label"] or tr('未标注'), "—", "—", "—"]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setToolTip(tooltip)
                 self.result_table.setItem(row, column, item)
                 if column:
                     item.setTextAlignment(Qt.AlignCenter)
-            color_result(self.result_table.item(row, 1), sample['label'])
+            color_result(self.result_table.item(row, 2), sample['label'])
             self.result_table.setRowHeight(row, 44)
         self.progress_bar.setRange(0, max(1, len(self.samples)))
         self.progress_bar.setValue(0)
@@ -297,27 +313,27 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         if row is None:
             return
         prediction = result["prediction"]
-        judgement = self.result_table.item(row, 2)
+        judgement = self.result_table.item(row, 3)
         judgement.setText(prediction["label"] if prediction else tr('执行失败'))
         color_result(judgement, prediction['label'] if prediction else None)
         if prediction:
             truth = result["sample"]["label"]
             outcome = tr('未标注') if truth is None else (tr('正确') if truth == prediction["label"] else tr('误判'))
-            self.result_table.item(row, 3).setText(score_text(prediction))
+            self.result_table.item(row, 4).setText(score_text(prediction))
             tooltip = tr('原始分数：{score}\n类型：{kind}\n显示精度不影响阈值判定。').format(
                 score=repr(prediction['score']), kind=prediction['score_kind'])
             if 'threshold' in prediction:
                 tooltip += tr('\n阈值：{threshold}；比较：{comparison}').format(
                     threshold=prediction['threshold'], comparison=prediction.get('comparison', ''))
-            self.result_table.item(row, 3).setToolTip(tooltip)
-            self.result_table.item(row, 4).setText(outcome)
-            color_result(self.result_table.item(row, 4), None if truth is None else
+            self.result_table.item(row, 4).setToolTip(tooltip)
+            self.result_table.item(row, 5).setText(outcome)
+            color_result(self.result_table.item(row, 5), None if truth is None else
                          ('OK' if truth == prediction['label'] else 'NG'))
         else:
-            self.result_table.item(row, 3).setText('—')
-            self.result_table.item(row, 4).setText(tr('失败'))
-            color_result(self.result_table.item(row, 4), 'NG')
-            self.result_table.item(row, 4).setToolTip(result['error']['message'])
+            self.result_table.item(row, 4).setText('—')
+            self.result_table.item(row, 5).setText(tr('失败'))
+            color_result(self.result_table.item(row, 5), 'NG')
+            self.result_table.item(row, 5).setToolTip(result['error']['message'])
             judgement.setToolTip(result['error']['message'])
         processed = self.progress_bar.value() + 1
         self.progress_bar.setValue(processed)

@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidg
 from base.analysis_curve_style import resolve_channel_styles, resolve_curve_colors, show_threshold_lines
 from base.analysis_display_format import format_analysis_measurement
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from base.ai.result_summary import prediction_detail
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME, MOTOR_STATION_STATUS_COLORS
 from ui.plot_view import apply_plot_view_range
 from ui.plotting import heatmap, renderers
@@ -468,6 +469,9 @@ class RecordAnalysisRenderer:
         channel_rows = []
         for channel in result.channels:
             metrics = channel.metrics or {}
+            if result.analysis_type == "AI" and channel.judgement_status == "completed":
+                detail = prediction_detail(metrics, channel.channel_index)
+                content.summary_labels.append(content.label(detail))
             fallback_unit = channel.panels[0].y_unit if channel.panels else ''
             unit = _display_unit(result.analysis_type, metrics, metrics.get('unit') or fallback_unit, parameters)
             values = []

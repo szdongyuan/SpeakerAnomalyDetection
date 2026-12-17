@@ -1,9 +1,9 @@
 """Current workbench view and operator inputs."""
 from html import escape
 
-from PyQt5.QtCore import Qt, QSignalBlocker
+from PyQt5.QtCore import Qt, QSignalBlocker, QTimer
 from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from base.log_manager import LogManager
 from base.unified_hid_device_manager import UnifiedHardwareManager
@@ -13,6 +13,7 @@ from ui.sequence.motor_left_panel import MotorDetectionLeftPanel
 from ui.sequence.sequence_tools_bar import SequenceToolsBar
 from ui.sequence.workbench_input_ops import WorkbenchInputOpsMixin
 from ui.sequence.workbench_layout import build_workbench_layout
+from ui.workbench_recording_error_dialog import workbench_warning_dialog
 
 
 class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
@@ -26,6 +27,10 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
         self.setMinimumHeight(700)
         layout = QVBoxLayout()
         layout.addWidget(self.toolsbar)
+        self._ai_error_dialog = None
+        self._ai_notice_timer = QTimer(self)
+        self._ai_notice_timer.setSingleShot(True)
+        self._ai_notice_timer.timeout.connect(self._show_pending_ai_error)
         layout.addLayout(build_workbench_layout(self), stretch=1)
         layout.setContentsMargins(1, 0, 1, 0)
         self.setLayout(layout)
@@ -47,6 +52,33 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
         self.player_btn.setEnabled(enabled)
         self.player_btn.setToolTip(detail)
         self.player_btn.setAccessibleDescription(detail)
+
+    def show_ai_error(self, message):
+        heading, separator, detail = message.partition("\n")
+        if not separator:
+            heading, detail = "AI 配置异常", message
+        # Keep the dismissed dialog until recovery so a retry cannot repeat the warning.
+        dialog = self._ai_error_dialog
+        if dialog is not None:
+            if dialog.text() == heading and dialog.informativeText() == detail:
+                return
+            self._ai_notice_timer.stop()
+            dialog.close()
+            dialog.deleteLater()
+            self._ai_error_dialog = None
+        if not message:
+            return
+        dialog = workbench_warning_dialog(self, "无法启动录音", heading, detail)
+        dialog.setWindowModality(Qt.WindowModal)
+        self._ai_error_dialog = dialog
+        self._show_pending_ai_error()
+
+    def _show_pending_ai_error(self):
+        # A queue save can start a check while the product editor is still modal.
+        if QApplication.activeModalWidget() is not None:
+            self._ai_notice_timer.start(200)
+            return
+        self._ai_error_dialog.show()
 
     def set_workbench_active_product(self, product_name):
         combo = self.using_file_combobox

@@ -122,6 +122,10 @@ def _build_channels(station, path, task_id):
 
 
 def _selected_channels(config, count, path, task_id):
+    # Legacy unbound drafts keep their recorded columns for per-item diagnostics.
+    if config.get("type") == "AI" and "analysis_channels" in config and not ai_execution_issue(config):
+        if config["analysis_channels"] != [config.get("analysis_channel")]:
+            _fail(path, "AI 分析只允许选择一个通道，请重新确认输入通道")
     if "analysis_channels" in config:
         field = f"{path}.analysis_channels"
         selected = _list(config["analysis_channels"], field, task_id)
@@ -231,8 +235,11 @@ def _preparation_issues(task, task_path, station_path, analysis_path):
                 add(path, *issue)
                 continue
         if instance.analysis_type == "AI":
-            kind, message = ai_execution_issue(instance.parameters)
-            add(path, kind, message)
+            issue = ai_execution_issue(instance.parameters)
+            if issue:
+                add(path, *issue)
+            elif channel.signal_type != "sound_pressure":
+                add(path, "UnsupportedSignalType", f"{instance.config_key} 仅支持声压输入")
         elif instance.analysis_type not in ACOUSTIC_ANALYSIS_TYPES:
             add(f"{path}.type", "UnsupportedAnalysisType", f"分析类型尚未接入：{instance.analysis_type}")
         elif acoustic_channel_mismatch(instance.analysis_type, channel.signal_type):

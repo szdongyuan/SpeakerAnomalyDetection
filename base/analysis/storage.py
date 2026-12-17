@@ -4,6 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
+from base.ai.result_summary import AI_HEADER, pass_condition
 from base.analysis_artifact_paths import sanitize_path_component
 from base.analysis_csv_exporter import (
     iter_curve_csv_table, loudness_summary_csv_row, sound_quality_summary_csv_row,
@@ -35,6 +36,8 @@ def _save_artifact(kind, writer, task, instance, data):
 
 def save_instance_artifacts(task, instance, result):
     """Save only artifacts owned by this single channel."""
+    if instance.analysis_type == "AI":
+        return [_save_artifact("ai_summary_csv", _write_ai_summary, task, instance, result)]
     if instance.analysis_type in SUMMARY_ARTIFACTS or instance.analysis_type in {"FFT", "FBA"}:
         return [_save_artifact("curve_csv", save_curve, task, instance, result)]
     return []
@@ -81,6 +84,22 @@ def _csv_path(task, instance, suffix, *, shared=False):
     if instance.analysis_type in SOUND_QUALITY_ANALYSES:
         return directory / f"{label}_{suffix}_CH{instance.channel_index + 1}.csv"
     return directory / f"{label}_CH{instance.channel_index + 1}_{suffix}.csv"
+
+
+def _write_ai_summary(task, instance, result):
+    path = _csv_path(task, instance, "AI判定汇总", shared=True)
+    metrics = result["metrics"]
+    channel = f"CH{instance.channel_index + 1}"
+    model = metrics.get("model_name") or instance.parameters.get("analyse_model_name")
+    if result["judgement"] in ("OK", "NG"):
+        condition = pass_condition(metrics["score_kind"], metrics["comparison"],
+                                   metrics["threshold"], metrics.get("n_models"))
+        row = [channel, result["judgement"], model, metrics["score"], condition]
+    else:
+        reason = (result["error"] or {}).get("message") or "分析失败"
+        row = [channel, f"未判定：{reason}", model, "", ""]
+    write_csv_atomic(path, AI_HEADER, [row])
+    return str(path)
 
 
 def _csv_unit(unit):

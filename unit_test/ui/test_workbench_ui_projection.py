@@ -21,7 +21,8 @@ def test_shared_queue_metrics_have_unique_ordered_config_keys(configuration, wit
     context = configuration.analysis.context
     queue_name = context.conditions[0].test_queue
     queue_config = {
-        "display_sequence": ["SPL-A", "SPL-B", "FFT"],
+        "display_sequence": ["SPL-A", "SPL-B", "FFT", "AI 分析 1"],
+        "AI 分析 1": {"type": "AI", "analysis_channel": 0},
         "SPL-A": {"type": "SPL", "custom": {"values": [1, 2]}},
         "SPL-B": {"type": "SPL"},
         "FFT": {"type": "FFT"},
@@ -38,7 +39,7 @@ def test_shared_queue_metrics_have_unique_ordered_config_keys(configuration, wit
 
     projection = build_ui_projection(ui, analysis)
 
-    keys = ("SPL-A", "SPL-B", "FFT")
+    keys = ("SPL-A", "SPL-B", "FFT", "AI 分析 1")
     assert projection.stations == (
         ("工位1", keys), ("工位2", keys), ("工位3", ()), ("工位4", keys),
     )

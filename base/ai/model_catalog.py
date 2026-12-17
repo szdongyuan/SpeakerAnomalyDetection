@@ -81,7 +81,7 @@ class AiModelCatalog:
                         raise ValueError("Invalid audio requirements")
                     unit = "（Pa）" if audio["unit"] == "Pa" else ""
                     channel_policy = audio.get("channel_policy", "selected")
-                    channel_text = "混合全部通道" if channel_policy == "mixdown" else "单通道"
+                    channel_text = "工作台单通道 · 评估默认混音，可选单通道" if channel_policy == "mixdown" else "单通道"
                     metadata = dict(
                         version=manifest["version"],
                         input_summary=f"{rate} Hz · {samples / rate:g} s · {channel_text}{unit}",
