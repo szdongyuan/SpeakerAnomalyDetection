@@ -163,6 +163,7 @@ class TcpServiceDialog(QDialog):
                         logging.getLogger('core').info('收到 PLC 工位 SN 报文: %s',
                                                        json.dumps(message, ensure_ascii=False))
                         client.write((json.dumps({'type': 'station_sn_codes_received'}, ensure_ascii=False) + '\n').encode('utf-8'))
+                        client.flush()
                         continue
                     logging.getLogger('core').warning('收到无效的 PLC 工位 SN 报文: %r', line)
             if line.strip() != b'true':
