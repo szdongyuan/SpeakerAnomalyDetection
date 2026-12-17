@@ -181,8 +181,7 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         dialog = AiFolderImportDialog(self, mixdown=self.record.channel_policy == 'mixdown')
         try:
             if dialog.exec() == dialog.Accepted:
-                settings = dialog.channel.selection()
-                candidates = [dict(settings, path=path, label=label,
+                candidates = [dict(dialog.channel.selection(path), path=path, label=label,
                                    start=0, end=0, label_source='human_confirmed', source='labeled_folder')
                               for path, label in dialog.entries]
                 self._append_samples(candidates)
@@ -197,11 +196,10 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         try:
             if dialog.exec() != dialog.Accepted:
                 return
-            settings = dialog.values()
+            candidates = [dict(dialog.values(path), path=path, source=source, start=0, end=0) for path in paths]
         finally:
             dialog.deleteLater()
-        settings.update(start=0, end=0)
-        self._append_samples([dict(settings, path=str(Path(path).resolve()), source=source) for path in paths])
+        self._append_samples(candidates)
 
     def _append_samples(self, candidates):
         existing = {_sample_key(s): s for s in self.samples}
@@ -237,14 +235,14 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         try:
             if dialog.exec() != dialog.Accepted:
                 return
-            changes = dialog.values()
+            candidate = self.samples.copy()
+            for row in rows:
+                sample = self.samples[row]
+                candidate[row] = {**sample, **dialog.values(sample["path"])}
         finally:
             dialog.deleteLater()
-        if not changes or all(all(self.samples[row].get(k) == v for k, v in changes.items()) for row in rows):
+        if candidate == self.samples:
             return
-        candidate = copy.deepcopy(self.samples)
-        for row in rows:
-            candidate[row].update(changes)
         identities = [_sample_key(s) for s in candidate]
         if len(set(identities)) != len(identities):
             QMessageBox.warning(self, tr('样本设置无效'), tr('修改后存在重复样本'))

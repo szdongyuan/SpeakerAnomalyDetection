@@ -382,6 +382,70 @@ def test_folder_change_clears_previous_channels_and_unreadable_files(ui_qapp, tm
         dialog.close()
 
 
+def test_mono_mixdown_is_ch1_for_import_and_batch_edit(ui_qapp, tmp_path, monkeypatch):
+    mono, stereo = tmp_path / 'mono.wav', tmp_path / 'stereo.wav'
+    sf.write(mono, np.zeros(16), 8000)
+    sf.write(stereo, np.zeros((16, 2)), 8000)
+    dialog = AiModelEvaluationDialog(record(), service=AiModelService(tmp_path / 'models.db', tmp_path))
+    warnings = []
+    monkeypatch.setattr(QMessageBox, 'warning', lambda parent, title, text: warnings.append(title))
+
+    def choose(settings):
+        wait_channels(settings)
+        settings.channel.setCurrentIndex(settings.channel.findData(policy))
+        settings.label.setCurrentIndex(settings.label.findData(label))
+        return settings.Accepted
+
+    monkeypatch.setattr(AiSampleSettings, 'exec', choose)
+    try:
+        policy, label = 0, 'OK'
+        dialog.add_paths([mono], 'local_file')
+        policy, label = 'mixdown', 'NG'
+        dialog.add_paths([stereo, mono], 'local_file')
+        assert warnings == ['样本标签冲突'] and len(dialog.samples) == 1
+        label = 'OK'
+        dialog.add_paths([stereo, mono], 'local_file')
+        assert [s['channel_policy'] for s in dialog.samples] == ['selected', 'mixdown']
+        dialog.result_table.selectAll()
+        dialog.edit_samples()
+        assert [s['channel_policy'] for s in dialog.samples] == ['selected', 'mixdown']
+        policy = 0
+        dialog.add_paths([mono, stereo], 'local_file')
+        assert [s['channel_policy'] for s in dialog.samples] == ['selected', 'mixdown', 'selected']
+    finally:
+        dialog.close()
+
+
+def test_folder_mixdown_deduplicates_mono_added_later_as_ch1(ui_qapp, tmp_path, monkeypatch):
+    mono, stereo = tmp_path / 'OK/mono.wav', tmp_path / 'NG/stereo.wav'
+    for path, channels in ((mono, 1), (stereo, 2)):
+        path.parent.mkdir()
+        sf.write(path, np.zeros((16, channels)), 8000)
+    dialog = AiModelEvaluationDialog(record(), service=AiModelService(tmp_path / 'models.db', tmp_path))
+
+    def import_folder(settings):
+        settings.paths['root'].setText(str(tmp_path))
+        wait_channels(settings)
+        assert settings.channel.currentData() == 'mixdown'
+        settings._import()
+        return settings.result()
+
+    def choose_mono(settings):
+        wait_channels(settings)
+        settings.label.setCurrentIndex(settings.label.findData('OK'))
+        return settings.Accepted
+
+    monkeypatch.setattr(QMessageBox, 'question', lambda *args: QMessageBox.Yes)
+    monkeypatch.setattr(AiFolderImportDialog, 'exec', import_folder)
+    monkeypatch.setattr(AiSampleSettings, 'exec', choose_mono)
+    try:
+        dialog.select_folders()
+        dialog.add_paths([mono], 'audio_library')
+        assert [(s['label'], s['channel_policy']) for s in dialog.samples] == [('OK', 'selected'), ('NG', 'mixdown')]
+    finally:
+        dialog.close()
+
+
 def test_sample_conflict_is_atomic_and_duplicates_keep_metrics(ui_qapp, tmp_path, monkeypatch):
     dialog = AiModelEvaluationDialog(record())
     sample = dict(path=str(tmp_path / 'a.wav'), channel=0, start=0, end=0,

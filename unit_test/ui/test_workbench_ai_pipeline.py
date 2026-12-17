@@ -1,6 +1,7 @@
 """End-to-end station analysis with mock capture and real process/ONNX boundaries."""
 
 from dataclasses import replace
+from datetime import datetime
 import json
 from pathlib import Path
 import subprocess
@@ -24,6 +25,8 @@ from base.record_analysis_request import RecordAnalysisItem
 from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
 from base.wav_calibration_metadata import append_wav_calibration_metadata
 from base.workbench_analysis_config import AnalysisTestQueue
+from base.workbench_analysis_input import check_planned_analysis_input, make_analysis_recording_context
+from base.workbench_recording_request import build_recording_request
 from consts.ui_style_const import MOTOR_STATION_STATUS_COLORS
 from ui.archive_audio_analysis_dialog import ArchiveAudioAnalysisDialog
 from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer
@@ -52,6 +55,46 @@ def _import_model(tmp_path, monkeypatch, **audio):
     monkeypatch.setattr(workbench_binding, "DATABASE_PATH", registry.database_path)
     monkeypatch.setattr(workbench_binding, "DEFAULT_DIR", tmp_path)
     return registry
+
+
+@pytest.mark.parametrize("unit,legacy", [("Pa", False), ("Pa", True), ("wav", False)])
+def test_calibration_follows_ai_package_and_selected_channel(recording_workbench, tmp_path, monkeypatch, unit, legacy):
+    w = recording_workbench
+    registry = _import_model(tmp_path, monkeypatch, unit=unit)
+    name = registry.catalog.list_records()[0].model_name
+    binding = {} if legacy else workbench_binding.resolve_model(registry.catalog, name)[0]
+    ai = dict(type="AI", analyse_model_name=name, analysis_channel=1, **binding,
+              model_input_unit="wav" if unit == "Pa" else "Pa",
+              analysis_time_range_enabled=True, analysis_start_time_sec=0, analysis_end_time_sec=16 / 48000)
+    items = {"SPL": dict(type="SPL", analysis_channel=0), "AI": ai}
+    source = w.config.analysis.context.stations[0]
+    first = source.channels[0]
+    second = replace(first, channel_id="second", channel_name="CH2",
+                     hardware_channel=replace(first.hardware_channel, physical_channel_index=1))
+    station = replace(source, channels=(first, second))
+    conditions = tuple(replace(c, applicable_station_ids=(station.station_id,))
+                       for c in w.config.analysis.context.conditions)
+    queues = {c.test_queue: AnalysisTestQueue("wav", {"display_sequence": list(items), **items})
+              for c in conditions}
+    saved = configuration_with(w.config, stations=(station,), conditions=conditions, test_queues=queues)
+    runtime, _, _ = workbench_binding.check_configuration(saved, registry.catalog, device_rate=48000)
+    assert saved.analysis.test_queues[conditions[0].test_queue].analysis_config["AI"] == ai
+
+    def check():
+        request = build_recording_request(runtime.recording, conditions[0].condition_id, w.device.snapshot, "take",
+                                          recorded_at=datetime(2026, 12, 4), product_model="motor", sample_number="1")
+        context = make_analysis_recording_context(runtime.analysis, "v1", request)
+        return check_planned_analysis_input(context, request)
+
+    assert not check()
+    monkeypatch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations",
+                        lambda *args: {0: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}})
+    issues = check()
+    if unit == "Pa":
+        assert [issue.error_type for issue in issues] == ["InvalidCalibration"]
+        assert "硬件 CH2" in issues[0].message
+    else:
+        assert not issues
 
 
 def test_preflight_checks_each_window_and_reports_failure_once(recording_workbench, tmp_path, monkeypatch):

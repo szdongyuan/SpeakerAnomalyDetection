@@ -77,11 +77,13 @@ def check_configuration(config, catalog=None, *, device_rate=None):
         binding, package = resolved[name]
         if legacy:
             item = {**item, **binding}
-            updates.setdefault(condition.test_queue, {})[key] = item
         elif any(item.get(k) != v for k, v in binding.items()):
             raise ValueError(f"{where}\n模型包已变化，请重选并保存。")
         stamps[package.directory] = package_signature(package.directory)
         audio = package.manifest["audio"]
+        # Calibration follows the verified package, even if the saved queue has a stale unit.
+        if legacy or item.get("model_input_unit") != audio["unit"]:
+            updates.setdefault(condition.test_queue, {})[key] = {**item, "model_input_unit": audio["unit"]}
         acq = config.recording.parameters_for(condition.condition_id)
         # Match the effective rate and retained frame count in _build_recording_request.
         rate = acq.get("sample_rate", device_rate)
