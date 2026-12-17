@@ -26,6 +26,11 @@ from unit_test.ui.test_workbench_result_sync import result_event
 @pytest.fixture
 def plc(rounds):
     w = rounds.w
+    # The shared fake emits verdicts without thresholds. PLC initialization
+    # also checks the actual configured limit source.
+    w.config = configuration_with(w.config, test_queues={"queue-a": spl_queue()})
+    w.repository.result = w.config
+    w.controller.refresh_configuration()
     w.timer = Timer()
     w.controller.bind_execution_timer(w.timer.schedule, w.timer.cancel, clock=lambda: w.timer.now)
     w.cancelled = []
@@ -206,6 +211,112 @@ def test_manual_partial_round_blocks_initialization(plc):
     assert not plc.controller.plc_initialize()[0]
     plc.controller.start_recording()
     assert plc.requests[-1].station_group.condition_id == 'cold'
+
+
+def spl_queue(**settings):
+    item = {"type": "SPL", "analysis_channels": [0], "limit_checked": True,
+            "limit_metric": "overall_spl", **settings}
+    return AnalysisTestQueue("wav", {"display_sequence": ["SPL"], "SPL": item})
+
+
+def set_reverse_queue(w, *, duration=2, **settings):
+    first, second = w.config.recording.context.conditions
+    queue = spl_queue(**settings)
+    w.repository.result = configuration_with(
+        w.config, conditions=(first, replace(second, test_queue="reverse")),
+        test_queues={**w.config.analysis.test_queues, "reverse": queue},
+        parameters={**w.config.recording.parameters_by_queue, "reverse": {"total_time": duration}},
+    )
+    w.controller.refresh_configuration()
+    return second.condition_name
+
+
+@pytest.mark.parametrize("selection", [None, 0, [], [1], [0, 0]])
+def test_invalid_reverse_channels_rejected_at_initialization(plc, selection):
+    name = set_reverse_queue(plc, analysis_channels=selection)
+    ok, reason = plc.controller.plc_initialize()
+    assert not ok and name in reason
+    assert not plc.requests and plc.states[-1][0]
+
+
+@pytest.mark.parametrize("settings", [
+    {"limit_metric": "curve_y", "limit_mode": "csv"},
+    {"scalar_upper_value": 50, "scalar_lower_enabled": True, "scalar_lower_value": 60},
+    {"limit_metric": "curve_y", "limit_mode": "manual", "manual_input_mode": "segments"},
+])
+def test_bad_reverse_limits_prevent_initialization(plc, settings):
+    name = set_reverse_queue(plc, **settings)
+    ok, reason = plc.controller.plc_initialize()
+    assert not ok and name in reason and "阈值" in reason
+    assert not plc.requests
+
+
+def test_one_sided_csv_limits_are_valid(plc):
+    set_reverse_queue(plc, limit_metric="curve_y", limit_mode="csv",
+                      limit_data=[[0, 2], [75, 80], [None, None]])
+    start(plc)
+    assert len(plc.requests) == 1
+
+
+@pytest.mark.parametrize("duration,end", [(0, 0), (1, 1.01)])
+def test_reverse_problem_rejects_forward_before_capture(plc, rounds, duration, end):
+    name = set_reverse_queue(plc, duration=duration, analysis_time_range_enabled=True,
+                             analysis_start_time_sec=0, analysis_end_time_sec=end)
+    c = plc.controller
+    assert c.plc_initialize()[0]
+    ok, reason = c.plc_start("forward", "r1")
+    assert not ok and name in reason
+    assert not plc.requests and not plc.events and not c.recording_busy
+    assert not rounds.service.submissions
+    rounds.assert_number(1)
+    set_reverse_queue(plc, duration=1, analysis_time_range_enabled=True,
+                      analysis_start_time_sec=0, analysis_end_time_sec=1)
+    start(plc)
+    assert len(plc.requests) == 1
+
+
+def test_missing_calibration_can_retry_without_recording(plc, rounds, monkeypatch):
+    c = plc.controller
+    assert c.plc_initialize()[0]
+    with monkeypatch.context() as patch:
+        patch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations", lambda *args: {})
+        ok, reason = c.plc_start("forward", "r1")
+        assert not ok and "标定" in reason
+        assert not plc.requests and not plc.events and not c.recording_busy
+        rounds.assert_number(1)
+    assert c.plc_start("forward", "r2")[0]
+
+
+def test_mixed_ve_channels_allow_different_direction_ranges(plc, tmp_path):
+    from base.recording_process_protocol import FrozenConfig
+    from base.vkinging_stores import VECalibrationStore
+    from unit_test.base.vkinging_fakes import device_info
+
+    w, c = plc, plc.controller
+    dev = device_info()
+    store = VECalibrationStore(tmp_path / "reg.json")
+    store.save_factor(dev, 7, v2pa_factor=17.0, calibrated_at="2026-12-08T00:00:00Z")
+    store.set_vibration_sensitivity(dev, 1, dict(value=100.0, unit="mV/g", source="nominal"))
+    w.device.snapshot = replace(w.device.snapshot, device=FrozenConfig.snapshot(dev),
+                                channels=(7, 1), sample_rate=51200)
+    c._recording = replace(c._recording, ve_calibration_store=store)
+    set_reverse_queue(w)
+    config = w.repository.result
+    station = config.recording.context.stations[0]
+    mic, = station.channels
+    ref = replace(mic.hardware_channel, device_ref="vkinging:test-machine-1", physical_channel_index=7)
+    vib = replace(mic, channel_id="vib", signal_type="acceleration",
+                  hardware_channel=replace(ref, physical_channel_index=1))
+    station = replace(station, channels=(replace(mic, hardware_channel=ref), vib))
+    conditions = tuple(replace(cond, applicable_station_ids=(station.station_id,))
+                       for cond in config.recording.context.conditions)
+    params = {cond.test_queue: dict(total_time=2, ve_range_index=i) for i, cond in enumerate(conditions)}
+    w.repository.result = configuration_with(config, stations=(station,), conditions=conditions, parameters=params)
+    c.refresh_configuration()
+    start(w)
+    capture(w, 0)
+    assert c.plc_start("reverse", "r1")[0]
+    assert [req.device["input_config"]["range_max"] for req in w.requests] == [10, 5]
 
 
 def test_change_between_directions_requires_new_init(plc, monkeypatch):

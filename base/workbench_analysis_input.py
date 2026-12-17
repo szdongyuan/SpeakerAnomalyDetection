@@ -1,4 +1,4 @@
-"""Assemble analysis parameters from request-bound, successful recordings."""
+"""Validate planned analysis inputs and assemble tasks from saved recordings."""
 
 from dataclasses import dataclass, replace
 import json
@@ -6,7 +6,8 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from base.analysis.contracts import AnalysisInputIssue
-from base.analysis.input_adapter import ACOUSTIC_ANALYSIS_TYPES
+from base.analysis.input_adapter import ACOUSTIC_ANALYSIS_TYPES, build_analysis_batch
+from base.analysis_limit_evaluation import resolve_limit_source, resolve_spl_overall_limits
 from base.recording_process_protocol import RecordingRequest
 from base.recording_device_state import RecordingDeviceState
 from base.wav_calibration_metadata import resolve_wav_channel_v2pa_factor
@@ -39,6 +40,44 @@ class WorkbenchAnalysisInput:
     completion: WorkbenchRecordingCompletion
 
 
+def validate_workbench_limits(kind, config):
+    """Check limits that can be resolved without calculated values or curve axes."""
+    if kind == "Spec":
+        raise ValueError("时频图尚不支持阈值判定")
+    if kind == "SPL" and str(config.get("limit_metric")).lower() == "overall_spl":
+        resolve_spl_overall_limits(config)
+    elif kind in {"SPL", "FFT", "FBA"}:
+        # As in evaluate_instance, JSON null represents an absent bound.
+        data = config.get("limit_data")
+        if str(config.get("limit_mode") or "csv").lower() == "csv" and data:
+            x, upper, lower = data
+            config = {**config, "limit_data": [
+                x, [float("nan") if v is None else v for v in upper],
+                [float("nan") if v is None else v for v in lower],
+            ]}
+        resolve_limit_source(config, [])
+
+
+def check_planned_analysis_input(context: AnalysisRecordingContext, request: RecordingRequest):
+    """Validate planned WAVs without creating files or submitting analysis tasks."""
+    payload = context.analysis.describe()
+    root = Path(request.station_group.final_path)
+    payload["tasks"] = [
+        {
+            "task_id": plan.station_id,
+            "station_id": plan.station_id,
+            "condition_id": context.condition_id,
+            "wav_path": str(root / plan.filename),
+            "persist_artifacts": False,
+        }
+        for plan in context.station_plans
+    ]
+    batch = build_analysis_batch(payload)
+    return _check_analysis_input(
+        context, batch, request.target_samples - request.trim_samples, request.sample_rate,
+    )
+
+
 def check_recorded_analysis_input(item, batch):
     """Check captured prerequisites after recording, without rereading devices.
 
@@ -46,9 +85,15 @@ def check_recorded_analysis_input(item, batch):
     particular, waveform validity and algorithm-specific parameters remain
     owned by the existing execution path.
     """
+    return _check_analysis_input(
+        item.context, batch, item.completion.final_frames, item.completion.sample_rate,
+    )
+
+
+def _check_analysis_input(context, batch, frames, sample_rate):
     from base.analysis.wav_input import sample_window
 
-    plans = {plan.station_id: plan for plan in item.context.station_plans}
+    plans = {plan.station_id: plan for plan in context.station_plans}
     tasks = {task.task_id: task for task in batch.tasks}
     issues = []
 
@@ -84,7 +129,7 @@ def check_recorded_analysis_input(item, batch):
             parameters = (instance.parameters.get("advanced", {})
                           if instance.analysis_type in {"LOUD", "SHRP", "ROUGH", "FLUC"} else instance.parameters)
             try:
-                sample_window(parameters, item.completion.final_frames, item.completion.sample_rate)
+                sample_window(parameters, frames, sample_rate)
             except (ValueError, TypeError, OverflowError) as error:
                 issues.append(AnalysisInputIssue(
                     task.task_id, f"analysis_config[{instance.config_key}].analysis_time_range",
