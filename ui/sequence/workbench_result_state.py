@@ -218,6 +218,7 @@ class _Round:
     condition_ids: tuple[str, ...]
     stations: dict[str, _Station]
     product_code: str
+    pending_records: list[dict] | None
 
 
 class WorkbenchResultState:
@@ -228,7 +229,8 @@ class WorkbenchResultState:
         self._records: list[dict] = []
 
     def open_round(self, round_id, *, analysis_version, source_identity,
-                   recorded_at, condition_ids, stations, product_code, expected_analysis_keys=None):
+                   recorded_at, condition_ids, stations, product_code, expected_analysis_keys=None,
+                   defer_records=False):
         """Freeze display metadata once; reopening an existing round is a no-op."""
         if round_id in self._rounds:
             return
@@ -238,7 +240,7 @@ class WorkbenchResultState:
                 condition for condition in condition_ids
                 if expected_analysis_keys is None or (condition, station_id) in expected_analysis_keys))
              for station_id, ordinal, keys in stations},
-            product_code,
+            product_code, [] if defer_records else None,
         )
 
     def _locate(self, round_id, station_id, condition_id, payload):
@@ -268,12 +270,22 @@ class WorkbenchResultState:
             raise ValueError(f"Unexpected condition {condition_id!r} for station {station_id!r}")
         return round_state, station
 
+    def commit_round(self, round_id):
+        """Publish deferred station records together after whole-round validation."""
+        pending = self._rounds[round_id].pending_records
+        if pending is not None:
+            self._records.extend(pending)
+            pending.clear()
+
     def cancel_round(self, round_id):
-        """Retire unfinished station attempts; retain already completed records."""
+        """Discard a deferred round as a unit. Keep published manual results."""
         state = self._rounds[round_id]
+        discard_all = state.pending_records is not None
+        if discard_all:
+            state.pending_records.clear()
         cancelled = {}
         for station_id, station in state.stations.items():
-            if not station.cancelled and not station.snapshot(state.condition_ids).complete:
+            if not station.cancelled and (discard_all or not station.snapshot(state.condition_ids).complete):
                 station.cancelled = True
                 cancelled[station_id] = station.snapshot(state.condition_ids)
         return cancelled
@@ -299,7 +311,10 @@ class WorkbenchResultState:
         snapshot = station.snapshot(round_state.condition_ids)
         # Only the last unreceived condition can complete this round once.
         if snapshot.complete:
-            self._records.append({
+            records = round_state.pending_records
+            if records is None:
+                records = self._records
+            records.append({
                 "completed_at": round_state.recorded_at,
                 "station_id": station.ordinal,
                 "product_code": round_state.product_code,

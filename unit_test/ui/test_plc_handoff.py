@@ -1,0 +1,495 @@
+"""PLC direction changes use the workbench capture and archive callbacks."""
+import json
+from copy import deepcopy
+from dataclasses import replace
+from time import monotonic
+from types import SimpleNamespace
+
+import pytest
+from PyQt5.QtNetwork import QHostAddress, QTcpSocket
+from PyQt5.QtTest import QTest
+
+from base.recording_process_protocol import RecordingCaptureTiming
+from base.workbench_config_values import WorkbenchExecution
+from ui.sequence.tcp_service_dialog import TcpServiceDialog
+from unit_test.ui.test_motor_workbench_controller import (
+    config, workbench, recording_workbench, paired_recording_workbench, configuration_with,
+)
+from unit_test.ui.test_plc_tcp_service import Client
+from unit_test.ui.test_workbench_full_cycle import Timer
+from unit_test.ui.test_workbench_round_counter_integration import rounds
+from unit_test.ui.test_workbench_result_sync import result_event
+
+
+@pytest.fixture
+def plc(rounds):
+    w = rounds.w
+    w.timer = Timer()
+    w.controller.bind_execution_timer(w.timer.schedule, w.timer.cancel, clock=lambda: w.timer.now)
+    w.cancelled = []
+    w.service.cancel = w.cancelled.append
+    w.events = []
+    w.controller.tcp_result_callback = w.events.append
+    return w
+
+
+def capture(w, index, release=True):
+    request = w.requests[index]
+    assert request.report_capture_timing
+    timing = RecordingCaptureTiming(request.request_id, 1, 100., 102., request.target_samples)
+    session = SimpleNamespace(request=request)
+    w.callbacks[index].capture_timing(session, timing)
+    if release:
+        w.callbacks[index].capture_available(session, timing)
+
+
+def deliver_results(rounds, batch):
+    for task in batch['tasks']:
+        item = dict(config_key='SPL', analysis_type='SPL', channel_index=0, execution_status='分析完成',
+                    judgement_status='completed', judgement='OK', metrics={'overall_spl': 60.},
+                    error=None, artifacts=[])
+        rounds.service.events.append(result_event(task, [item]))
+
+
+def start(w):
+    assert w.controller.plc_initialize()[0]
+    assert w.controller.plc_start('forward', 'r1')[0]
+
+
+@pytest.mark.parametrize('early', [True, False])
+@pytest.mark.parametrize('archive_order', [(0, 1), (1, 0)])
+def test_change_direction_before_archive(plc, rounds, early, archive_order):
+    w = plc
+    c = w.controller
+    w.outcome.on_archive = lambda *_: None
+    start(w)
+    capture(w, 0, release=not early)
+    assert [event['type'] for event in w.events] == ['forward_complete']
+    assert not c.plc_start('reverse', 'wrong')[0]
+    assert len(w.requests) == 1
+    ok, _ = c.plc_start('reverse', 'r1')
+    if early:
+        assert ok is None and len(w.requests) == 1
+        assert c.plc_start('reverse', 'r1')[0] is None
+        assert c.plc_start('reverse', 'wrong')[0] is False
+        assert len(w.events) == 1
+        capture(w, 0)
+    else:
+        assert ok
+    assert len(w.requests) == 2
+    assert c.plc_start('reverse', 'r1')[0] is None
+    assert c.plc_start('reverse', 'wrong')[0] is False
+    capture(w, 0)
+    capture(w, 1)
+    w.complete(0)
+    w.complete(1)
+    for i in archive_order:
+        result, _, _, callback = w.archive_submissions[i]
+        callback(result.request_id, None)
+        callback(result.request_id, None)
+        deliver_results(rounds, rounds.service.submissions[-1])
+        c.poll_analysis_events()
+    assert len(rounds.service.submissions) == 2
+    assert [e['type'] for e in w.events].count('plc_results') == 1
+    assert c.plc_start('reverse', 'r1')[0] is False
+    rounds.assert_number(2)
+    assert not w.states[-1][0]
+    c.start_recording()
+    assert len(w.requests) == 2
+    assert c.plc_start('forward', 'r2')[0]
+
+
+def test_abort_clears_pending_reverse(plc):
+    w = plc
+    start(w)
+    capture(w, 0, release=False)
+    w.controller.plc_start('reverse', 'r1')
+    assert not w.controller.plc_abort('old')[0]
+    assert w.controller.plc_abort('r1')[0]
+    capture(w, 0)
+    w.complete(0, outcome='cancelled')
+    assert len(w.requests) == 1
+    assert w.controller.plc_start('forward', 'r2')[0]
+
+
+def test_service_capacity_and_explicit_direction(plc):
+    w = plc
+    w.repository.result = configuration_with(w.config, execution=WorkbenchExecution("full_cycle", .5))
+    w.controller.refresh_configuration()
+    ok, note = w.controller.plc_initialize()
+    assert ok and '逐工况' in note
+    assert w.controller.plc_start('forward', 'r1')[0]
+    capture(w, 0)
+    assert w.timer.callback is None and len(w.requests) == 1
+    w.service.can_start_recording = False
+    assert w.controller.plc_start('reverse', 'r1')[0] is None
+    w.timer.fire(120)
+    retry_check = w.timer.callback
+    assert w.controller.plc_start('reverse', 'r1')[0] is None
+    assert w.timer.callback is retry_check
+    assert len(w.requests) == 1
+    w.service.can_start_recording = True
+    w.timer.fire(121)
+    assert len(w.requests) == 2
+    assert w.repository.result.recording.context.execution.mode == "full_cycle"
+
+
+@pytest.mark.parametrize('direction', ['forward', 'reverse', 'pending'])
+def test_submission_refusal_returns_only_one_failure_ack(plc, direction):
+    w, c = plc, plc.controller
+    assert c.plc_initialize()[0]
+    if direction != 'forward':
+        assert c.plc_start('forward', 'r1')[0]
+        capture(w, 0, release=direction != 'pending')
+        if direction == 'reverse':
+            w.complete(0)
+        assert w.events.pop()['type'] == 'forward_complete'
+    w.outcome.error = RuntimeError('录制服务忙')
+    if direction == 'pending':
+        assert c.plc_start('reverse', 'r1')[0] is None
+        assert c.plc_start('reverse', 'r1')[0] is None
+        capture(w, 0)
+        w.complete(0)
+        reply, = w.events
+        assert reply['type'] == 'plc_ack' and reply['command'] == 'start_reverse'
+        assert reply['request_id'] == 'r1' and reply['success'] is False
+        assert '录制服务忙' in reply['message']
+    else:
+        ok, reason = c.plc_start(direction, 'r1')
+        assert ok is False and '录制服务忙' in reason
+        assert not w.events
+    w.outcome.error = None
+    assert c.plc_start('forward', 'r2')[0]
+
+
+def test_no_handoff_after_missing_timing(plc):
+    start(plc)
+    plc.complete()
+    assert [e['type'] for e in plc.events] == ['plc_error']
+    assert not plc.controller.plc_start('reverse', 'r1')[0]
+
+
+def test_late_forward_failure_stops_reverse(plc):
+    start(plc)
+    capture(plc, 0)
+    assert plc.controller.plc_start('reverse', 'r1')[0]
+    plc.complete(0, outcome='failure')
+    assert plc.cancelled == [plc.requests[1].request_id]
+    plc.complete(1, outcome='cancelled')
+    assert [m['type'] for m in plc.events] == ['forward_complete', 'plc_error']
+    start(plc)
+
+
+def test_reverse_failure_and_late_forward_result_do_not_affect_retry(plc, rounds):
+    start(plc)
+    capture(plc, 0)
+    plc.complete(0)
+    old_batch = rounds.service.submissions[0]
+    assert plc.controller.plc_start('reverse', 'r1')[0]
+    plc.complete(1, outcome='failure')
+    assert [m['type'] for m in plc.events] == ['forward_complete', 'plc_error']
+    assert plc.controller.plc_start('forward', 'r2')[0]
+    assert plc.requests[2].station_group.condition_id == plc.requests[0].station_group.condition_id
+    deliver_results(rounds, old_batch)
+    plc.controller.poll_analysis_events()
+    capture(plc, 2)
+    assert [(m['type'], m['request_id']) for m in plc.events] == [
+        ('forward_complete', 'r1'), ('plc_error', 'r1'), ('forward_complete', 'r2')]
+    assert plc.controller.plc_start('reverse', 'r2')[0]
+
+
+def test_manual_partial_round_blocks_initialization(plc):
+    plc.controller.start_recording()
+    plc.complete()
+    assert not plc.controller.plc_initialize()[0]
+    plc.controller.start_recording()
+    assert plc.requests[-1].station_group.condition_id == 'cold'
+
+
+def test_change_between_directions_requires_new_init(plc, monkeypatch):
+    start(plc)
+    capture(plc, 0)
+    plc.complete()
+    monkeypatch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations",
+                        lambda *args: {i: {"v2pa_factor": 2.0, "standard_spl_db": 94.0} for i in range(8)})
+    ok, reason = plc.controller.plc_start('reverse', 'r1')
+    assert ok is False and '重新初始化' in reason
+    assert len(plc.requests) == 1
+    assert [e['type'] for e in plc.events] == ['forward_complete']
+    assert not plc.controller.plc_start('forward', 'r2')[0]
+    start(plc)
+
+
+def test_configuration_change_invalidates_init(plc):
+    c = plc.controller
+    assert c.plc_initialize()[0]
+    plc.repository.result = configuration_with(plc.config, conditions=plc.config.recording.context.conditions[:1])
+    c.refresh_configuration()
+    assert not c.plc_start('forward', 'r1')[0]
+    assert not c.plc_initialize()[0]
+    assert not plc.requests
+
+
+def test_missing_station_rejected_before_capture(plc):
+    conditions = tuple(replace(x, applicable_station_ids=x.applicable_station_ids[:-1])
+                       for x in plc.config.analysis.context.conditions)
+    plc.repository.result = configuration_with(plc.config, conditions=conditions)
+    plc.controller.refresh_configuration()
+    assert not plc.controller.plc_initialize()[0]
+
+
+def test_analysis_failure_before_reverse_ends_round(plc, rounds):
+    start(plc)
+    capture(plc, 0)
+    plc.complete()
+    task = rounds.service.submissions[0]['tasks'][0]
+    rounds.service.events.append(result_event(task, failed=True))
+    plc.controller.poll_analysis_events()
+    assert [item['type'] for item in plc.events] == ['forward_complete', 'plc_error']
+    assert not plc.controller.plc_start('reverse', 'r1')[0]
+    assert plc.controller.plc_start('forward', 'r2')[0]
+
+
+def test_abort_during_archive_never_restarts_analysis(plc, rounds):
+    plc.outcome.on_archive = lambda *_: None
+    start(plc)
+    capture(plc, 0)
+    plc.complete()
+    assert plc.controller.plc_abort('r1')[0]
+    result, _, _, callback = plc.archive_submissions[0]
+    callback(result.request_id, None)
+    assert not rounds.service.submissions
+    assert plc.controller.plc_start('forward', 'r2')[0]
+
+
+def finish_recordings(w, rounds, rid):
+    assert w.controller.plc_start('forward', rid)[0]
+    capture(w, -1)
+    w.complete()
+    assert w.controller.plc_start('reverse', rid)[0]
+    capture(w, -1)
+    w.complete()
+    for batch in rounds.service.submissions[-2:]:
+        deliver_results(rounds, batch)
+
+
+@pytest.mark.parametrize('failure_first', [True, False])
+def test_invalid_round_discards_all_stations_then_retries(plc, rounds, failure_first):
+    w, c = plc, plc.controller
+    configure_stations(w, 2)
+    c._recording = replace(c._recording, read_station_sn_codes=lambda: ('A1', 'A2', '', ''))
+    assert c.plc_initialize()[0]
+    day = rounds.clock.value.date()
+    daily = []
+    c.bind_result_summary(lambda records, date: daily.append(records))
+    finish_recordings(w, rounds, 'r1')
+    events = rounds.service.events
+    events[-1] = result_event(rounds.service.submissions[-1]['tasks'][1], failed=True)
+    if failure_first:
+        events[-1], events[-2] = events[-2], events[-1]
+    last = events.pop()
+    c.poll_analysis_events()
+    assert not c._result_state.records_for(day)
+    rounds.assert_number(1)
+    if not failure_first:
+        rounds.service.events.append(last)
+        c.poll_analysis_events()
+    assert [e['type'] for e in w.events] == ['forward_complete', 'plc_error']
+    assert not any(daily)
+    rounds.assert_number(1)
+    assert not w.states[-1][0]
+    for i in (1, 2):
+        data = c._station_panel.get_station_data(i)
+        assert (data['forward'], data['reverse'], data['result']) == ('--', '--', '测试异常')
+        assert c._plot_grid._headers[i - 1].property('stationResult') == '测试异常'
+    assert not c.plc_start('reverse', 'r1')[0]
+    finish_recordings(w, rounds, 'r2')
+    assert w.requests[-1].station_group.stations[0].filename.endswith('_M-02_1_SN-A1.wav')
+    if failure_first:
+        rounds.service.events.insert(0, last)
+    rounds.service.events[-1]['payload']['instance_results'][0]['judgement'] = 'NG'
+    c.poll_analysis_events()
+    assert [record['result'] for record in daily[-1]] == ['OK', 'NG']
+    assert [e['type'] for e in w.events] == [
+        'forward_complete', 'plc_error', 'forward_complete', 'plc_results']
+    rounds.assert_number(2)
+
+
+@pytest.mark.parametrize('failure', ['conflict', 'missing_spl', 'abort', 'disconnect'])
+def test_invalid_final_result_clears_early_ok(plc, rounds, failure):
+    w, c = plc, plc.controller
+    configure_stations(w, 1)
+    assert c.plc_initialize()[0]
+    finish_recordings(w, rounds, 'r1')
+    last = rounds.service.events.pop()
+    rounds.service.events.append({**deepcopy(last), 'event_type': 'judgement_ready'})
+    c.poll_analysis_events()
+    assert c._station_panel.get_station_data(1)['result'] == 'OK'
+    if failure == 'abort':
+        assert c.plc_abort('r1')[0]
+    elif failure == 'disconnect':
+        c.plc_disconnected()
+    elif failure == 'conflict':
+        last['payload']['instance_results'][0]['judgement'] = 'NG'
+    else:
+        last['payload']['instance_results'][0]['metrics'] = {}
+    rounds.service.events.append(last)
+    c.poll_analysis_events()
+    assert c._station_panel.get_station_data(1)['result'] != 'OK'
+    assert not c._result_state.records_for(rounds.clock.value.date())
+    rounds.assert_number(1)
+    if failure == 'disconnect':
+        assert not c.plc_start('forward', 'r2')[0]
+        assert c.plc_initialize()[0]
+    assert c.plc_start('forward', 'r2')[0]
+
+
+def wait_until(predicate):
+    deadline = monotonic() + 3
+    while not predicate() and monotonic() < deadline:
+        QTest.qWait(5)
+    assert predicate()
+
+
+def configure_stations(w, count):
+    original = w.config.recording.context
+    stations = tuple(replace(original.stations[0], station_id=str(i), station_name=f'工位{i}')
+                     for i in range(1, count + 1))
+    ids = tuple(station.station_id for station in stations)
+    conditions = tuple(replace(c, applicable_station_ids=ids) for c in original.conditions)
+    layout = replace(w.config.ui.layout, column_source='product_stations')
+    w.repository.result = configuration_with(w.config, stations=stations, conditions=conditions, plot_layout=layout)
+    w.controller.refresh_configuration()
+
+
+def test_station_count_change_requires_init_before_sn_validation(plc):
+    configure_stations(plc, 1)
+    dialog = TcpServiceDialog()
+    dialog.set_plc_controller(plc.controller)
+    client = Client()
+    dialog._clients[client] = bytearray()
+
+    def send(command, **params):
+        client.input = (json.dumps(dict(type=command, request_id='r1', **params)) + '\n').encode()
+        dialog._read(client)
+        return client.output[-1]
+
+    assert send('initialize')['station_count'] == 1
+    configure_stations(plc, 2)
+    codes = ['SN1', '', '', '']
+    rejected = send('start_forward', sn_codes=codes)
+    assert not rejected['success'] and '初始化' in rejected['message']
+    assert send('initialize')['station_count'] == 2
+    rejected = send('start_forward', sn_codes=codes)
+    assert not rejected['success'] and 'SN' in rejected['message']
+    assert not plc.requests
+
+
+@pytest.mark.parametrize('count', [1, 2, 3, 4])
+def test_live_tcp_handoff_and_disconnect(plc, rounds, count):
+    w = plc
+    c = w.controller
+    configure_stations(w, count)
+    codes = [f'SN{i}' for i in range(1, count + 1)] + [''] * (4 - count)
+    dialog = TcpServiceDialog()
+    dialog.set_plc_controller(c)
+    c.tcp_result_callback = dialog.publish_result
+    c._recording = replace(c._recording, read_station_sn_codes=lambda: dialog.active_station_sn_codes)
+    assert dialog.server.listen(QHostAddress.LocalHost, 0)
+    owner, observer = QTcpSocket(), QTcpSocket()
+
+    def send(peer, command, rid='r1', **params):
+        data = json.dumps(dict(type=command, request_id=rid, **params)) + '\n'
+        peer.write(data.encode())
+        peer.flush()
+
+    def receive(peer):
+        wait_until(peer.canReadLine)
+        return json.loads(bytes(peer.readLine()))
+
+    try:
+        for peer in (owner, observer):
+            peer.connectToHost(QHostAddress.LocalHost, dialog.server.serverPort())
+        wait_until(lambda: len(dialog._clients) == 2)
+        assert w.states[-1][0]
+        send(owner, 'initialize', 'init')
+        assert receive(owner)['station_count'] == count
+        c.refresh_recording_state()
+        assert not w.states[-1][0]
+        c.start_recording()
+        assert not w.requests
+        send(owner, 'start_forward', sn_codes=['SN1'])
+        assert not receive(owner)['success']
+        w.identity.serial = '...'  # Invalid manual SN must not affect either PLC direction.
+        send(owner, 'start_forward', sn_codes=codes)
+        assert receive(owner)['success']
+        capture(w, 0, release=False)
+        assert receive(owner)['type'] == 'forward_complete'
+        send(observer, 'abort')
+        assert not receive(observer)['success']
+        send(owner, 'start_reverse')
+        wait_until(lambda: c._plc_phase == 'reverse_pending')
+        # A different request is rejected; repeated copies of r1 share the original reply.
+        send(owner, 'start_reverse')
+        send(owner, 'start_reverse', 'wrong')
+        rejected = receive(owner)
+        assert rejected['request_id'] == 'wrong' and rejected['success'] is False
+        assert not owner.canReadLine()
+        send(owner, 'start_reverse')  # Processed after the device becomes available.
+        capture(w, 0)
+        ack = receive(owner)
+        assert ack['command'] == 'start_reverse' and ack['success']
+        capture(w, 1)
+        w.complete(1)
+        w.complete(0)
+        send(owner, 'start_reverse')
+        send(owner, 'start_reverse', 'other')
+        rejected = receive(owner)
+        assert rejected['request_id'] == 'other' and rejected['success'] is False
+        assert len(w.requests) == 2
+        for request in w.requests:
+            assert [s.wav_name.serial_number for s in request.station_group.stations] == [
+                f'SN-{code}' for code in codes[:count]]
+        w.identity.serial = ''
+        for completion, *_ in w.archive_submissions:
+            assert [value for _, value in completion.station_barcodes] == codes[:count]
+        for batch in rounds.service.submissions:
+            assert len(batch['tasks']) == count
+            deliver_results(rounds, batch)
+        c.poll_analysis_events()
+        results = receive(owner)
+        assert results['type'] == 'plc_results' and len(results['stations']) == count
+        assert not w.states[-1][0]
+        send(owner, 'start_forward', 'r2', sn_codes=codes)
+        assert receive(owner)['success']
+        capture(w, 2, release=False)
+        assert receive(owner)['type'] == 'forward_complete'
+        send(owner, 'start_reverse', 'r2')
+        wait_until(lambda: c._plc_phase == 'reverse_pending')
+        w.complete(2, outcome='failure')
+        ack = receive(owner)
+        assert ack['command'] == 'start_reverse' and not ack['success']
+        error = receive(owner)
+        assert error['type'] == 'plc_error' and error['request_id'] == 'r2'
+        assert not w.states[-1][0]
+        rounds.assert_number(2)
+        assert len(c._result_state.records_for(rounds.clock.value.date())) == count
+        send(owner, 'start_forward', 'r3', sn_codes=codes)
+        assert receive(owner)['success']
+        capture(w, 3, release=False)
+        assert receive(owner)['type'] == 'forward_complete'
+        send(owner, 'start_reverse', 'r3')
+        wait_until(lambda: c._plc_phase == 'reverse_pending')
+        owner.abort()
+        wait_until(lambda: dialog._plc_owner is None)
+        assert not w.states[-1][0]
+        capture(w, 3)
+        w.complete(3, outcome='cancelled')
+        assert len(w.requests) == 4 and w.states[-1][0]
+        assert not observer.canReadLine()
+        c.start_recording()
+        assert len(w.requests) == 5
+    finally:
+        owner.abort()
+        observer.abort()
+        dialog.stop_service()

@@ -1,23 +1,20 @@
 from datetime import datetime
-from types import SimpleNamespace
+
 import pytest
+
+from unit_test.ui.test_plc_handoff import (
+    config, workbench, recording_workbench, paired_recording_workbench, configure_stations, plc, rounds,
+)
 from ui.sequence.motor_workbench_controller import MotorWorkbenchController
 from ui.sequence.workbench_result_state import WorkbenchResultState
 
 
 @pytest.mark.parametrize('count', [1, 2, 3, 4])
-def test_initialization_accepts_configured_station_count(count):
-    controller = MotorWorkbenchController.__new__(MotorWorkbenchController)
-    controller._recording = object()
-    controller._analysis_service, controller._analysis_closing = object(), False
-    controller._plc_phase = 'idle'
-    controller._in_flight, controller._recording_requests, controller._full_cycle = None, {}, None
-    controller._applied_config = SimpleNamespace(
-        recording=SimpleNamespace(context=SimpleNamespace(conditions=['fwd', 'rev'])),
-        analysis=SimpleNamespace(context=SimpleNamespace(stations=[object()] * count)))
-    controller._recording_admission = lambda: (object(), '')
-    assert controller.plc_initialize() == (True, '')
-    assert controller.plc_station_count() == count
+def test_initialization_accepts_configured_station_count(count, plc):
+    w = plc
+    configure_stations(w, count)
+    assert w.controller.plc_initialize() == (True, '')
+    assert w.controller.plc_station_count() == count
 
 
 @pytest.mark.parametrize('count', [1, 2, 3, 4])
