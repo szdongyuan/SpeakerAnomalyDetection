@@ -20,6 +20,18 @@ class Client:
     def abort(self): pass
 
 
+def test_legacy_station_sn_ack_flushes_immediately(qt_app):
+    dialog = TcpServiceDialog()
+    client = Client()
+    dialog._clients[client] = bytearray()
+    client.input = b'{"type":"station_sn_codes","sn_codes":["A","B","",""]}\n'
+
+    dialog._read(client)
+
+    assert client.output == [{'type': 'station_sn_codes_received'}]
+    assert client.flushed == [1]
+
+
 def test_plc_commands_preserve_sn_and_owner(qt_app):
     dialog = TcpServiceDialog()
     calls = []
