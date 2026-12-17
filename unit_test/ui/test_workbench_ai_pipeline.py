@@ -296,8 +296,12 @@ def test_ai_and_spl_four_station_round(recording_workbench, workbench, tmp_path,
         content = RecordAnalysisRenderer().render(view, ai)
         try:
             assert not content.plots and not content.diagnostics
-            assert "In1" in content.summary_labels[0].text()
-            assert "通过条件 ≥ 50.00%" in content.summary_labels[0].text()
+            metrics = terminals[0]["instance_results"][1]["metrics"]
+            assert content.summary_labels[0].text().splitlines() == [
+                f"分析模型：{name}", "分析通道：In1",
+                f"OK 概率：{metrics['score']:.2%}", "通过条件：≥ 50.00%",
+            ]
+            assert metrics["preprocess_ms"] >= 0 and metrics["inference_ms"] >= 0
         finally:
             content.deleteLater()
         descriptor, _, _ = describe_saved_csv(prediction["artifacts"][0]["path"])
