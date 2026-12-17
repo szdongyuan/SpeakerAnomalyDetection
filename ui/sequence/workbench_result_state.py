@@ -76,7 +76,7 @@ def _instance_cell(item, scalar):
         return "未判定", ""
     if item.get("analysis_type") == "AI":
         detail = prediction_detail(metrics, item["channel_index"])
-        return score_text(metrics), f"判定 {item['judgement']}\n{detail}"
+        return score_text(metrics), f"判定结果：{item['judgement']}\n{detail}"
     basis = item.get("judgement_basis") or {}
     if basis and basis["metric"] != "curve_y":
         value = _metric_text(basis.get("measured"), item, metrics.get("limit_unit"))

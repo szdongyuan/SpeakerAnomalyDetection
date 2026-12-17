@@ -78,6 +78,10 @@ def score_text(metrics):
 
 
 def prediction_detail(metrics, index):
+    model = metrics["model_name"]
+    version = metrics["model_version"]
+    if not model.endswith(f"@ {version}"):
+        model = f"{model} @ {version}"
     operator = COMPARISONS[metrics["comparison"]]
     threshold = str(metrics["threshold"])
     if metrics["score_kind"] == "vote_count":
@@ -88,7 +92,8 @@ def prediction_detail(metrics, index):
         if metrics["score_kind"] in PERCENT_KINDS:
             threshold = _percent_threshold(metrics["threshold"])
     return (
-        f"{metrics['model_name']}（版本 {metrics['model_version']}） · In{index + 1}\n"
-        f"{SCORE_LABELS[metrics['score_kind']]} {score}，通过条件 {operator} {threshold}\n"
-        f"预处理 {metrics['preprocess_ms']:.2f} ms，推理 {metrics['inference_ms']:.2f} ms"
+        f"分析模型：{model}\n"
+        f"分析通道：In{index + 1}\n"
+        f"{SCORE_LABELS[metrics['score_kind']]}：{score}\n"
+        f"通过条件：{operator} {threshold}"
     )

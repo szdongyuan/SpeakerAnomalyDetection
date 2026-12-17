@@ -130,9 +130,11 @@ def test_ai_scores_keep_threshold_precision_and_backend_colors(spl_verdict):
     assert (0, 2) not in result.ok_ranges
     assert (0, 1) not in result.ng_ranges and result.ng_ranges[0, 2] == ((0, 7),)
     assert (result.forward, result.reverse, result.result) == (spl_verdict, "NG", "NG")
-    assert "测试模型" in result.tooltips[0, 1] and "In1" in result.tooltips[0, 1]
-    assert "OK 概率 >50.00%，通过条件 ≥ 50.00%" in result.tooltips[0, 1]
-    assert "NG" in result.tooltips[0, 2] and "OK 概率 <50.00%" in result.tooltips[0, 2]
+    for column, verdict, score in ((1, "OK", ">50.00%"), (2, "NG", "<50.00%")):
+        assert result.tooltips[0, column].splitlines() == [
+            f"判定结果：{verdict}", "分析模型：测试模型 @ 1", "分析通道：In1",
+            f"OK 概率：{score}", "通过条件：≥ 50.00%",
+        ]
 
 
 def test_mixed_scalar_channels_mark_only_the_failed_reading():
