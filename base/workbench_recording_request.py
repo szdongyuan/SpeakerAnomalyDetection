@@ -207,7 +207,8 @@ def _station_wav_names(stations, timestamp, condition_name, *, product_model, sa
 
 def build_recording_request(recording, condition_id, device_snapshot, recording_id, *,
                             recorded_at, product_model, sample_number, serial_number="",
-                            ve_calibration_store=None, preview_time_mode=None, station_barcodes=None):
+                            ve_calibration_store=None, preview_time_mode=None, station_barcodes=None,
+                            report_capture_timing=False):
     """Build from recording-only parameters and the prepared device snapshot."""
     context = recording.context
     condition = context.get_condition(condition_id)
@@ -221,7 +222,8 @@ def build_recording_request(recording, condition_id, device_snapshot, recording_
         project_name=context.project_name, result_root_directory=context.result_root_directory,
         recorded_at=recorded_at, product_model=product_model, sample_number=sample_number,
         serial_number=serial_number, ve_calibration_store=ve_calibration_store,
-        preview_time_mode=preview_time_mode, report_capture_timing=context.execution.mode == "full_cycle",
+        preview_time_mode=preview_time_mode,
+        report_capture_timing=report_capture_timing or context.execution.mode == "full_cycle",
         station_barcodes=station_barcodes,
     )
 

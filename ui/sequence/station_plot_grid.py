@@ -544,8 +544,8 @@ class StationPlotGrid(QWidget):
     def set_station_result(self, column, result):
         """Display the caller's final result; '--' restores the default title."""
         column = self._column(column, 'set_station_result')
-        if result not in ('OK', 'NG', '--', '结果不完整', 'NG（结果不完整）'):
-            raise ValueError('set_station_result: result must be OK, NG or --')
+        if result not in ('OK', 'NG', '--', '结果不完整', 'NG（结果不完整）', '测试异常'):
+            raise ValueError(f'set_station_result: unsupported result {result!r}')
         self._headers[column].set_result(result)
 
     def clear_station_results(self):
