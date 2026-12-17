@@ -18,7 +18,7 @@ from uuid import uuid4
 from base.audio_label_policy import (
     audio_label_for_results, judgement_summary, reconcile_terminal_judgement, required_judgements,
 )
-from base.analysis.input_adapter import build_analysis_batch
+from base.analysis.input_adapter import build_analysis_batch, configured_analysis_items
 from base.analysis.contracts import AnalysisInputError
 from base.audio_label_sync import AudioLabelJob
 from base.motor_daily_records import DailyRecordSummary
@@ -35,7 +35,8 @@ from base.workbench_summary_store import WorkbenchSummarySnapshot
 from base.workbench_configuration_loader import MissingQueueFile, WorkbenchConfiguration, WorkbenchConfigurationError
 from base.workbench_analysis_input import (
     AnalysisRecordingContext, WorkbenchAnalysisInput, WorkbenchAnalysisInputError,
-    build_analysis_payload, check_recorded_analysis_input, make_analysis_recording_context,
+    build_analysis_payload, check_planned_analysis_input, check_recorded_analysis_input,
+    make_analysis_recording_context, validate_workbench_limits,
 )
 from ui.sequence.workbench_ui_projection import build_ui_projection, WorkbenchUiProjection, _PlotBindings
 from ui.sequence.workbench_plot_presenter import WorkbenchPlotPresenter
@@ -49,6 +50,18 @@ from base.workbench_recording_request import (
 )
 from ui.recording_service_bridge import RecordingServiceBridge
 from ui.workbench_recording_device import WorkbenchRecordingDevice, WorkbenchRecordingDeviceSnapshot
+
+
+def _plc_calibration(request):
+    # The PCM voltage step follows the queue's range, not sensor calibration.
+    calibration = []
+    for station in request.station_group.stations:
+        metadata = station.calibration_metadata
+        channels = metadata.to_dict()["recorded_channels"] if metadata else []
+        for channel in channels:
+            channel.pop("volts_per_count", None)
+        calibration.append(channels)
+    return tuple(calibration)
 
 
 def _tcp_spl_value(payload):
@@ -1146,17 +1159,30 @@ class MotorWorkbenchController:
         if (config is None or len(config.recording.context.conditions) != 2
                 or not 1 <= self.plc_station_count() <= 4):
             return 'PLC 模式需要一至四个工位和两个工况（正转、反转）'
+        queues = config.analysis.describe()["test_queues"]
         for condition in config.analysis.context.conditions:
-            if len(config.analysis.stations_for(condition.condition_id)) != self.plc_station_count():
+            stations = config.analysis.stations_for(condition.condition_id)
+            if len(stations) != self.plc_station_count():
                 return '每个 PLC 工位都需要参与正转和反转'
-            queue = config.analysis.test_queues[condition.test_queue].analysis_config
-            items = [queue[key] for key in queue['display_sequence']]
-            # _tcp_spl_value requires exactly one SPL instance per station/direction.
-            spl = [item for item in items if item.get('type') == 'SPL']
-            if len(spl) != 1 or len(spl[0].get('analysis_channels', (0,))) != 1:
+            queue = queues[condition.test_queue]["analysis_config"]
+            # The shared queue must fit even the station with the fewest WAV columns.
+            channel_count = min(len(station.channels) for station in stations)
+            try:
+                items = list(configured_analysis_items(
+                    queue, condition.test_queue, None, channel_count=channel_count,
+                ))
+            except AnalysisInputError as exc:
+                return f'工况「{condition.condition_name}」分析配置无效：{exc}'
+            if sum(len(channels) for _, kind, channels, _ in items if kind == "SPL") != 1:
                 return f'工况「{condition.condition_name}」需要一个单通道 SPL 分析项'
-            if not any(item.get('limit_checked') for item in items):
+            required = [(key, kind, item) for key, kind, _, item in items if item.get("limit_checked")]
+            if not required:
                 return f'工况「{condition.condition_name}」需要启用判定'
+            for key, kind, item in required:
+                try:
+                    validate_workbench_limits(kind, item)
+                except (ValueError, TypeError, OverflowError) as exc:
+                    return f"工况「{condition.condition_name}」的「{key}」阈值无效：{exc}"
         return ''
 
     def plc_initialize(self):
@@ -1329,32 +1355,45 @@ class MotorWorkbenchController:
         if run is not None:
             run.pending.add(attempt.request_id)
         self.refresh_recording_state()
-        try:
+
+        def prepare_request(target, request_id):
             request = build_recording_request(
-                config.recording, condition.condition_id, snapshot, attempt.request_id,
+                config.recording, target.condition_id, snapshot, request_id,
                 recorded_at=recorded_at, product_model=product_model, sample_number=sample_number,
                 serial_number="" if attempt.plc else serial_number,
                 station_barcodes=round_context.station_barcodes,
                 report_capture_timing=run is not None,
-                preview_time_mode=config.ui.preview_time_modes.get(condition.test_queue),
+                preview_time_mode=config.ui.preview_time_modes.get(target.test_queue),
                 ve_calibration_store=ports.ve_calibration_store,
             )
+
+            context = make_analysis_recording_context(config.analysis, analysis_version, request)
+            if attempt.plc and attempt.starts_round:
+                try:
+                    issues = check_planned_analysis_input(context, request)
+                except AnalysisInputError as exc:
+                    raise WorkbenchAnalysisInputError(f"工况「{target.condition_name}」：{exc}") from exc
+                if issues:
+                    raise WorkbenchAnalysisInputError(f"工况「{target.condition_name}」：{issues[0].message}")
+            return request, context
+
+        try:
+            request, analysis_context = prepare_request(condition, attempt.request_id)
+            if attempt.plc and attempt.starts_round:
+                # Reserve no files or hardware for reverse. Its actual request
+                # keeps the reverse command's own timestamp and device checks.
+                reverse_request, _ = prepare_request(config.recording.context.conditions[1], uuid4().hex)
+                run.calibration = _plc_calibration(request)
+                if _plc_calibration(reverse_request) != run.calibration:
+                    return self._reject_recording(attempt, "正反转校准参数不一致，请检查校准设置")
+            elif attempt.plc and _plc_calibration(request) != run.calibration:
+                return self._reject_recording(attempt, '本轮校准参数已变化，请重新初始化 PLC', require_init=True)
         except WorkbenchRecordingRequestError as exc:
             return self._reject_recording(attempt, exc)
+        except WorkbenchAnalysisInputError as exc:
+            return self._reject_recording(attempt, str(exc))
 
-        if run is not None and self._plc_config is not None:
-            calibration = tuple(
-                station.calibration_metadata.get('recorded_channels') if station.calibration_metadata else None
-                for station in request.station_group.stations
-            )
-            if attempt.starts_round:
-                run.calibration = calibration
-            elif calibration != run.calibration:
-                return self._reject_recording(attempt, '本轮校准参数已变化，请重新初始化 PLC', require_init=True)
-
-        attempt = replace(attempt, analysis_context=make_analysis_recording_context(
-            config.analysis, analysis_version, request,
-        ))
+        attempt = replace(attempt, analysis_context=analysis_context)
         self._in_flight = attempt
         self._recording_requests[attempt.request_id] = attempt
 
