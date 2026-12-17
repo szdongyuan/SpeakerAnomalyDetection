@@ -204,7 +204,6 @@ class MotorWorkbenchController:
         self._plc_request_id = None
         self._plc_round_id = None
         self._tcp_spl_values = {}
-        self._tcp_failed = set()
         self._tcp_result_sent = False
         self._plot_columns = {}
         self._set_daily_records = None
@@ -784,12 +783,6 @@ class MotorWorkbenchController:
             return
         key = context['station_id'], context['condition_id']
         self._tcp_spl_values[key] = _tcp_spl_value(payload)
-        if payload.get('execution_status') != '分析完成' or payload.get('error') is not None:
-            self._tcp_failed.add(key)
-        if (context['round_id'] == getattr(self, '_plc_round_id', None)
-                and (key in self._tcp_failed or self._tcp_spl_values[key] is None)):
-            self._end_plc_round('分析失败或缺少有效 SPL，本轮已终止')
-            return
         stations = self._result_state.station_snapshots(context['round_id'])
         if not all(snapshot.complete for _, _, snapshot in stations.values()):
             return
@@ -803,15 +796,16 @@ class MotorWorkbenchController:
         else:
             error = ''
             for station_id, (ordinal, _, snapshot) in sorted(stations.items(), key=lambda item: item[1][0]):
-                keys = [(station_id, condition) for condition in directions]
-                values = [self._tcp_spl_values.get(key) for key in keys]
-                if (any(key in self._tcp_failed for key in keys) or any(value is None for value in values)
-                        or any(value not in ('OK', 'NG') for value in (snapshot.forward, snapshot.reverse, snapshot.result))):
-                    error = f'工位 {ordinal} 分析失败或结果不完整'
-                    break
-                messages.append({'type': 'station_result', 'round_id': context['round_id'], 'station': ordinal,
-                                 'forward': snapshot.forward, 'reverse': snapshot.reverse, 'result': snapshot.result,
-                                 'forward_spl': values[0], 'reverse_spl': values[1]})
+                # Map inconclusive directions only for sorting. Missing SPL is JSON null.
+                forward = 'OK' if snapshot.forward == 'OK' else 'NG'
+                reverse = 'OK' if snapshot.reverse == 'OK' else 'NG'
+                messages.append({
+                    'type': 'station_result', 'round_id': context['round_id'], 'station': ordinal,
+                    'forward': forward, 'reverse': reverse,
+                    'result': 'OK' if forward == reverse == 'OK' else 'NG',
+                    'forward_spl': self._tcp_spl_values.get((station_id, directions[0])),
+                    'reverse_spl': self._tcp_spl_values.get((station_id, directions[1])),
+                })
         if (getattr(self, '_plc_phase', 'idle') == 'waiting_results'
                 and context['round_id'] == self._plc_round_id):
             if error:
@@ -1421,7 +1415,6 @@ class MotorWorkbenchController:
         self._recording_round = context
         self._current_round_id = context.round_id
         self._tcp_spl_values = {}
-        self._tcp_failed = set()
         self._tcp_result_sent = False
         self._plot_grid.clear_station_results()
         for _, ordinal, keys in context.stations:
