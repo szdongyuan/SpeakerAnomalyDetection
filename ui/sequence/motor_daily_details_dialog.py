@@ -1,5 +1,6 @@
 """Native application-modal viewer of a caller-owned daily record snapshot."""
 
+from ui.appearance.typography import font_family, stylesheet
 from PyQt5.QtCore import QEvent, QSignalBlocker, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFont
 from PyQt5.QtWidgets import (
@@ -8,6 +9,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ui.i18n import tr
 from consts.motor_daily_details_style import MOTOR_DAILY_DETAILS_STYLE
 from ui.sequence.workbench_scrollbar import WorkbenchHorizontalScrollBar
 
@@ -25,15 +27,15 @@ class MotorDailyDetailsDialog(QDialog):
         self._query = ""
         self._page = 1
         self.setObjectName("motorDailyDetailsDialog")
-        self.setWindowTitle("当日测试明细")
+        self.setWindowTitle(tr('当日测试明细'))
         self.setWindowModality(Qt.ApplicationModal)
         font = QFont(QApplication.font())
-        font.setFamily("Microsoft YaHei UI")
+        font.setFamily(font_family("Microsoft YaHei UI"))
         font.setPointSizeF(max(9.75, font.pointSizeF()))
         self.setFont(font)
-        self.setStyleSheet(MOTOR_DAILY_DETAILS_STYLE.replace(
+        self.setStyleSheet(stylesheet(MOTOR_DAILY_DETAILS_STYLE.replace(
             "@body-font-size@", str(font.pointSizeF()),
-        ).replace("@value-font-size@", str(font.pointSizeF() * 23 / 13)))
+        ).replace("@value-font-size@", str(font.pointSizeF() * 23 / 13))))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -52,9 +54,9 @@ class MotorDailyDetailsDialog(QDialog):
         stats_layout.setContentsMargins(0, 0, 0, 12)
         stats_layout.setSpacing(0)
         for caption, name, text in (
-            ("总数", "total", "0"), ("OK", "ok", "0"),
-            ("NG", "ng", "0"), ("未标记", "unmarked", "0"),
-            ("合格率", "rate", "--"),
+            (tr('总数'), "total", "0"), ("OK", "ok", "0"),
+            ("NG", "ng", "0"), (tr("未标记"), "unmarked", "0"),
+            (tr('合格率'), "rate", "--"),
         ):
             column = QVBoxLayout()
             column.setSpacing(3)
@@ -78,13 +80,13 @@ class MotorDailyDetailsDialog(QDialog):
         filters = self._filters = QHBoxLayout()
         filters.setSpacing(8)
         self.station_combo = QComboBox(self)
-        self.station_combo.addItem("全部工位", None)
+        self.station_combo.addItem(tr('全部工位'), None)
         self.result_combo = QComboBox(self)
-        self.result_combo.addItem("全部结果", None)
+        self.result_combo.addItem(tr("全部结果"), None)
         for category in ("OK", "NG", "未标记"):
-            self.result_combo.addItem(category, category)
+            self.result_combo.addItem(tr(category), category)
         self.search_edit = QLineEdit(self)
-        self.search_edit.setPlaceholderText("搜索文件名称")
+        self.search_edit.setPlaceholderText(tr('搜索文件名称'))
         self.search_edit.setMinimumWidth(130)
         self.search_edit.setMaximumWidth(200)
         for control in (self.station_combo, self.result_combo, self.search_edit):
@@ -92,8 +94,8 @@ class MotorDailyDetailsDialog(QDialog):
         choices = self._filter_choices = QHBoxLayout()
         choices.setSpacing(12)
         self._filter_groups = []
-        for name, text, combo in (("station", "工位", self.station_combo),
-                                  ("result", "检测结果", self.result_combo)):
+        for name, text, combo in (("station", tr("工位"), self.station_combo),
+                                  ("result", tr("检测结果"), self.result_combo)):
             label = QLabel(text, self)
             label.setProperty("secondary", True)
             label.setBuddy(combo)
@@ -119,7 +121,7 @@ class MotorDailyDetailsDialog(QDialog):
         scrollbar.style().unpolish(scrollbar)
         scrollbar.style().polish(scrollbar)
         self.table.setHorizontalHeaderLabels([
-            "开始时间", "工位", "文件名称", "工况", "检测结果", "操作",
+            tr("开始时间"), tr("工位"), tr("文件名称"), tr("工况"), tr("检测结果"), tr("操作"),
         ])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
@@ -137,7 +139,7 @@ class MotorDailyDetailsDialog(QDialog):
         self.table.setMinimumSize(0, 0)
         self.table.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         body.addWidget(self.table, 1)
-        self.empty_label = QLabel("没有符合条件的记录", self.table.viewport())
+        self.empty_label = QLabel(tr('没有符合条件的记录'), self.table.viewport())
         self.empty_label.setObjectName("detailsEmpty")
         self.empty_label.setAlignment(Qt.AlignCenter)
         self.empty_label.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -146,10 +148,10 @@ class MotorDailyDetailsDialog(QDialog):
 
         footer = self._footer = QHBoxLayout()
         footer.setSpacing(8)
-        self.record_count_label = QLabel("共 0 条 · 每页 20 条", self)
+        self.record_count_label = QLabel(tr('共 0 条 · 每页 20 条'), self)
         self.record_count_label.setProperty("secondary", True)
-        self.prev_button = QPushButton("上一页", self)
-        self.next_button = QPushButton("下一页", self)
+        self.prev_button = QPushButton(tr('上一页'), self)
+        self.next_button = QPushButton(tr('下一页'), self)
         self.page_label = QLabel("1 / 1", self)
         for button in (self.prev_button, self.next_button):
             button.setAutoDefault(False)
@@ -184,9 +186,9 @@ class MotorDailyDetailsDialog(QDialog):
             self._station_id = None
         with QSignalBlocker(self.station_combo):
             self.station_combo.clear()
-            self.station_combo.addItem("全部工位", None)
+            self.station_combo.addItem(tr('全部工位'), None)
             for station_id in self._store.station_ids:
-                self.station_combo.addItem(f"工位 {station_id}", station_id)
+                self.station_combo.addItem(tr('工位 {value0}').format(value0=station_id), station_id)
             self.station_combo.setCurrentIndex(self.station_combo.findData(self._station_id))
         self._show_page()
 
@@ -219,9 +221,9 @@ class MotorDailyDetailsDialog(QDialog):
         self.table.setRowCount(len(page.rows))
         for row_index, record in enumerate(page.rows):
             values = (record.completed_at.strftime("%H:%M:%S"), str(record.station_id),
-                      record.file_name, record.condition, record.result, "查看")
+                      record.file_name, record.condition, record.result, tr('查看'))
             for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
+                item = QTableWidgetItem(tr(value) if column == 4 else value)
                 item.setFlags(Qt.ItemIsEnabled)
                 item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter if column == 2 else Qt.AlignCenter)
                 if column == 2:
@@ -234,13 +236,13 @@ class MotorDailyDetailsDialog(QDialog):
                     item.setData(Qt.UserRole, record)
                     if record.analysis_reference is None:
                         item.setForeground(QColor("#617183"))
-                        item.setToolTip("缺少音频定位信息")
+                        item.setToolTip(tr('缺少音频定位信息'))
                     else:
                         item.setForeground(QColor("#2463aa"))
                 self.table.setItem(row_index, column, item)
         self.empty_label.setVisible(not page.rows)
         self.page_label.setText(f"{page.page} / {page.page_count}")
-        self.record_count_label.setText(f"共 {page.matched_count} 条 · 每页 20 条")
+        self.record_count_label.setText(tr('共 {value0} 条 · 每页 20 条').format(value0=page.matched_count))
         self.prev_button.setEnabled(page.page > 1)
         self.next_button.setEnabled(page.page < page.page_count)
         self.table.horizontalScrollBar().setValue(0)
@@ -279,7 +281,7 @@ class MotorDailyDetailsDialog(QDialog):
         condition_width = max((metrics.horizontalAdvance(row.condition)
                                for row in self._store.records), default=0)
         widths[3] = max(widths[3], min(220, condition_width + 24))
-        widths[4] = max(widths[4], metrics.horizontalAdvance("NG（结果不完整）") + 24)
+        widths[4] = max(widths[4], metrics.horizontalAdvance(tr("NG（结果不完整）")) + 24)
         header = self.table.horizontalHeader()
         widths = [max(width, header.minimumSectionSize()) for width in widths]
         remaining = self.table.viewport().width() - sum(widths[:2] + widths[3:])

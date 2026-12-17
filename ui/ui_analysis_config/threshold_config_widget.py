@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
 )
 from pyqtgraph import PlotWidget, ViewBox, mkPen
 
+from ui.i18n import tr
 from consts.running_consts import DEFAULT_DIR
 from consts.acoustic_analysis.common_consts import LIMIT_VALUE_SEMANTICS_BOUNDS, SOUND_QUALITY_ANALYSES
 from consts.acoustic_analysis.curve_style_consts import (
@@ -191,8 +192,8 @@ class _ManualLimitEditorWidget(QWidget):
         self._syncing_manual_table = False
         self._active_manual_table = None
 
-        self.manual_upper_check = CheckBox("上限", self)
-        self.manual_lower_check = CheckBox("下限", self)
+        self.manual_upper_check = CheckBox(tr('上限'), self)
+        self.manual_lower_check = CheckBox(tr('下限'), self)
         self.manual_upper_table = self._create_manual_segment_table()
         self.manual_lower_table = self._create_manual_segment_table()
 
@@ -249,10 +250,10 @@ class _ManualLimitEditorWidget(QWidget):
             "manual_upper_enabled": upper_enabled,
             "manual_lower_enabled": lower_enabled,
             "manual_upper_segments": (
-                self._manual_table_segments_for_validation(self.manual_upper_table, "上限") if upper_enabled else []
+                self._manual_table_segments_for_validation(self.manual_upper_table, tr('上限')) if upper_enabled else []
             ),
             "manual_lower_segments": (
-                self._manual_table_segments_for_validation(self.manual_lower_table, "下限") if lower_enabled else []
+                self._manual_table_segments_for_validation(self.manual_lower_table, tr('下限')) if lower_enabled else []
             ),
         }
 
@@ -311,7 +312,7 @@ class _ManualLimitEditorWidget(QWidget):
         table.setColumnCount(1)
         table.setSelectionMode(table.SingleSelection)
         table.setSelectionBehavior(table.SelectItems)
-        table.setVerticalHeaderLabels(self.MANUAL_SEGMENT_ROW_LABELS)
+        table.setVerticalHeaderLabels([tr(label) for label in self.MANUAL_SEGMENT_ROW_LABELS])
         self._configure_manual_table_columns(table)
         table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         table.setMinimumWidth(360)
@@ -547,9 +548,9 @@ class _ManualLimitEditorWidget(QWidget):
         self._activate_manual_table_column(table, row, column)
 
         menu = Menu(self)
-        clear_table_action = menu.addAction("清空表格数据")
-        delete_column_action = menu.addAction("删除列")
-        insert_column_action = menu.addAction("添加列")
+        clear_table_action = menu.addAction(tr('清空表格数据'))
+        delete_column_action = menu.addAction(tr('删除列'))
+        insert_column_action = menu.addAction(tr('添加列'))
 
         delete_column_action.setEnabled(True)
 
@@ -660,12 +661,12 @@ class _ManualLimitEditorWidget(QWidget):
             column_label = column + 1
             if state == "blank":
                 if self._manual_table_has_nonblank_column_after(table, column):
-                    raise _ManualTableValidationError(f"{label}第{column_label}列为空，但后续列存在数据")
+                    raise _ManualTableValidationError(tr('{value0}第{value1}列为空，但后续列存在数据').format(value0=label, value1=column_label))
                 continue
             if state == "partial":
-                raise _ManualTableValidationError(f"{label}第{column_label}列未填写完整")
+                raise _ManualTableValidationError(tr('{value0}第{value1}列未填写完整').format(value0=label, value1=column_label))
             if state == "invalid":
-                raise _ManualTableValidationError(f"{label}第{column_label}列必须填写有限数字")
+                raise _ManualTableValidationError(tr('{value0}第{value1}列必须填写有限数字').format(value0=label, value1=column_label))
             segments.append(segment)
         return segments
 
@@ -698,7 +699,7 @@ class _ManualLimitEditorDialog(ConfigDialogBase):
         super().__init__(parent)
         self._accepted_manual_config = {}
         self.value_semantics = value_semantics
-        self.setWindowTitle("编辑上下限")
+        self.setWindowTitle(tr('编辑上下限'))
         self.setModal(True)
 
         self.editor = _ManualLimitEditorWidget(self)
@@ -709,9 +710,9 @@ class _ManualLimitEditorDialog(ConfigDialogBase):
         self.limit_graph.setMinimumSize(180, 180)
         _set_graph_label_until(self.limit_graph, model_type)
 
-        self.export_button = PushButton("导出CSV", self)
+        self.export_button = PushButton(tr('导出CSV'), self)
         self.export_button.clicked.connect(self._on_export_clicked)
-        self.confirm_button = PushButton("确定", self)
+        self.confirm_button = PushButton(tr('确定'), self)
         self.confirm_button.clicked.connect(self._on_confirm_clicked)
 
         button_layout = QHBoxLayout()
@@ -744,7 +745,7 @@ class _ManualLimitEditorDialog(ConfigDialogBase):
                 value_semantics=self.value_semantics,
             )
         except (_ManualTableValidationError, ManualLimitValidationError) as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, tr('提示'), str(exc))
             return
         self._accepted_manual_config = self.editor.manual_config()
         self.accept()
@@ -756,14 +757,14 @@ class _ManualLimitEditorDialog(ConfigDialogBase):
                 value_semantics=self.value_semantics,
             )
         except (_ManualTableValidationError, ManualLimitValidationError) as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, tr('提示'), str(exc))
             return
 
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "导出阈值CSV",
+            tr('导出阈值CSV'),
             DEFAULT_DIR + "ui/ui_config",
-            "CSV 文件 (*.csv)",
+            tr('CSV 文件 (*.csv)'),
         )
         if not file_path:
             return
@@ -775,9 +776,9 @@ class _ManualLimitEditorDialog(ConfigDialogBase):
                 value_semantics=self.value_semantics,
             )
         except ThresholdCsvManualError as exc:
-            MessageBox.warning(self, "提示", str(exc))
+            MessageBox.warning(self, tr('提示'), str(exc))
         except OSError as exc:
-            MessageBox.warning(self, "提示", f"导出CSV失败：{exc}")
+            MessageBox.warning(self, tr('提示'), tr('导出CSV失败：{value0}').format(value0=exc))
 
     def manual_config(self) -> dict:
         return dict(self._accepted_manual_config)
@@ -864,12 +865,12 @@ class ThresholdConfigWidget(QWidget):
         self
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         # 创建阈值复选框
-        self.limit_checkbox = CheckBox("阈值", self)
+        self.limit_checkbox = CheckBox(tr('阈值'), self)
         self.limit_checkbox.setChecked(self.load_config.get("limit_checked", False))
         self.limit_checkbox.stateChanged.connect(self._on_limit_checkbox_changed)
 
         # 创建阈值选项组
-        self.limit_group_box = GroupBox("选择阈值", self)
+        self.limit_group_box = GroupBox(tr('选择阈值'), self)
         self.limit_group_box.setMinimumWidth(400)
         self.limit_group_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
 
@@ -935,11 +936,11 @@ class ThresholdConfigWidget(QWidget):
         icon_path = DEFAULT_DIR + "ui/ui_pic/folder/folder-s.png"
         config_dir_icon = QIcon(icon_path)
         config_dir_action = self.config_dir_box.addAction(config_dir_icon, LineEdit.TrailingPosition)
-        config_dir_action.setToolTip("选择配置文件")
+        config_dir_action.setToolTip(tr('选择配置文件'))
         config_dir_action.triggered.connect(self._on_config_dir_btn_clicked)
 
         if self.load_config.get("limit_data", None):
-            self.config_dir_box.setText("已加载")
+            self.config_dir_box.setText(tr('已加载'))
 
     def _create_csv_limit_offset_controls(self) -> None:
         self.csv_limit_offset_widget = QWidget(self.limit_group_box)
@@ -947,7 +948,7 @@ class ThresholdConfigWidget(QWidget):
         layout.setContentsMargins(0, 4, 0, 0)
 
         self.csv_limit_offset_check = CheckBox(
-            "启用整体偏移",
+            tr('启用整体偏移'),
             self.csv_limit_offset_widget,
         )
         self.csv_limit_offset_check.setChecked(self._csv_limit_offset_enabled)
@@ -966,7 +967,7 @@ class ThresholdConfigWidget(QWidget):
             self.csv_limit_offset_fields_widget,
         )
         self.csv_upper_offset_label = Label(
-            "上限：",
+            tr('上限：'),
             self.csv_limit_offset_fields_widget,
         )
         self.csv_limit_offset_fields_layout.addWidget(
@@ -982,7 +983,7 @@ class ThresholdConfigWidget(QWidget):
             self.csv_limit_offset_fields_widget,
         )
         self.csv_lower_offset_label = Label(
-            "下限：",
+            tr('下限：'),
             self.csv_limit_offset_fields_widget,
         )
         self.csv_limit_offset_fields_layout.addWidget(
@@ -1025,8 +1026,8 @@ class ThresholdConfigWidget(QWidget):
 
     def _create_manual_limit_controls(self) -> None:
         limit_mode = str(self.load_config.get("limit_mode", "csv") or "csv").lower()
-        self.csv_mode_radio = RadioButton("CSV阈值曲线")
-        self.manual_mode_radio = RadioButton("手动设置")
+        self.csv_mode_radio = RadioButton(tr('CSV阈值曲线'))
+        self.manual_mode_radio = RadioButton(tr('手动设置'))
         if limit_mode == "manual":
             self.manual_mode_radio.setChecked(True)
         else:
@@ -1046,17 +1047,17 @@ class ThresholdConfigWidget(QWidget):
         self.manual_input_label = None
         self.manual_input_combo = None
         self.constant_widget = None
-        self.manual_edit_button = PushButton("编辑上下限", self.manual_widget)
+        self.manual_edit_button = PushButton(tr('编辑上下限'), self.manual_widget)
         self.manual_edit_button.clicked.connect(self._on_manual_edit_clicked)
         if self.allow_constant_limits:
             input_mode = str(
                 self.load_config.get("manual_input_mode", "segments")
                 or "segments"
             ).lower()
-            self.manual_input_label = Label("手动方式：", self.manual_widget)
+            self.manual_input_label = Label(tr('手动方式：'), self.manual_widget)
             self.manual_input_combo = ComboBox(self.manual_widget)
-            self.manual_input_combo.addItem("编辑曲线", "segments")
-            self.manual_input_combo.addItem("固定值", "constant")
+            self.manual_input_combo.addItem(tr('编辑曲线'), "segments")
+            self.manual_input_combo.addItem(tr('固定值'), "constant")
             input_mode_index = self.manual_input_combo.findData(input_mode)
             if input_mode_index < 0:
                 input_mode_index = self.manual_input_combo.findData("segments")
@@ -1086,7 +1087,7 @@ class ThresholdConfigWidget(QWidget):
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        self.constant_upper_check = CheckBox("上限", widget)
+        self.constant_upper_check = CheckBox(tr('上限'), widget)
         self.constant_upper_check.setChecked(
             bool(self.load_config.get("constant_upper_enabled", True))
         )
@@ -1096,12 +1097,12 @@ class ThresholdConfigWidget(QWidget):
         )
         upper_layout = QHBoxLayout()
         upper_layout.addWidget(self.constant_upper_check)
-        upper_layout.addWidget(Label("固定值：", widget))
+        upper_layout.addWidget(Label(tr('固定值：'), widget))
         upper_layout.addWidget(self.constant_upper_spin)
         upper_layout.addStretch()
         layout.addLayout(upper_layout)
 
-        self.constant_lower_check = CheckBox("下限", widget)
+        self.constant_lower_check = CheckBox(tr('下限'), widget)
         self.constant_lower_check.setChecked(
             bool(self.load_config.get("constant_lower_enabled", False))
         )
@@ -1111,7 +1112,7 @@ class ThresholdConfigWidget(QWidget):
         )
         lower_layout = QHBoxLayout()
         lower_layout.addWidget(self.constant_lower_check)
-        lower_layout.addWidget(Label("固定值：", widget))
+        lower_layout.addWidget(Label(tr('固定值：'), widget))
         lower_layout.addWidget(self.constant_lower_spin)
         lower_layout.addStretch()
         layout.addLayout(lower_layout)
@@ -1235,14 +1236,14 @@ class ThresholdConfigWidget(QWidget):
         self.csv_lower_offset_spin.setEnabled(offset_enabled and lower_available)
 
         upper_tip = (
-            "应用到 CSV 中已有的上限值。"
+            tr('应用到 CSV 中已有的上限值。')
             if upper_available
-            else "当前 CSV 未提供上限，此偏移不生效。"
+            else tr('当前 CSV 未提供上限，此偏移不生效。')
         )
         lower_tip = (
-            "应用到 CSV 中已有的下限值。"
+            tr('应用到 CSV 中已有的下限值。')
             if lower_available
-            else "当前 CSV 未提供下限，此偏移不生效。"
+            else tr('当前 CSV 未提供下限，此偏移不生效。')
         )
         self.csv_upper_offset_label.setToolTip(upper_tip)
         self.csv_upper_offset_spin.setToolTip(upper_tip)
@@ -1370,7 +1371,7 @@ class ThresholdConfigWidget(QWidget):
     def _on_config_dir_btn_clicked(self):
         """配置文件选择按钮点击处理"""
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "选择配置文件路径", DEFAULT_DIR + "ui/ui_config", filter="CSV 文件 (*.csv)"
+            self, tr('选择配置文件路径'), DEFAULT_DIR + "ui/ui_config", filter=tr('CSV 文件 (*.csv)')
         )
         if file_path:
             # 如果提供了验证函数，则进行验证
@@ -1392,7 +1393,7 @@ class ThresholdConfigWidget(QWidget):
                     self.limit_data = result
                 self._pending_manual_seed_data = result if self.allow_manual_limits else None
                 self._refresh_current_limit_preview()
-                self.config_dir_box.setText("已加载")
+                self.config_dir_box.setText(tr('已加载'))
 
     def _seed_manual_from_pending_limit_data_if_needed(self) -> None:
         if not self.allow_manual_limits or self.current_limit_mode() != "manual":
@@ -1405,7 +1406,7 @@ class ThresholdConfigWidget(QWidget):
                 value_semantics=self.current_limit_value_semantics(),
             )
         except ThresholdCsvManualError as exc:
-            MessageBox.warning(self, "提示", f"CSV阈值无法自动转换为手动分段：{exc}")
+            MessageBox.warning(self, tr('提示'), tr('CSV阈值无法自动转换为手动分段：{value0}').format(value0=exc))
             return
         self._manual_state_editor.load_manual_config(manual_config)
         if self.allow_constant_limits:
@@ -1529,10 +1530,10 @@ class ThresholdConfigWidget(QWidget):
                             value_semantics=self.current_limit_value_semantics(),
                         )
                 except (_ManualTableValidationError, ManualLimitValidationError) as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, tr('提示'), str(exc))
                     return False
             elif not self.limit_data:
-                MessageBox.warning(self, "提示", "请先选择 CSV 配置文件！")
+                MessageBox.warning(self, tr('提示'), tr('请先选择 CSV 配置文件！'))
                 return False
             else:
                 try:
@@ -1551,7 +1552,7 @@ class ThresholdConfigWidget(QWidget):
                             ),
                         )
                 except ThresholdCsvManualError as exc:
-                    MessageBox.warning(self, "提示", str(exc))
+                    MessageBox.warning(self, tr('提示'), str(exc))
                     return False
         return True
 
@@ -1571,7 +1572,7 @@ class ThresholdConfigWidget(QWidget):
         value_semantics: str = LIMIT_VALUE_SEMANTICS_BOUNDS,
     ):
         if not excel_path:
-            MessageBox.warning(None, "提示", f"未选择配置文件，请选择一个配置文件！")
+            MessageBox.warning(None, tr('提示'), tr('未选择配置文件，请选择一个配置文件！'))
             return None
         ext = os.path.splitext(excel_path)[1].lower()
         if ext == ".csv":
@@ -1581,8 +1582,8 @@ class ThresholdConfigWidget(QWidget):
                     value_semantics=value_semantics,
                 )
             except ThresholdCsvManualError as exc:
-                MessageBox.warning(None, "提示", str(exc))
+                MessageBox.warning(None, tr('提示'), str(exc))
                 return None
         else:
-            MessageBox.warning(None, "提示", f"不支持对这种Excel格式的分析:\n{excel_path}")
+            MessageBox.warning(None, tr('提示'), tr('不支持对这种Excel格式的分析:\n{value0}').format(value0=excel_path))
             return None

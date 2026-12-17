@@ -2,6 +2,7 @@
 
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+from ui.i18n import tr
 from ui.config_dialog_base import ConfigDialogBase
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
@@ -10,7 +11,7 @@ class ArchiveAudioDeleteDialog(ConfigDialogBase):
     def __init__(self, file_counts, recording_count, parent=None):
         super().__init__(parent)
         missing_files = not any(file_counts.values())
-        self.setWindowTitle("从列表移除" if missing_files else "确认删除录音")
+        self.setWindowTitle(tr('从列表移除') if missing_files else tr('确认删除录音'))
         width, height = (470, 145) if missing_files else (510, 330)
         self.resize(width, height)
         layout = QVBoxLayout(self)
@@ -18,24 +19,24 @@ class ArchiveAudioDeleteDialog(ConfigDialogBase):
         layout.setSpacing(14)
         if missing_files:
             text = (
-                "找不到这个音频文件，是否从列表中移除？" if recording_count == 1
-                else f"找不到所选的 {recording_count} 个音频文件，是否从列表中移除？"
+                tr('找不到这个音频文件，是否从列表中移除？') if recording_count == 1
+                else tr('找不到所选的 {value0} 个音频文件，是否从列表中移除？').format(value0=recording_count)
             )
         else:
-            text = f"将删除所选 {recording_count} 条录音及其配套文件："
+            text = tr('将删除所选 {value0} 条录音及其配套文件：').format(value0=recording_count)
         title = QLabel(text)
         title.setWordWrap(True)
         layout.addWidget(title)
         if not missing_files:
             for kind, label in (
-                ("wav", "录音 WAV"),
-                ("raw_csv", "录音采样数据（CSV）"),
-                ("images", "分析图片"),
-                ("analysis_csv", "分析结果数据（CSV）"),
+                ("wav", tr('录音 WAV')),
+                ("raw_csv", tr('录音采样数据（CSV）')),
+                ("images", tr('分析图片')),
+                ("analysis_csv", tr('分析结果数据（CSV）')),
             ):
-                layout.addWidget(QLabel(f"{label}：{file_counts[kind]} 个文件"))
-            layout.addWidget(QLabel(f"同时移除 {recording_count} 条对应数据库记录。"))
-            warning = QLabel("此操作不可恢复。")
+                layout.addWidget(QLabel(tr('{value0}：{value1} 个文件').format(value0=label, value1=file_counts[kind])))
+            layout.addWidget(QLabel(tr('同时移除 {value0} 条对应数据库记录。').format(value0=recording_count)))
+            warning = QLabel(tr('此操作不可恢复。'))
             font = warning.font()
             font.setBold(True)
             warning.setFont(font)
@@ -43,8 +44,8 @@ class ArchiveAudioDeleteDialog(ConfigDialogBase):
         layout.addStretch()
         buttons = QHBoxLayout()
         buttons.addStretch()
-        self.cancel_button = QPushButton("取消")
-        self.delete_button = QPushButton("从列表移除" if missing_files else "确认删除")
+        self.cancel_button = QPushButton(tr('取消'))
+        self.delete_button = QPushButton(tr('从列表移除') if missing_files else tr('确认删除'))
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.delete_button)
         layout.addLayout(buttons)

@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (
     QStyle, QTextEdit, QVBoxLayout,
 )
 
+from ui.i18n import tr
 from base.workbench_recording_request import WorkbenchRecordingRequestError
 from consts import ui_style_const
 
@@ -17,7 +18,7 @@ def _message_width_limit(dialog):
 
 def confirm_plot_warning(parent, message):
     dialog = QDialog(parent)
-    dialog.setWindowTitle("绘图配置提示")
+    dialog.setWindowTitle(tr("绘图配置提示"))
     dialog.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
     dialog.setStyleSheet(
         ui_style_const.qdialog_style
@@ -40,13 +41,13 @@ def confirm_plot_warning(parent, message):
     height = int(details.document().size().height()) + 6
     details.setFixedHeight(min(height, dialog.screen().availableGeometry().height() // 2))
     layout.addWidget(details)
-    explanation = QLabel("继续测试将跳过以上图表的绘制，不影响各工况的分析和判定。", dialog)
+    explanation = QLabel(tr("继续测试将跳过以上图表的绘制，不影响各工况的分析和判定。"), dialog)
     explanation.setWordWrap(True)
     layout.addWidget(explanation)
     actions = QHBoxLayout()
     actions.addStretch()
-    cancel = QPushButton("取消测试")
-    proceed = QPushButton("继续测试")
+    cancel = QPushButton(tr("取消测试"))
+    proceed = QPushButton(tr("继续测试"))
     cancel.clicked.connect(dialog.reject)
     proceed.clicked.connect(dialog.accept)
     actions.addWidget(cancel)
@@ -67,19 +68,19 @@ class RecordingMoveNotice(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("recordingMoveNotice")
-        self.setWindowTitle("录音归档提示")
+        self.setWindowTitle(tr("录音归档提示"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         icon = QLabel(self)
         size = self.style().pixelMetric(QStyle.PM_MessageBoxIconSize)
         icon.setPixmap(self.style().standardIcon(QStyle.SP_MessageBoxWarning).pixmap(size))
-        heading = QLabel("录音归档失败", self)
+        heading = QLabel(tr("录音归档失败"), self)
         self.details = QTextEdit(self)
         self.details.setReadOnly(True)
         self.details.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.details.document().setDocumentMargin(0)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok, self)
         confirm = buttons.button(QDialogButtonBox.Ok)
-        confirm.setText("确定")
+        confirm.setText(tr("确定"))
         confirm.setDefault(True)
         buttons.accepted.connect(self.accept)
 
@@ -117,9 +118,9 @@ class RecordingMoveNotice(QDialog):
 
 def recording_error_dialog(parent, error):
     if isinstance(error, WorkbenchRecordingRequestError):
-        return workbench_warning_dialog(parent, "工作台录制", "无法开始录制", error.user_message)
-    message = str(error) if len(str(error)) <= 240 else "录制发生错误，请检查录制设备及设置后重试。"
-    return workbench_warning_dialog(parent, "工作台录制", "录制未完成", message)
+        return workbench_warning_dialog(parent, tr("工作台录制"), tr("无法开始录制"), error.user_message)
+    message = str(error) if len(str(error)) <= 240 else tr("录制发生错误，请检查录制设备及设置后重试。")
+    return workbench_warning_dialog(parent, tr("工作台录制"), tr("录制未完成"), message)
 
 
 def workbench_warning_dialog(parent, title, summary, message):
@@ -132,7 +133,7 @@ def workbench_warning_dialog(parent, title, summary, message):
     dialog.setInformativeText(message)
     dialog.setStandardButtons(QMessageBox.Ok)
     confirm = dialog.button(QMessageBox.Ok)
-    confirm.setText("确定")
+    confirm.setText(tr("确定"))
     dialog.setDefaultButton(confirm)
     dialog.setEscapeButton(confirm)
 

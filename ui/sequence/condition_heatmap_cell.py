@@ -5,6 +5,7 @@ from copy import deepcopy
 import numpy as np
 import pyqtgraph as pg
 
+from ui.i18n import tr
 from ui.sequence.condition_plot_cell import ConditionPlotCell
 from ui.plotting.geometry import bin_edges, frequency_bin_geometry
 from ui.plotting.heatmap import draw_binned_image
@@ -103,7 +104,7 @@ class ConditionHeatmapCell(ConditionPlotCell):
             self._colorbar.axis.setPen('#AFC0D6')
             self._colorbar.axis.setTextPen('#64748B')
             self._colorbar.axis.setLabel('dB')
-            self._colorbar.setToolTip('dB re 20 µPa，变换幅度；各工况使用相同颜色范围，不表示判定限值')
+            self._colorbar.setToolTip(tr('dB re 20 µPa，变换幅度；各工况使用相同颜色范围，不表示判定限值'))
             self._colorbar.setImageItem([], insert_in=plot)
         self._apply_ranges()
         self._draw_condition_overlays()

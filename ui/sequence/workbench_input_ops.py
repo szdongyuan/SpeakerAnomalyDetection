@@ -1,10 +1,12 @@
 """Workbench operator metadata and barcode input, independent of recording."""
+
 import time
 
 from PyQt5.QtCore import QEvent, QSignalBlocker, QTimer, Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QApplication, QMessageBox
 
+from ui.i18n import tr
 from base.load_config import LoadUiConfig
 from base.product_model_validation import validate_product_model
 from base.save_data import save_recorded_data_to_json
@@ -114,9 +116,8 @@ class WorkbenchInputOpsMixin:
         self.default_logger.info(f"[barcode][ui] 条码格式异常 chars={unique_chars}, barcode={barcode!r}")
         chars_display = "  ".join(repr(ch) for ch in unique_chars)
         QMessageBox.warning(
-            self, "条码格式异常",
-            '条码允许包含 /，但不能包含换行、回车、制表符、空格、控制字符或以下字符：\\ : * ? " < > |。\n\n'
-            f"异常字符: {chars_display}\n\n请重新扫码后再开始录音。",
+            self, tr('条码格式异常'),
+            tr('条码允许包含 /，但不能包含换行、回车、制表符、空格、控制字符或以下字符：\\ : * ? " < > |。\n\n异常字符: {value0}\n\n请重新扫码后再开始录音。').format(value0=chars_display),
         )
 
     def _validate_current_barcode_before_recording(self):
@@ -167,7 +168,7 @@ class WorkbenchInputOpsMixin:
         except ValueError as error:
             self._product_model_validation_open = True
             try:
-                QMessageBox.warning(self, "提示", str(error))
+                QMessageBox.warning(self, tr('提示'), str(error))
                 self.lineedit_type.setFocus()
                 self.lineedit_type.selectAll()
             finally:

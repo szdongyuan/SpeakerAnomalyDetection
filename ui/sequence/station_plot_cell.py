@@ -1,11 +1,13 @@
 """One independent, caller-fed curve or heatmap plot."""
 
+from ui.appearance.typography import font_family, font_pixels
 import pyqtgraph as pg
 import math
 from PyQt5.QtCore import QPoint, QPointF, QRectF
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
-
+from ui.i18n import tr
+from ui.i18n.display import plot_title
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting.renderers import draw_curve
 from ui.plotting.heatmap import create_image, update_image
@@ -117,8 +119,8 @@ class StationPlotCell(QWidget):
         plot.layout.setContentsMargins(7, 8, 7, 5)
         plot.setTitle(None)
         plot.getViewBox().setDefaultPadding(0)
-        axis_font = QFont(MAIN_UI_SMALL_FONT_FAMILY_NAME)
-        axis_font.setPixelSize(16)
+        axis_font = QFont(font_family(MAIN_UI_SMALL_FONT_FAMILY_NAME))
+        axis_font.setPixelSize(font_pixels(16))
         for name in ('left', 'bottom'):
             axis = plot.getAxis(name)
             axis.setPen('#AFC0D6')
@@ -157,16 +159,16 @@ class StationPlotCell(QWidget):
         self.kind = kind
         self._configuration = config
         plot = self.plot_widget.getPlotItem()
-        self.header.set_texts(title, right_text, right_text_detail=right_text_detail)
+        self.header.set_texts(plot_title(title), tr(right_text), right_text_detail=right_text_detail)
         self.subheader.set_texts(subheader_left_text, subheader_first_half_text, subheader_second_half_text)
-        plot.setLabel('bottom', text=x_label, units=x_unit)
-        plot.setLabel('left', text=y_label, units=y_unit)
+        plot.setLabel('bottom', text=tr(x_label), units=x_unit)
+        plot.setLabel('left', text=tr(y_label), units=y_unit)
         self._apply_ranges()
 
     def set_plot_header(self, left_text='', right_text=''):
         validate_plot_header(left_text, right_text, context=self._context('set_plot_header'))
         self._configuration = dict(self._configuration, title=left_text, right_text=right_text)
-        self.header.set_texts(left_text, right_text)
+        self.header.set_texts(plot_title(left_text), tr(right_text))
 
     def set_plot_subheader(self, left_text='', first_half_text='', second_half_text=''):
         validate_plot_subheader(left_text, first_half_text, second_half_text,

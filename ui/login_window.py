@@ -1,19 +1,20 @@
+
+from ui.appearance.typography import stylesheet
 import hashlib
 import sys
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
-from PyQt5.QtWidgets import QApplication, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit
+from PyQt5.QtWidgets import QApplication, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit
 from PyQt5.QtWidgets import QMessageBox, QPushButton, QSpacerItem, QSizePolicy, QVBoxLayout
 
+from ui.i18n import tr
 from base.db_manager import DataSave
 from base.system_intervction.hardware_intervction import get_mac_address
 from base.log_manager import LogManager
 from consts import error_code, model_consts, ui_style_const
 from consts.running_consts import DEFAULT_DIR
 from ui.dialog_enter_policy import install_dialog_enter_policy
-
-ACCESS_LVL_DICT = {"管理员": "Admin", "工程师": "Engineer", "操作员": "Operator"}
 
 
 class LoginWindow(QDialog):
@@ -28,7 +29,7 @@ class LoginWindow(QDialog):
 
     def init_ui(self):
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
-        self.setWindowTitle("登录")
+        self.setWindowTitle(tr('登录'))
         self.setMaximumSize(600, 600)
         self.setMinimumSize(300, 400)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
@@ -43,40 +44,41 @@ class LoginWindow(QDialog):
 
         self.login_layout = QVBoxLayout()
 
-        self.access_layout = QHBoxLayout()
-        self.label_access = QLabel("权 限：")
+        self.form_layout = QGridLayout()
+        self.form_layout.setHorizontalSpacing(12)
+        self.form_layout.setColumnStretch(1, 1)
+        self.label_access = QLabel(tr('权 限：'))
         self.access_selection = QComboBox()
-        self.access_selection.addItem("管理员")
-        self.access_selection.addItem("工程师")
-        self.access_selection.addItem("操作员")
-        self.access_selection.currentTextChanged.connect(self.access_add_account)
-        self.access_layout.addWidget(self.label_access)
-        self.access_layout.addWidget(self.access_selection)
+        self.access_selection.addItem(tr('管理员'), "Admin")
+        self.access_selection.addItem(tr('工程师'), "Engineer")
+        self.access_selection.addItem(tr('操作员'), "Operator")
+        self.access_selection.currentIndexChanged.connect(self.access_add_account)
+        self.form_layout.addWidget(self.label_access, 0, 0)
+        self.form_layout.addWidget(self.access_selection, 0, 1)
         self.access_selection.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-        user_layout = QHBoxLayout()
-        self.label_user = QLabel("账 号：")
+        self.label_user = QLabel(tr('账 号：'))
         self.username_input = QLineEdit()
-        self.username_input.setPlaceholderText("请输入你的账号")
-        self.add_account_botton = QPushButton("添加账号")
+        self.form_layout.setColumnMinimumWidth(1, 200)
+        self.username_input.setPlaceholderText(tr('请输入你的账号'))
+        self.add_account_botton = QPushButton(tr('添加账号'))
         self.add_account_botton.clicked.connect(self.add_account_click)
-        user_layout.addWidget(self.label_user)
-        user_layout.addWidget(self.username_input)
-        user_layout.addWidget(self.add_account_botton)
+        self.form_layout.addWidget(self.label_user, 1, 0)
+        self.form_layout.addWidget(self.username_input, 1, 1)
+        self.form_layout.addWidget(self.add_account_botton, 1, 2)
 
-        pwd_layout = QHBoxLayout()
-        self.label_pwd = QLabel("密 码：")
+        self.label_pwd = QLabel(tr('密 码：'))
         self.password_input = QLineEdit()
-        self.password_input.setPlaceholderText("请输入账号密码")
+        self.password_input.setPlaceholderText(tr('请输入账号密码'))
         self.password_input.setEchoMode(QLineEdit.Password)
-        self.change_pwd_botton = QPushButton("修改密码")
+        self.change_pwd_botton = QPushButton(tr('修改密码'))
         self.change_pwd_botton.clicked.connect(self.change_pwd_click)
-        pwd_layout.addWidget(self.label_pwd)
-        pwd_layout.addWidget(self.password_input)
-        pwd_layout.addWidget(self.change_pwd_botton)
+        self.form_layout.addWidget(self.label_pwd, 2, 0)
+        self.form_layout.addWidget(self.password_input, 2, 1)
+        self.form_layout.addWidget(self.change_pwd_botton, 2, 2)
 
         button_layout = QHBoxLayout()
-        self.login_button = QPushButton(" 登  录 ")
+        self.login_button = QPushButton(tr(' 登  录 '))
         self.login_button.clicked.connect(self.login_click)
         h_spacer_login_i = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
         button_layout.addItem(h_spacer_login_i)
@@ -84,9 +86,7 @@ class LoginWindow(QDialog):
         h_spacer_login_ii = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
         button_layout.addItem(h_spacer_login_ii)
 
-        self.login_layout.addLayout(self.access_layout)
-        self.login_layout.addLayout(user_layout)
-        self.login_layout.addLayout(pwd_layout)
+        self.login_layout.addLayout(self.form_layout)
         self.login_layout.addLayout(button_layout)
         self.login_layout.setAlignment(Qt.AlignCenter)
         self.login_layout.setSpacing(15)
@@ -102,14 +102,14 @@ class LoginWindow(QDialog):
         install_dialog_enter_policy(self, self.login_button, confirm_on_first_enter=True)
 
         self.setStyleSheet(
-            ui_style_const.qcombobox_style
+            stylesheet(ui_style_const.qcombobox_style
             + ui_style_const.qpushbutton_style
             + ui_style_const.qlineedit_style
-            + ui_style_const.qlabel_style
+            + ui_style_const.qlabel_style)
         )
 
     def access_add_account(self):
-        if self.access_selection.currentText() != "管理员":
+        if self.access_selection.currentData() != "Admin":
             self.add_account_botton.setDisabled(True)
         else:
             self.add_account_botton.setEnabled(True)
@@ -138,7 +138,7 @@ class LoginWindow(QDialog):
     def check_credentials(self):
         username = self.username_input.text()
         password = self.password_input.text()
-        self.access_lvl = ACCESS_LVL_DICT[self.access_selection.currentText()]
+        self.access_lvl = self.access_selection.currentData()
 
         enc_pwd = encrypt_password(username, password)
         user_info = self.get_user_info_from_db(username)
@@ -155,8 +155,7 @@ class LoginWindow(QDialog):
         else:
             space_size = int(15 / 300 * event.size().width())
 
-        self.access_layout.setContentsMargins(0, 0, int(self.add_account_botton.sizeHint().width()) + space_size, 0)
-
+        self.form_layout.setVerticalSpacing(space_size)
         self.login_layout.setSpacing(space_size)
 
         original_pixmap = QPixmap(DEFAULT_DIR + "ui/ui_pic/login_ui_pic/ui_login_icon.png")
@@ -220,46 +219,46 @@ class AddAccountWindow(QDialog):
 
     def init_ui(self):
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
-        self.setWindowTitle("添加账号")
+        self.setWindowTitle(tr('添加账号'))
         self.setFixedSize(350, 240)
         layout = QVBoxLayout()
 
         access_layout = QHBoxLayout()
-        label_access = QLabel("权    限：")
+        label_access = QLabel(tr('权    限：'))
         self.access_selection = QComboBox()
-        self.access_selection.addItem("工程师")
-        self.access_selection.addItem("操作员")
+        self.access_selection.addItem(tr('工程师'), "Engineer")
+        self.access_selection.addItem(tr('操作员'), "Operator")
         access_layout.addWidget(label_access)
         access_layout.addWidget(self.access_selection)
         self.access_selection.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         user_layout = QHBoxLayout()
-        label_user = QLabel("新建账号：")
+        label_user = QLabel(tr('新建账号：'))
         self.username_input = QLineEdit()
         user_layout.addWidget(label_user)
         user_layout.addWidget(self.username_input)
-        self.username_input.setPlaceholderText("请输入用户账号")
+        self.username_input.setPlaceholderText(tr('请输入用户账号'))
 
         pwd_layout = QHBoxLayout()
-        label_pwd = QLabel("输入密码：")
+        label_pwd = QLabel(tr('输入密码：'))
         self.password_input = QLineEdit()
         self.password_input.setEchoMode(QLineEdit.Password)
         pwd_layout.addWidget(label_pwd)
         pwd_layout.addWidget(self.password_input)
-        self.password_input.setPlaceholderText("请输入用户密码")
+        self.password_input.setPlaceholderText(tr('请输入用户密码'))
 
         info_layout = QHBoxLayout()
         self.info = QLabel("")
-        self.info.setStyleSheet("color: red; font-size: 15px")
+        self.info.setStyleSheet(stylesheet("color: red; font-size: 15px"))
         self.info.setAlignment(Qt.AlignCenter)
         self.info.setMaximumHeight(15)
         self.info.setMinimumHeight(10)
         info_layout.addWidget(self.info)
 
         button_layout = QHBoxLayout()
-        add_user_button = QPushButton("添加账号")
+        add_user_button = QPushButton(tr('添加账号'))
         add_user_button.clicked.connect(self.add_user_click)
-        exit_button = QPushButton(" 退  出 ")
+        exit_button = QPushButton(tr(' 退  出 '))
         exit_button.clicked.connect(self.exit_click)
         button_layout.addWidget(add_user_button)
         button_layout.addWidget(exit_button)
@@ -276,26 +275,26 @@ class AddAccountWindow(QDialog):
         install_dialog_enter_policy(self, add_user_button)
 
         self.setStyleSheet(
-            ui_style_const.qcombobox_style
+            stylesheet(ui_style_const.qcombobox_style
             + ui_style_const.qpushbutton_style
             + ui_style_const.qlineedit_style
-            + ui_style_const.qlabel_style
+            + ui_style_const.qlabel_style)
         )
 
     def add_user_click(self):
         username = self.username_input.text()
         password = self.password_input.text()
-        access_lvl = ACCESS_LVL_DICT[self.access_selection.currentText()]
+        access_lvl = self.access_selection.currentData()
         if not password:
-            self.info.setText("添加账号失败")
+            self.info.setText(tr('添加账号失败'))
         else:
             enc_pwd = encrypt_password(username, password)
             if self.add_user_info_to_db(username, enc_pwd, access_lvl):
-                self.info.setText("添加账号成功")
+                self.info.setText(tr('添加账号成功'))
                 self.username_input.clear()
                 self.password_input.clear()
             else:
-                self.info.setText("添加账号失败")
+                self.info.setText(tr('添加账号失败'))
 
     def add_user_info_to_db(self, username, password, access_lvl):
         if not username or not password or not access_lvl:
@@ -335,33 +334,33 @@ class ChangePwdWindow(QDialog):
 
     def init_ui(self):
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
-        self.setWindowTitle("修改密码")
+        self.setWindowTitle(tr('修改密码'))
         self.setFixedSize(350, 200)
 
         layout = QVBoxLayout()
 
-        self.info = QLabel("账    号： " + self.user_name)
+        self.info = QLabel(tr('账    号： ') + self.user_name)
         self.info.setMaximumHeight(25)
         self.info.setMinimumHeight(10)
 
         pwd_layout = QHBoxLayout()
-        label_pwd = QLabel("新建密码：")
+        label_pwd = QLabel(tr('新建密码：'))
         self.password_input = QLineEdit()
         self.password_input.setEchoMode(QLineEdit.Password)
         pwd_layout.addWidget(label_pwd)
         pwd_layout.addWidget(self.password_input)
-        self.password_input.setPlaceholderText("请输入新的密码")
+        self.password_input.setPlaceholderText(tr('请输入新的密码'))
 
         confirm_pwd_layout = QHBoxLayout()
-        label_confirm_pwd = QLabel("确认密码：")
+        label_confirm_pwd = QLabel(tr('确认密码：'))
         self.confirm_password_input = QLineEdit()
         self.confirm_password_input.setEchoMode(QLineEdit.Password)
         confirm_pwd_layout.addWidget(label_confirm_pwd)
         confirm_pwd_layout.addWidget(self.confirm_password_input)
-        self.confirm_password_input.setPlaceholderText("请再次输入密码")
+        self.confirm_password_input.setPlaceholderText(tr('请再次输入密码'))
 
         button_layout = QHBoxLayout()
-        change_pwd_button = QPushButton("修改密码")
+        change_pwd_button = QPushButton(tr('修改密码'))
         change_pwd_button.clicked.connect(self.change_pwd_click)
         h_spacer_change_pwd_i = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
         h_spacer_change_pwd_ii = QSpacerItem(20, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
@@ -381,24 +380,24 @@ class ChangePwdWindow(QDialog):
         install_dialog_enter_policy(self, change_pwd_button)
 
         self.setStyleSheet(
-            ui_style_const.qpushbutton_style
+            stylesheet(ui_style_const.qpushbutton_style
             + ui_style_const.qlineedit_style
             + ui_style_const.qlabel_style
-            + ui_style_const.qlabel_style
+            + ui_style_const.qlabel_style)
         )
 
     def change_pwd_click(self):
         if not self.password_input.text():
-            QMessageBox.warning(self, "错误", "密码不能为空")
+            QMessageBox.warning(self, tr('错误'), tr('密码不能为空'))
         elif self.password_input.text() != self.confirm_password_input.text():
-            QMessageBox.warning(self, "错误", "两次输入的密码不一致")
+            QMessageBox.warning(self, tr('错误'), tr('两次输入的密码不一致'))
         else:
             enc_pwd = encrypt_password(self.user_name, self.password_input.text())
             if self.change_pwd_in_db(self.user_name, enc_pwd):
-                QMessageBox.information(self, "成功", "修改密码成功")
+                QMessageBox.information(self, tr('成功'), tr('修改密码成功'))
                 self.close()
             else:
-                QMessageBox.warning(self, "失败", "修改密码失败")
+                QMessageBox.warning(self, tr('失败'), tr('修改密码失败'))
 
     def change_pwd_in_db(self, user_name, enc_pwd):
         try:

@@ -1,5 +1,6 @@
 """Single-line, plain-text corner labels outside the plot's coordinate scene."""
 
+from ui.appearance.typography import font_family, font_pixels, stylesheet
 from html import escape
 
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
@@ -19,13 +20,13 @@ class _CornerLabel(QLabel):
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         font = self.font()
-        font.setFamily(MAIN_UI_SMALL_FONT_FAMILY_NAME)
-        font.setPixelSize(pixel_size)
+        font.setFamily(font_family(MAIN_UI_SMALL_FONT_FAMILY_NAME))
+        font.setPixelSize(font_pixels(pixel_size))
         self.setFont(font)
         self.setStyleSheet(
-            f'QLabel {{ color: {color}; background: transparent; border: 0; padding: 0; '
+            stylesheet(f'QLabel {{ color: {color}; background: transparent; border: 0; padding: 0; '
             f'font-family: {MAIN_UI_SMALL_FONT_FAMILY}; font-size: {pixel_size}px; }}'
-            + main_window_tooltip_style
+            + main_window_tooltip_style)
         )
 
     def set_full_text(self, text, *, detail=''):

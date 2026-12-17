@@ -1,4 +1,6 @@
 """Product configuration front end; all persistence belongs to the manager."""
+
+from ui.appearance.typography import font_family, font_pixels, stylesheet
 import copy
 import os
 
@@ -8,6 +10,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QFileDialog, QInputDialog, QMessageBox,
 )
+from ui.i18n import tr
 from base.product_test_project_config import ProductTestProjectConfigManager
 from base.sequence_queue_references import QueueReferenceDraft
 from base.config_deletion import ConfigDeletionService
@@ -44,10 +47,10 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self._queue_reference_draft = None
         self.initial_load_error = ""
         self.setObjectName("productTestProjectDialog")
-        font = QFont(ui_style_const.UI_FONT_FAMILY_NAME)
-        font.setPixelSize(16)
+        font = QFont(font_family(ui_style_const.UI_FONT_FAMILY_NAME))
+        font.setPixelSize(font_pixels(16))
         self.setFont(font)
-        self.setWindowTitle("产品测试配置")
+        self.setWindowTitle(tr('产品测试配置'))
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setMinimumSize(1020, 740)
@@ -55,27 +58,27 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 10, 0, 10)
         layout.setSpacing(8)
-        layout.addWidget(self._section("项目基础信息"))
+        layout.addWidget(self._section(tr('项目基础信息')))
         name = QHBoxLayout()
         name.setContentsMargins(12, 2, 12, 2)
-        name.addWidget(QLabel("项目名称："))
+        name.addWidget(QLabel(tr('项目名称：')))
         self.project_name_input = QLineEdit()
-        self.project_name_input.setPlaceholderText("请输入项目名称")
+        self.project_name_input.setPlaceholderText(tr('请输入项目名称'))
         name.addWidget(self.project_name_input)
         layout.addLayout(name)
         self.station_editor = StationEditor(self.manager.get_hardware_state)
         layout.addWidget(self.station_editor)
         self.condition_editor = ConditionEditor()
         layout.addWidget(self.condition_editor, 1)
-        layout.addWidget(self._section("测试结果保存"))
+        layout.addWidget(self._section(tr('测试结果保存')))
         root = QHBoxLayout()
         root.setContentsMargins(12, 4, 12, 4)
-        root.addWidget(QLabel("保存目录："))
+        root.addWidget(QLabel(tr('保存目录：')))
         self.result_root_input = QLineEdit()
         self.result_root_input.setReadOnly(True)
-        self.result_root_input.setPlaceholderText("请选择测试结果根目录")
+        self.result_root_input.setPlaceholderText(tr('请选择测试结果根目录'))
         root.addWidget(self.result_root_input)
-        self.select_result_root_btn = QPushButton("选择")
+        self.select_result_root_btn = QPushButton(tr('选择'))
         root.addWidget(self.select_result_root_btn)
         layout.addLayout(root)
         self.status_label = QLabel()
@@ -85,27 +88,27 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         buttons.setContentsMargins(10, 20, 10, 0)
         buttons.setSpacing(8)
         for attr, label, callback in (
-            ("new_project_btn", "新建配置", self._new_project),
-            ("import_project_btn", "导入配置", self._import_project),
-            ("save_as_btn", "另存为配置", self._save_project_as),
-            ("delete_project_btn", "删除配置", self._delete_project),
+            ("new_project_btn", tr('新建配置'), self._new_project),
+            ("import_project_btn", tr('导入配置'), self._import_project),
+            ("save_as_btn", tr('另存为配置'), self._save_project_as),
+            ("delete_project_btn", tr('删除配置'), self._delete_project),
         ):
             button = QPushButton(label)
             setattr(self, attr, button)
             button.clicked.connect(callback)
             buttons.addWidget(button)
         buttons.addStretch()
-        self.set_default_btn = QPushButton("设为默认")
-        self.set_default_btn.setToolTip("将当前参数用于新建产品测试配置")
+        self.set_default_btn = QPushButton(tr("设为默认"))
+        self.set_default_btn.setToolTip(tr("将当前参数用于新建产品测试配置"))
         buttons.addWidget(self.set_default_btn)
-        self.cancel_btn, self.save_btn = QPushButton("取消"), QPushButton("保存")
+        self.cancel_btn, self.save_btn = QPushButton(tr("取消")), QPushButton(tr("保存"))
         self.save_btn.setObjectName("productProgramPrimaryButton")
         self.save_btn.setStyleSheet(
-            "QPushButton:disabled {"
+            stylesheet("QPushButton:disabled {"
             f"background-color: {ui_style_const.COLOR_DISABLED_BG};"
             f"color: {ui_style_const.COLOR_DISABLED_TEXT};"
             f"border-color: {ui_style_const.COLOR_BORDER};"
-            "}"
+            "}")
         )
         buttons.addWidget(self.cancel_btn)
         buttons.addWidget(self.save_btn)
@@ -128,7 +131,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self.set_default_btn.clicked.connect(self._set_as_default)
         self.save_btn.clicked.connect(lambda: self._save_project())
         install_dialog_enter_policy(self, self.save_btn)
-        self._show_project(self.manager.default_project(), None)
+        self._show_project(self._new_project_draft(), None)
         self.initial_load_succeeded = True
         try:
             active = self.manager.load_registry().get("active_file")
@@ -212,7 +215,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         elif self.queue_editor_callback:
             self.queue_editor_callback(path)
         else:
-            self.status_label.setText("当前窗口未连接测试队列编辑器")
+            self.status_label.setText(tr('当前窗口未连接测试队列编辑器'))
             return
         self.queue_catalog = self.manager.load_queue_catalog()
         added = set(self.queue_catalog) - previous
@@ -226,7 +229,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self.condition_editor.set_project(self.project_data, self.queue_catalog)
 
     def _select_result_root(self):
-        path = QFileDialog.getExistingDirectory(self, "选择测试结果根目录", self.result_root_input.text())
+        path = QFileDialog.getExistingDirectory(self, tr('选择测试结果根目录'), self.result_root_input.text())
         if path:
             self.result_root_input.setText(path)
             self._set_dirty()
@@ -235,7 +238,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         if self._deletion_error_message or (self.deletion_error and self.deletion_error()):
             return True
         return not self._dirty or QMessageBox.question(
-            self, "未保存的修改", "放弃未保存的修改？", QMessageBox.Yes | QMessageBox.No,
+            self, tr('未保存的修改'), tr('放弃未保存的修改？'), QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No) == QMessageBox.Yes
 
     def _new_project(self):
@@ -250,14 +253,22 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             return
         saved, message = self.manager.save_new_project_defaults(self.collect_project())
         if saved:
-            QMessageBox.information(self, "设为默认", message)
+            QMessageBox.information(self, tr("设为默认"), message)
             return
-        QMessageBox.warning(self, "设置失败", message)
+        QMessageBox.warning(self, tr("设置失败"), message)
+
+    def _new_project_draft(self):
+        project = self.manager.default_project()
+        for number, station in enumerate(project["stations"], start=1):
+            station["station_name"] = tr('工位{value0}').format(value0=number)
+        for number, condition in enumerate(project["conditions"], start=1):
+            condition["condition_name"] = tr('工况{value0}').format(value0=number)
+        return project
 
     def _import_project(self):
         if not self._confirm_leave_changes():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "导入产品测试配置", self.manager.program_dir, "JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('导入产品测试配置'), self.manager.program_dir, "JSON (*.json)")
         if not path:
             return
         success, data = self.manager.import_project(path)
@@ -265,7 +276,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             self._show_project(data, None)
             self._set_dirty()
         else:
-            QMessageBox.warning(self, "导入失败", str(data))
+            QMessageBox.warning(self, tr('导入失败'), str(data))
 
     def _blocked(self, *, include_deleted=True):
         if include_deleted and self._current_project_deleted:
@@ -288,20 +299,20 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
             try:
                 existing = self.manager.existing_project_file(project["project_id"])
             except ValueError as error:
-                QMessageBox.warning(self, "保存失败", str(error))
+                QMessageBox.warning(self, tr('保存失败'), str(error))
                 return False
             if existing:
-                if QMessageBox.question(self, "覆盖配置", "该项目 ID 已存在，是否覆盖？也可取消后另存为新项目。",
+                if QMessageBox.question(self, tr('覆盖配置'), tr('该项目 ID 已存在，是否覆盖？也可取消后另存为新项目。'),
                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                     return False
                 target = existing
         success, message = self.manager.save_project(target, project)
         if not success:
-            QMessageBox.warning(self, "保存失败", str(message))
+            QMessageBox.warning(self, tr('保存失败'), str(message))
             return False
         self._show_project(project, message)
         self.projects_changed.emit()
-        self.status_label.setText("配置已保存。新配置的测试执行流程尚未接通。")
+        self.status_label.setText(tr('配置已保存。新配置的测试执行流程尚未接通。'))
         if close_dialog:
             self.accept()
         return True
@@ -309,15 +320,15 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
     def _save_project_as(self):
         if self._blocked():
             return
-        name, accepted = QInputDialog.getText(self, "另存为配置", "新项目名称：", text=self.project_name_input.text())
+        name, accepted = QInputDialog.getText(self, tr('另存为配置'), tr('新项目名称：'), text=self.project_name_input.text())
         if not accepted:
             return
         success, message = self.manager.save_as(self.collect_project(), name)
         if not success:
-            QMessageBox.warning(self, "另存为失败", str(message))
+            QMessageBox.warning(self, tr('另存为失败'), str(message))
             return
         self.projects_changed.emit()
-        self.status_label.setText(f"已另存为“{name}”，当前编辑草稿保持不变。")
+        self.status_label.setText(tr('已另存为“{value0}”，当前编辑草稿保持不变。').format(value0=name))
 
     def _delete_project(self):
         edited_file = self.current_file
@@ -336,7 +347,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
 
     def _project_deleted(self, target):
         if target.key == self.current_file:
-            self._show_project(self.manager.default_project(), None)
+            self._show_project(self._new_project_draft(), None)
             self._current_project_deleted = True
             self.save_btn.setEnabled(False)
             self.set_default_btn.setEnabled(False)

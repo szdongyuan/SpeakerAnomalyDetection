@@ -1,3 +1,4 @@
+
 import math
 import os
 import sys
@@ -22,6 +23,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtWidgets import QMessageBox, QVBoxLayout, QPushButton
 from PyQt5.QtWidgets import QWidget, QRadioButton
 
+from ui.config_dialog_base import ConfigDialogBase
+from ui.i18n import tr
 from base.calibration_precision import format_calibration_factor, normalize_calibration_factor
 from base.log_manager import LogManager
 from base.core_algorithm.response.spl_analyzer import spl_calculation
@@ -83,7 +86,7 @@ class CalibrationWindow(ConfigDialogBase):
         and creates the embedded input calibration panel.
         """
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
-        self.setWindowTitle("校准窗口")
+        self.setWindowTitle(tr('校准窗口'))
         self.setWindowFlag(Qt.WindowCloseButtonHint, False)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setMinimumWidth(460)
@@ -156,11 +159,11 @@ class CalibrationWindow(ConfigDialogBase):
         Spacers are used to adjust the spacing between the buttons in the layout.
         """
         btn_layout = QHBoxLayout()
-        self.cal_btn = QPushButton("开始校准")
+        self.cal_btn = QPushButton(tr("开始校准"))
         self.cal_btn.clicked.connect(self.clicked_calibration_button)
-        self.reset_btn = QPushButton("重置")
+        self.reset_btn = QPushButton(tr("重置"))
         self.reset_btn.clicked.connect(self.clicked_reset_button)
-        cancel_btn = QPushButton(" 退  出 ")
+        cancel_btn = QPushButton(tr(' 退  出 '))
         cancel_btn.clicked.connect(self.clicked_close_button)
         for button, action in ((self.cal_btn, "calibrate"), (self.reset_btn, "reset"),
                                (cancel_btn, "exit")):
@@ -405,12 +408,12 @@ class InputCalibration(QWidget):
     def _save_coefficient(self, context, factor):
         try:
             if not self._coefficient_available() or context != self._coefficient_context():
-                raise ValueError("输入设备、通道或录音状态已变更，请重新打开校准窗口")
+                raise ValueError(tr('输入设备、通道或录音状态已变更，请重新打开校准窗口'))
             if self._ve_input:
                 device = self._current_ve_device()
                 if (not device["available"] or self.current_channel not in device["physical_channels"]
                         or context != self._coefficient_context(device)):
-                    raise ValueError("VE 输入设备或通道已变更")
+                    raise ValueError(tr('VE 输入设备或通道已变更'))
                 record = self.ve_calibration_store.save_factor(
                     device, self.current_channel, v2pa_factor=factor,
                     calibrated_at=datetime.now(timezone.utc).isoformat())
@@ -419,7 +422,7 @@ class InputCalibration(QWidget):
         except (ValueError, MicCalibrationFormatError, MicCalibrationIOError, VEStoreIOError) as exc:
             self.default_logger.error(f"Failed to save input calibration coefficient: {exc}")
             self.calibration_popup(success_flag=False, message=(ve_failure_text("calibration")
-                if self._ve_input else "输入校准系数保存失败，请重试。"))
+                if self._ve_input else tr('输入校准系数保存失败，请重试。')))
             return False
         if self._ve_input:
             self._ve_calibration_records[self.current_channel] = record
@@ -451,10 +454,10 @@ class InputCalibration(QWidget):
             self.refresh_ve_calibration_state()
             return
         if self.input_device is None:
-            self._set_calibration_unavailable("未选择输入设备")
+            self._set_calibration_unavailable(tr('未选择输入设备'))
             return
         if not self.input_channels:
-            self._set_calibration_unavailable("未选择有效输入通道")
+            self._set_calibration_unavailable(tr('未选择有效输入通道'))
             return
 
         try:
@@ -465,11 +468,11 @@ class InputCalibration(QWidget):
             self.default_logger.error(
                 f"Failed to load input calibration registry: {exc}"
             )
-            self._set_calibration_unavailable("状态: 输入校准文件错误")
+            self._set_calibration_unavailable(tr('状态: 输入校准文件错误'))
             QMessageBox.critical(
                 self,
-                "输入校准错误",
-                "输入校准文件错误，无法进行输入校准",
+                tr('输入校准错误'),
+                tr('输入校准文件错误，无法进行输入校准'),
             )
             return
 
@@ -492,9 +495,9 @@ class InputCalibration(QWidget):
     def _ve_hardware_device(self, device):
         """Project live hardware with legal calibration-owned acquisition values."""
         if not isinstance(device, Mapping):
-            raise ValueError("VE 输入设备身份无效")
+            raise ValueError(tr('VE 输入设备身份无效'))
         if not isinstance(device.get("input_config"), Mapping):
-            raise ValueError("VE 输入硬件配置无效")
+            raise ValueError(tr('VE 输入硬件配置无效'))
         config = dict(device["input_config"])
         config.update(sample_rate=VE_CALIBRATION_DEFAULT_SAMPLE_RATE,
                       range_min=-VE_CALIBRATION_DEFAULT_RANGE_VOLTS,
@@ -503,7 +506,7 @@ class InputCalibration(QWidget):
 
     def _current_ve_device(self):
         if self.ve_calibration_store is None:
-            raise ValueError("VE 校准需要共享校准存储")
+            raise ValueError(tr('VE 校准需要共享校准存储'))
         device = self._ve_hardware_device(self.input_device)
         identity = calibration_fingerprint(device, 0, device["input_config"])
         try:
@@ -533,7 +536,7 @@ class InputCalibration(QWidget):
             device = self._current_ve_device()
             if (not device["available"] or not self.input_channels
                     or not set(self.input_channels).issubset(device["physical_channels"])):
-                raise ValueError("VE 输入设备或物理通道不可用")
+                raise ValueError(tr('VE 输入设备或物理通道不可用'))
             records = self.ve_calibration_store.observe(device)
         except (ValueError, VEStoreIOError) as exc:
             machine_id = self.input_device.get("machine_id") if isinstance(self.input_device, Mapping) else None
@@ -601,7 +604,7 @@ class InputCalibration(QWidget):
         self.coefficient_editor.set_editable(False)
         self.active_capture_channel = physical_channel
         self.channel_combo_box.setEnabled(False)
-        self.channel_status_label.setText("状态: 录制中")
+        self.channel_status_label.setText(tr('状态: 录制中'))
         if self._ve_input:
             self.standard_spl_i.setEnabled(False)
             self.standard_spl_ii.setEnabled(False)
@@ -645,15 +648,15 @@ class InputCalibration(QWidget):
         if self._ve_input:
             record = self._ve_calibration_records.get(self.current_channel)
             status = record["status"] if record is not None else "none"
-            text = {"none": "未校准，仅电压数据", "valid": "校准有效",
-                    "invalidated": "配置已变更，需重新校准"}[status]
-            self.channel_status_label.setText("状态: " + text)
+            text = {"none": tr("未校准，仅电压数据"), "valid": tr("校准有效"),
+                    "invalidated": tr("配置已变更，需重新校准")}[status]
+            self.channel_status_label.setText(tr('状态: ') + text)
             return
         factor = self.saved_v2pa_factors.get(self.current_channel)
         if factor is None:
-            self.channel_status_label.setText("状态: 未校准")
+            self.channel_status_label.setText(tr('状态: 未校准'))
             return
-        self.channel_status_label.setText("状态: 已校准")
+        self.channel_status_label.setText(tr('状态: 已校准'))
 
     def _select_channel(self, physical_channel):
         index = self.channel_combo_box.findData(physical_channel)
@@ -680,13 +683,12 @@ class InputCalibration(QWidget):
 
     def _success_popup_message(self, factor, next_channel):
         message = (
-            "校准成功\n"
-            f"本次校准结果：{format_calibration_factor(factor)} Pa/V"
+            tr('校准成功\n本次校准结果：{value0} Pa/V').format(value0=format_calibration_factor(factor))
         )
         if next_channel is not None:
             index = self.channel_combo_box.findData(next_channel)
             label = self.channel_combo_box.itemText(index)
-            message += f"\n下次校准通道：{label}"
+            message += tr('\n下次校准通道：{value0}').format(value0=label)
         return message
 
     def init_ui(self):
@@ -707,13 +709,13 @@ class InputCalibration(QWidget):
         layout.addWidget(self.create_recorded_box())
         layout.addWidget(self.create_v2pa_factor_box())
 
-        self.sensitivity_box = QGroupBox("加速度计标称灵敏度")
+        self.sensitivity_box = QGroupBox(tr("加速度计标称灵敏度"))
         fields = QHBoxLayout(self.sensitivity_box)
         self.sensitivity_edit = QLineEdit()
-        self.sensitivity_edit.setPlaceholderText("选填")
+        self.sensitivity_edit.setPlaceholderText(tr("选填"))
         self.sensitivity_unit = QComboBox()
         self.sensitivity_unit.addItems(["mV/g", "mV/(m/s²)"])
-        self.save_sensitivity_btn = QPushButton("保存")
+        self.save_sensitivity_btn = QPushButton(tr("保存"))
         self.save_sensitivity_btn.clicked.connect(self.save_vibration_parameters)
         fields.addWidget(self.sensitivity_edit, 1)
         fields.addWidget(self.sensitivity_unit)
@@ -735,13 +737,13 @@ class InputCalibration(QWidget):
                 record = settings.get("sensitivity")
         except (VEStoreIOError, MicCalibrationIOError, MicCalibrationFormatError, ValueError) as exc:
             self.sensitivity_edit.clear()
-            self.sensitivity_edit.setPlaceholderText("读取失败")
+            self.sensitivity_edit.setPlaceholderText(tr("读取失败"))
             self.sensitivity_box.setToolTip(str(exc))
             self.vibration_readable = False
             return
         self.sensitivity_edit.setText(str(record["value"]) if record else "")
         self.sensitivity_unit.setCurrentText(record["unit"] if record else "mV/g")
-        self.sensitivity_edit.setPlaceholderText("选填")
+        self.sensitivity_edit.setPlaceholderText(tr("选填"))
         self.sensitivity_box.setToolTip("")
         self.vibration_readable = True
 
@@ -768,8 +770,8 @@ class InputCalibration(QWidget):
         self.calibration_state_changed.emit(True)
 
     def create_input_device_box(self):
-        input_device_box = QGroupBox("校准输入")
-        device_name = "未选择输入设备"
+        input_device_box = QGroupBox(tr('校准输入'))
+        device_name = tr('未选择输入设备')
         if self.input_device is not None:
             getter = getattr(self.input_device, "get", None)
             if callable(getter):
@@ -786,12 +788,12 @@ class InputCalibration(QWidget):
         self.channel_combo_box.currentIndexChanged.connect(
             self._on_channel_changed
         )
-        self.channel_status_label = QLabel("状态: 未校准")
+        self.channel_status_label = QLabel(tr("状态: 未校准"))
         self.channel_status_label.setWordWrap(True)
 
         input_device_layout = QGridLayout()
         input_device_layout.addWidget(self.input_device_label, 0, 0, 1, 2)
-        input_device_layout.addWidget(QLabel("输入通道"), 1, 0)
+        input_device_layout.addWidget(QLabel(tr('输入通道')), 1, 0)
         input_device_layout.addWidget(self.channel_combo_box, 1, 1)
         input_device_layout.addWidget(self.channel_status_label, 2, 0, 1, 2)
         input_device_box.setLayout(input_device_layout)
@@ -807,20 +809,19 @@ class InputCalibration(QWidget):
         Returns:
             QGroupBox: A QGroupBox containing the sound pressure v2pa_factor label and line edit.
         """
-        v2pa_factor_box = QGroupBox("校准结果")
-        v2pa_factor_label = QLabel("校准系数（Pa/V）：")
+        v2pa_factor_box = QGroupBox(tr('校准结果'))
+        v2pa_factor_label = QLabel(tr('校准系数（Pa/V）：'))
         self.v2pa_factor_lineedit = QLineEdit()
         self.v2pa_factor_lineedit.setReadOnly(True)
 
-        self.full_scale_spl_label = QLabel("量程上限")
+        self.full_scale_spl_label = QLabel(tr("量程上限"))
         self.full_scale_spl_lineedit = QLineEdit("—")
         self.full_scale_spl_lineedit.setReadOnly(True)
         self.full_scale_spl_unit_label = QLabel("dB SPL")
         if not self._ve_input:
-            tooltip = "按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。"
+            tooltip = tr('按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。')
         elif self.test_full_scale_peak_volts is not None:
-            tooltip = (f"按当前测试量程 ±{self.test_full_scale_peak_volts:g} V 的正弦波 RMS 换算，"
-                       "不代表设备实际无失真测量上限。")
+            tooltip = (tr('按当前测试量程 ±{value0:g} V 的正弦波 RMS 换算，不代表设备实际无失真测量上限。').format(value0=self.test_full_scale_peak_volts))
         else:
             tooltip = "当前测试量程不可用，无法换算量程上限；不影响输入校准。"
         for control in (self.full_scale_spl_label, self.full_scale_spl_lineedit,
@@ -844,8 +845,8 @@ class InputCalibration(QWidget):
         Returns:
             QGroupBox: A QGroupBox containing the recorded time information.
         """
-        recorded_box = QGroupBox("录制音频")
-        recorded_label = QLabel("录制时间：")
+        recorded_box = QGroupBox(tr('录制音频'))
+        recorded_label = QLabel(tr('录制时间：'))
         self.recorded_label = QLabel()
         self.recorded_label.setObjectName("calibrationTime")
         self.recorded_time = 10
@@ -869,7 +870,7 @@ class InputCalibration(QWidget):
         Returns:
             QGroupBox: Group box containing standard sound pressure options.
         """
-        standard_spl_box = QGroupBox("标准声压")
+        standard_spl_box = QGroupBox(tr('标准声压'))
 
         self.standard_spl_i = QRadioButton("94  dB")
         self.standard_spl_ii = QRadioButton("114 dB")
@@ -925,12 +926,12 @@ class InputCalibration(QWidget):
             return False
         if not self.calibration_available or self.current_channel is None:
             self.calibration_popup(success_flag=False,
-                message=self.calibration_unavailable_message or "请先选择输入设备和有效输入通道。")
+                message=self.calibration_unavailable_message or tr('请先选择输入设备和有效输入通道。'))
             return False
         bridge = self._get_recording_bridge()
         if (self.streaming_processor is not None
                 or not self._can_start_recording_workflow()):
-            self.calibration_popup(success_flag=False, message="录音设备忙，请等待当前录音结束后再校准。")
+            self.calibration_popup(success_flag=False, message=tr('录音设备忙，请等待当前录音结束后再校准。'))
             return False
         self.stop_timer = False
         self.recorded_time = 10
@@ -985,11 +986,11 @@ class InputCalibration(QWidget):
             self.streaming_processor = None
             self._clear_active_capture()
             if isinstance(exc, VECalibrationSettingsError):
-                message = f"校准参数读取失败，请检查 {VE_CALIBRATION_SETTINGS_RELATIVE_PATH}：{exc}"
+                message = tr('校准参数读取失败，请检查 {value0}：{value1}').format(value0=VE_CALIBRATION_SETTINGS_RELATIVE_PATH, value1=exc)
                 error_detail = message
             else:
                 message = (ve_failure_text("calibration_start") if is_ve
-                           else f"输入校准录音启动失败：{str(exc)[:80]}")
+                           else tr('输入校准录音启动失败：{value0}').format(value0=str(exc)[:80]))
                 error_detail = str(exc)
             self.default_logger.error(
                 f"Failed to start input calibration recording machine_id={machine_id}: {error_detail}")
@@ -1028,7 +1029,7 @@ class InputCalibration(QWidget):
                 or audio.multi.dtype != np.float32 or audio.mono.dtype != np.float32
                 or not np.isfinite(audio.multi).all()
                 or not np.array_equal(audio.mono, audio.multi[:, 0])):
-            session.reject_result("输入校准录音长度或通道数据无效")
+            session.reject_result(tr('输入校准录音长度或通道数据无效'))
             return
         session.accept_result()
 
@@ -1047,7 +1048,7 @@ class InputCalibration(QWidget):
                 f"Input calibration recording failed machine_id={device.get('machine_id')}: {failure}")
             self._finish_failed_calibration(
                 ve_failure_text("calibration") if device.get("backend") == "vkinging"
-                else f"输入校准录音失败：{failure.message}")
+                else tr('输入校准录音失败：{value0}').format(value0=failure.message))
 
     def _on_calibration_cancelled(self, session, _cancelled):
         if self._is_current_session(session):
@@ -1080,9 +1081,8 @@ class InputCalibration(QWidget):
                 self.calibration_availability_changed.emit()
             return
         if current and not self._recording_closed and not self.stop_timer:
-            QMessageBox.warning(self, "录音资源未释放",
-                "输入校准临时文件未能清理，文件仍被保留。此问题不会改变本次校准结果。\n"
-                "请检查路径与访问权限：\n"
+            QMessageBox.warning(self, tr('录音资源未释放'),
+                tr('输入校准临时文件未能清理，文件仍被保留。此问题不会改变本次校准结果。\n请检查路径与访问权限：\n')
                 + session.request.path + "\n" + str(error))
 
     def _on_streaming_complete(self):
@@ -1099,19 +1099,19 @@ class InputCalibration(QWidget):
         if not self.calibration_available:
             self._finish_failed_calibration(
                 self.calibration_unavailable_message
-                or "输入校准当前不可用。"
+                or tr('输入校准当前不可用。')
             )
             return
         captured_channel = self.active_capture_channel
         if captured_channel is None:
-            self._finish_failed_calibration("输入校准录音通道状态无效")
+            self._finish_failed_calibration(tr('输入校准录音通道状态无效'))
             return
 
         try:
             recorded_data = processor.get_recorded_data()
             if recorded_data.size != processor.target_samples:
                 raise ValueError(
-                    f"录音长度不完整：{recorded_data.size}/{processor.target_samples}"
+                    tr('录音长度不完整：{value0}/{value1}').format(value0=recorded_data.size, value1=processor.target_samples)
                 )
 
         except (RuntimeError, ValueError) as exc:
@@ -1129,13 +1129,13 @@ class InputCalibration(QWidget):
                 or not np.isfinite(v2pa_factor)
                 or v2pa_factor <= 0.0
             ):
-                raise ValueError("输入校准计算结果无效")
+                raise ValueError(tr('输入校准计算结果无效'))
             if (
                 isinstance(processor.sample_rate, bool)
                 or not isinstance(processor.sample_rate, Integral)
                 or processor.sample_rate <= 0
             ):
-                raise ValueError("输入校准采样率无效")
+                raise ValueError(tr('输入校准采样率无效'))
 
             v2pa_factor = normalize_calibration_factor(v2pa_factor)
             standard_spl_db = self._capture_standard_spl_db
@@ -1156,7 +1156,7 @@ class InputCalibration(QWidget):
             self.default_logger.error(
                 f"Failed to calculate or save input calibration: {exc}"
             )
-            self._finish_failed_calibration("输入校准保存失败，请重试。")
+            self._finish_failed_calibration(tr('输入校准保存失败，请重试。'))
             return
 
         self._stop_calibration_timers()
@@ -1183,12 +1183,12 @@ class InputCalibration(QWidget):
         # Only that path may differ from the frozen admission context.
         if (session.cancel_requested or context is None
                 or replace(context.request, path=request.path) != request):
-            raise ValueError("输入校准请求已变更")
+            raise ValueError(tr('输入校准请求已变更'))
         column = verify_ve_calibration_result(request, audio.descriptor, audio.multi)
         if (audio.multi.shape != (request.target_samples, 1)
                 or audio.mono.shape != (request.target_samples,) or audio.mono.dtype != np.float32
                 or not np.array_equal(audio.mono, column)):
-            raise ValueError("输入校准单通道原始电压数据不匹配")
+            raise ValueError(tr('输入校准单通道原始电压数据不匹配'))
         return audio.mono
 
     def _check_ve_current_context(self, request):
@@ -1196,18 +1196,18 @@ class InputCalibration(QWidget):
         channel = request.channels[0]
         expected = calibration_fingerprint(request.device, channel, request.device["input_config"])
         if not isinstance(self.input_device, Mapping):
-            raise ValueError("输入设备身份已变更")
+            raise ValueError(tr('输入设备身份已变更'))
         device = self._ve_hardware_device(self.input_device)
         current = calibration_fingerprint(device, channel, device["input_config"])
         if (self.current_channel != channel or self.active_capture_channel != channel
                 or channel not in self.input_channels
                 or any(current[key] != expected[key] for key in ("backend", "model", "machine_id"))):
-            raise ValueError("输入设备身份或校准物理通道已变更")
+            raise ValueError(tr('输入设备身份或校准物理通道已变更'))
         # Observation preserves sticky mode/unit invalidation before rejection.
         device = self._current_ve_device()
         if (not device["available"] or channel not in device["physical_channels"]
                 or current != context.hardware_fingerprint.to_dict()):
-            raise ValueError("输入校准配置已变更，需重新校准")
+            raise ValueError(tr('输入校准配置已变更，需重新校准'))
 
     def _finish_ve_calibration(self):
         processor = self.streaming_processor
@@ -1226,7 +1226,7 @@ class InputCalibration(QWidget):
             raw_level = self._calculate_spl_from_data(volts)
             factor = self.calculate_v2pa_factor(raw_level, context.standard_spl)
             if not np.isfinite(raw_level) or not np.isfinite(factor) or factor <= 0:
-                raise ValueError("输入校准计算结果无效")
+                raise ValueError(tr('输入校准计算结果无效'))
             factor = normalize_calibration_factor(factor)
             channel = request.channels[0]
             record = self.ve_calibration_store.save(
@@ -1298,12 +1298,12 @@ class InputCalibration(QWidget):
         cal_msg = QMessageBox(self)
         if success_flag:
             cal_msg.setIcon(QMessageBox.Information)
-            cal_msg.setText(message or "校准成功")
-            cal_msg.setWindowTitle("校准成功")
+            cal_msg.setText(message or tr('校准成功'))
+            cal_msg.setWindowTitle(tr('校准成功'))
         else:
             cal_msg.setIcon(QMessageBox.Critical)
-            cal_msg.setText(message or "校准失败，请重试")
-            cal_msg.setWindowTitle("校准失败")
+            cal_msg.setText(message or tr('校准失败，请重试'))
+            cal_msg.setWindowTitle(tr('校准失败'))
         cal_msg.setStandardButtons(QMessageBox.Ok)
         cal_msg.exec_()
 
@@ -1407,7 +1407,7 @@ class InputCalibration(QWidget):
             self._refresh_channel_display()
             self.calibration_popup(
                 success_flag=False,
-                message="输入校准重置失败，请重试。",
+                message=tr('输入校准重置失败，请重试。'),
             )
             return
 
@@ -1419,10 +1419,10 @@ class InputCalibration(QWidget):
             self.default_logger.error(
                 f"Failed to reload input calibration after reset: {exc}"
             )
-            self._set_calibration_unavailable("状态: 输入校准文件错误")
+            self._set_calibration_unavailable(tr('状态: 输入校准文件错误'))
             self.calibration_popup(
                 success_flag=False,
-                message="输入校准文件错误，无法进行输入校准",
+                message=tr('输入校准文件错误，无法进行输入校准'),
             )
             return
 

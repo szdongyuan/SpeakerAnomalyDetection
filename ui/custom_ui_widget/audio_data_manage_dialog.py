@@ -38,6 +38,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QMessageBox, QCheckBox, QGroupBox, QComboBox, QVBoxLayout, QHBoxLayout, QPushButton
 
+from ui.i18n import tr
 from base.log_manager import LogManager
 from base.recording_management import RecordingManager
 from consts import error_code
@@ -113,7 +114,7 @@ class AudioDataManageDialog(DataManageDialog):
         self.packaging_progress = None
         self.is_hide_select_not_label = hide_select_not_label
 
-        self.all_selected_checkbox = QCheckBox("全选")
+        self.all_selected_checkbox = QCheckBox(tr('全选'))
 
         self.init_ui_layout(0, 7, [])
 
@@ -123,7 +124,7 @@ class AudioDataManageDialog(DataManageDialog):
 
     def init_base_ui(self):
         self.set_checkable_of_column([0])
-        self.set_h_header(["", "文件名称", "产品型号", "音频标签", "采样率", "录音时间", "激励信号"])
+        self.set_h_header(["", tr('文件名称'), tr('产品型号'), tr('音频标签'), tr('采样率'), tr('录音时间'), tr('激励信号')])
         self.verticalHeader().setVisible(False)
 
         self.set_top_layout()
@@ -133,7 +134,7 @@ class AudioDataManageDialog(DataManageDialog):
         self.set_select_wave_num_text(0)
 
     def set_top_layout(self):
-        filter_btn = QPushButton(" 筛  选 ")
+        filter_btn = QPushButton(tr(' 筛  选 '))
 
         self.all_selected_checkbox.clicked.connect(self.on_all_selected_changed)
         filter_btn.clicked.connect(self.on_click_filter_btn)
@@ -241,7 +242,7 @@ class AudioDataManageDialog(DataManageDialog):
             record_date_set.add(item[4])
 
             file_name = extract_audio_file_name(item[1])
-            row_stimulus_name = stimulus_name.get(item[7], "无激励信号")
+            row_stimulus_name = stimulus_name.get(item[7], tr('无激励信号'))
             row_data_list = [None, file_name, item[2], item[5], item[3], item[4], row_stimulus_name]
             self.add_row_data(row_data_list)
         self.resizeColumnsToContents()
@@ -268,7 +269,7 @@ class AudioDataManageDialog(DataManageDialog):
             totle_num = len(self.filter_audio_data)
         elif not self.is_filter_flag:
             totle_num = len(self.all_audio_data)
-        text = "已选择 %s 个文件, 共 %s 个文件"
+        text = tr('已选择 %s 个文件, 共 %s 个文件')
         self.set_select_data_num_text(text, (select_num, totle_num))
 
     def on_row_checkbox_toggled(self, item, is_checked):
@@ -338,7 +339,7 @@ class FilterAudioDialog(ConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("筛选")
+        self.setWindowTitle(tr('筛选'))
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
         self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
         self.resize(300, 300)
@@ -368,7 +369,7 @@ class FilterAudioDialog(ConfigDialogBase):
         self.rotation_speed_combobox.setFixedWidth(self.date_filter_combobox.width())
 
     def set_date_filter_groupbox(self):
-        date_groupbox = QGroupBox("日期")
+        date_groupbox = QGroupBox(tr('日期'))
         self.date_filter_combobox = QComboBox()
         self.date_filter_combobox.setEditable(True)
         self.date_filter_combobox.addItem("ALL")
@@ -389,7 +390,7 @@ class FilterAudioDialog(ConfigDialogBase):
         return date_groupbox
 
     def set_sample_rate_filter_groupbox(self):
-        sample_rate_groupbox = QGroupBox("采样率")
+        sample_rate_groupbox = QGroupBox(tr('采样率'))
         select_44100_check_box = QCheckBox("44100")
         select_48000_check_box = QCheckBox("48000")
 
@@ -411,10 +412,10 @@ class FilterAudioDialog(ConfigDialogBase):
         return sample_rate_groupbox
 
     def set_label_filter_groupbox(self):
-        label_filter_groupbox = QGroupBox("标签")
+        label_filter_groupbox = QGroupBox(tr('标签'))
         self.select_ok_check_box = QCheckBox("OK")
         self.select_ng_check_box = QCheckBox("NG")
-        self.select_not_label_check_box = QCheckBox("未标记")
+        self.select_not_label_check_box = QCheckBox(tr('未标记'))
 
         self.select_ng_check_box.toggled.connect(self.select_ng_check_box_toggled)
         self.select_ok_check_box.toggled.connect(self.select_ok_check_box_toggled)
@@ -448,7 +449,7 @@ class FilterAudioDialog(ConfigDialogBase):
             self.select_not_label_check_box.show()
 
     def create_product_model_filter_groupbox(self):
-        product_model_filter_groupbox = QGroupBox("产品型号")
+        product_model_filter_groupbox = QGroupBox(tr('产品型号'))
         product_model_combobox = QComboBox()
         product_model_combobox.setEditable(True)
         product_model_combobox.addItem("ALL")
@@ -468,7 +469,7 @@ class FilterAudioDialog(ConfigDialogBase):
         return product_model_filter_groupbox
 
     def create_rotation_speed_filter_groupbox(self):
-        rotation_speed_filter_groupbox = QGroupBox("转速")
+        rotation_speed_filter_groupbox = QGroupBox(tr('转速'))
         self.rotation_speed_combobox = QComboBox()
         self.rotation_speed_combobox.setEditable(True)
         self.rotation_speed_combobox.addItem("ALL")
@@ -489,9 +490,9 @@ class FilterAudioDialog(ConfigDialogBase):
         return rotation_speed_filter_groupbox
 
     def create_btn_layout(self):
-        ok_btn = QPushButton(" 确  认 ")
+        ok_btn = QPushButton(tr(' 确  认 '))
         ok_btn.clicked.connect(self.on_click_ok_btn)
-        cancel_btn = QPushButton(" 取  消 ")
+        cancel_btn = QPushButton(tr(' 取  消 '))
         cancel_btn.clicked.connect(self.on_click_cancel_btn)
         a = QPushButton()
         a.setVisible(False)
@@ -528,7 +529,7 @@ class FilterAudioDialog(ConfigDialogBase):
         else:
             if self.filter_sample_rate_num == 1:
                 sender.setChecked(True)
-                QMessageBox.warning(self, "提示", "请至少选择一个采样率")
+                QMessageBox.warning(self, tr('提示'), tr('请至少选择一个采样率'))
             else:
                 self.select_sample_rate.remove(44100)
                 self.filter_sample_rate_num -= 1
@@ -542,7 +543,7 @@ class FilterAudioDialog(ConfigDialogBase):
         else:
             if self.filter_sample_rate_num == 1:
                 sender.setChecked(True)
-                QMessageBox.warning(self, "提示", "请至少选择一个采样率")
+                QMessageBox.warning(self, tr('提示'), tr('请至少选择一个采样率'))
             else:
                 self.select_sample_rate.remove(48000)
                 self.filter_sample_rate_num -= 1
@@ -556,7 +557,7 @@ class FilterAudioDialog(ConfigDialogBase):
         else:
             if self.filter_label_num == 1:
                 sender.setChecked(True)
-                QMessageBox.warning(self, "提示", "请至少选择一个标签")
+                QMessageBox.warning(self, tr('提示'), tr('请至少选择一个标签'))
             else:
                 self.select_labels.remove("NG")
                 self.filter_label_num -= 1
@@ -570,7 +571,7 @@ class FilterAudioDialog(ConfigDialogBase):
         else:
             if self.filter_label_num == 1:
                 sender.setChecked(True)
-                QMessageBox.warning(self, "提示", "请至少选择一个标签")
+                QMessageBox.warning(self, tr('提示'), tr('请至少选择一个标签'))
             else:
                 self.select_labels.remove("OK")
                 self.filter_label_num -= 1
@@ -584,7 +585,7 @@ class FilterAudioDialog(ConfigDialogBase):
         else:
             if self.filter_label_num == 1:
                 sender.setChecked(True)
-                QMessageBox.warning(self, "提示", "请至少选择一个标签")
+                QMessageBox.warning(self, tr('提示'), tr('请至少选择一个标签'))
             else:
                 self.select_labels.remove("not_labeled")
                 self.filter_label_num -= 1
@@ -602,7 +603,7 @@ class FilterAudioDialog(ConfigDialogBase):
             return True
         reg = r"\d{4}-\d{2}-\d{2}"
         if not fullmatch(reg, input_str):
-            QMessageBox.warning(self, "警告", "时间格式错误，请检查输入!")
+            QMessageBox.warning(self, tr('警告'), tr('时间格式错误，请检查输入!'))
             return False
         return True
 
@@ -618,8 +619,8 @@ class FilterAudioDialog(ConfigDialogBase):
         except ValueError:
             QMessageBox.warning(
                 self,
-                "提示",
-                "转速格式错误，请输入整数，例如 7500。",
+                tr('提示'),
+                tr('转速格式错误，请输入整数，例如 7500。'),
             )
             return
 

@@ -18,6 +18,19 @@ SHARPNESS_METHOD = "time_varying_iso532_1"
 SHARPNESS_OUTPUT_TIME_RESOLUTION_MS = 2.0
 FLUCTUATION_METHOD = "ecma418_2_2025"
 
+# Persisted queue name prefixes include the separator before the item number.
+SUPPORTED_ANALYSIS_ITEMS = [
+    "声压级 (SPL) ",
+    "频谱分析 (Spec) ",
+    "频段能量 (FBA) ",
+    "快速傅里叶变换 (FFT) ",
+    "响度 (LOUD) ",
+    "AI 分析 ",
+    "尖锐度 (SHRP) ",
+    "粗糙度 (ROUGH) ",
+    "波动度 (FLUC) ",
+]
+
 # Presentation names shared by configuration, exports and result consumers.
 SOUND_QUALITY_ANALYSES = {
     "FLUC": {

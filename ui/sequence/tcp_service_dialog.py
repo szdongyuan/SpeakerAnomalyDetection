@@ -4,14 +4,16 @@ import logging
 from PyQt5.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PyQt5.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QSpinBox, QVBoxLayout)
+from ui.appearance.typography import stylesheet
+from ui.i18n import tr
 from ui.config_dialog_theme import build_config_dialog_stylesheet
 
 
 class TcpServiceDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle('TCP 服务设置')
-        self.setStyleSheet(build_config_dialog_stylesheet())
+        self.setWindowTitle(tr('TCP 服务设置'))
+        self.setStyleSheet(stylesheet(build_config_dialog_stylesheet()))
         self.server = QTcpServer(self)
         self._clients = {}
         self._start_button = None
@@ -22,18 +24,18 @@ class TcpServiceDialog(QDialog):
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(9000)
-        self.status = QLabel('未启动')
+        self.status = QLabel(tr('未启动'))
         self._station_sn_by_client = {}
         self.active_station_sn_codes = None
         self.triggering_start = False
-        self.start_button = QPushButton('启动服务')
-        self.stop_button = QPushButton('停止服务')
+        self.start_button = QPushButton(tr('启动服务'))
+        self.stop_button = QPushButton(tr('停止服务'))
         self.stop_button.setEnabled(False)
         self.start_button.clicked.connect(self.start_service)
         self.stop_button.clicked.connect(self.stop_service)
         form = QFormLayout()
-        form.addRow('监听 IP：', self.host)
-        form.addRow('端口：', self.port)
+        form.addRow(tr('监听 IP：'), self.host)
+        form.addRow(tr('端口：'), self.port)
         buttons = QHBoxLayout()
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.stop_button)
@@ -45,12 +47,12 @@ class TcpServiceDialog(QDialog):
     def start_service(self):
         address = QHostAddress()
         if not address.setAddress(self.host.text().strip()):
-            self.status.setText('IP 地址无效')
+            self.status.setText(tr('IP 地址无效'))
             return
         if not self.server.listen(address, self.port.value()):
-            self.status.setText('启动失败：' + self.server.errorString())
+            self.status.setText(tr('启动失败：') + self.server.errorString())
             return
-        self.status.setText('监听中：%s:%s' % (self.host.text().strip(), self.port.value()))
+        self.status.setText(tr('监听中：%s:%s') % (self.host.text().strip(), self.port.value()))
         self.host.setEnabled(False)
         self.port.setEnabled(False)
         self.start_button.setEnabled(False)
@@ -65,7 +67,7 @@ class TcpServiceDialog(QDialog):
         self.port.setEnabled(True)
         self.start_button.setEnabled(True)
         self.stop_button.setEnabled(False)
-        self.status.setText('未启动')
+        self.status.setText(tr('未启动'))
 
     def set_start_button(self, button):
         self._start_button = button

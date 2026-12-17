@@ -1,4 +1,7 @@
 """Shared conditions and station applicability; queue dialogs remain unchanged."""
+from ui.i18n import tr
+from ui.i18n.display import analysis_item_name
+from ui.appearance.typography import english_ui, stylesheet
 from PyQt5.QtCore import Qt, QPoint, QSignalBlocker, pyqtSignal
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QPushButton,
@@ -31,12 +34,12 @@ class StationSelection(QComboBox):
     def __init__(self, stations, condition, parent=None):
         super().__init__(parent)
         self.condition = condition
-        self.setStyleSheet(SELECTOR_STYLE)
+        self.setStyleSheet(stylesheet(SELECTOR_STYLE))
         self.setFixedHeight(30)
         self.addItem("")
         self.menu = QMenu(self)
         self.menu.setStyleSheet(STATION_MENU_STYLE)
-        self.select_all = _StationCheckBox("全选工位", self.menu)
+        self.select_all = _StationCheckBox(tr("全选工位"), self.menu)
         self.select_all.setObjectName("stationSelectAll")
         header_action = QWidgetAction(self.menu)
         header_action.setDefaultWidget(self.select_all)
@@ -79,8 +82,8 @@ class StationSelection(QComboBox):
             state = Qt.PartiallyChecked
         self.select_all.setTristate(state == Qt.PartiallyChecked)
         self.select_all.setCheckState(state)
-        text = "、".join(names) if len(names) < 3 else f"已选 {len(names)} 个工位"
-        self.setItemText(0, text or "请选择适用工位")
+        text = "、".join(names) if len(names) < 3 else tr("已选 {value0} 个工位").format(value0=len(names))
+        self.setItemText(0, text or tr("请选择适用工位"))
         self.setToolTip("、".join(names))
 
     def _toggle_all(self, checked):
@@ -112,7 +115,7 @@ class ConditionEditor(QWidget):
         bar = QHBoxLayout(header)
         bar.setContentsMargins(12, 4, 12, 4)
         bar.setSpacing(8)
-        title = QLabel("工况配置")
+        title = QLabel(tr('工况配置'))
         title.setObjectName("productProjectConditionTitle")
         bar.addWidget(title)
         separator = QWidget(header)
@@ -123,11 +126,11 @@ class ConditionEditor(QWidget):
         self.execution_summary.setObjectName("productProjectExecutionSummary")
         bar.addWidget(self.execution_summary)
         bar.addStretch()
-        self.execution_button = QPushButton("启动与间隔")
+        self.execution_button = QPushButton(tr("启动与间隔"))
         self.execution_button.setFixedHeight(30)
         self.execution_button.clicked.connect(self.edit_execution)
-        self.add_button = QPushButton('+ 添加工况')
-        self.remove_button = QPushButton('删除选中工况')
+        self.add_button = QPushButton(tr('+ 添加工况'))
+        self.remove_button = QPushButton(tr('删除选中工况'))
         bar.addWidget(self.execution_button)
         bar.addSpacing(12)
         bar.addWidget(self.add_button)
@@ -137,14 +140,14 @@ class ConditionEditor(QWidget):
         layout.addWidget(header)
         self.table = QTableWidget(0, 7)
         self.table.setObjectName("productProgramTable")
-        self.table.setStyleSheet(TABLE_STYLE)
+        self.table.setStyleSheet(stylesheet(TABLE_STYLE))
         self.table.setAlternatingRowColors(True)
-        self.table.setHorizontalHeaderLabels(["选择", "工况名称", "适用工位", "状态码", "测试队列配置", "时长/秒", "判定与分析"])
+        self.table.setHorizontalHeaderLabels([tr("选择"), tr("工况名称"), tr("适用工位"), tr("状态码"), tr("测试队列配置"), tr("时长/秒"), tr("判定与分析")])
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.horizontalHeader().setMinimumHeight(38)
         for column, width in enumerate([48, 120, 180, 110, 240, 75, 150]):
-            self.table.setColumnWidth(column, width)
+            self.table.setColumnWidth(column, max(width, self.table.horizontalHeader().sectionSizeHint(column)))
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         table_layout = QHBoxLayout()
         table_layout.setContentsMargins(10, 0, 10, 0)
@@ -165,9 +168,9 @@ class ConditionEditor(QWidget):
             self.table.setItem(row, 0, check)
             for column, field in ((1, "condition_name"), (3, "trigger_state")):
                 edit = QLineEdit(condition[field])
-                edit.setStyleSheet(CONTROL_STYLE)
+                edit.setStyleSheet(stylesheet(CONTROL_STYLE))
                 if field == "trigger_state":
-                    edit.setPlaceholderText("选填")
+                    edit.setPlaceholderText(tr('选填'))
                 edit.textEdited.connect(lambda value, c=condition, key=field: self._set(c, key, value))
                 self._set_cell_control(row, column, edit)
             stations = StationSelection(project["stations"], condition)
@@ -177,20 +180,20 @@ class ConditionEditor(QWidget):
             bar = QHBoxLayout(cell)
             bar.setContentsMargins(2, 2, 2, 2)
             queue = QComboBox()
-            queue.setStyleSheet(SELECTOR_STYLE)
+            queue.setStyleSheet(stylesheet(SELECTOR_STYLE))
             queue.setFixedHeight(30)
-            queue.addItem("请选择测试队列", "")
+            queue.addItem(tr('请选择测试队列'), "")
             available_names = [name for name, info in catalog.items() if info.get("available")]
             for label, name in queue_display_options(catalog, available_names, condition["test_queue"]):
                 queue.addItem(label, name)
             if condition["test_queue"] and queue.findData(condition["test_queue"]) < 0:
                 name = condition["test_queue"]
                 label = queue_display_name(name, catalog.get(name, {}).get("path"))
-                queue.addItem(label + "（不可用）", name)
+                queue.addItem(label + tr('（不可用）'), name)
             queue.setCurrentIndex(max(0, queue.findData(condition["test_queue"])))
             queue.currentIndexChanged.connect(lambda _, c=condition, combo=queue, r=row: self._queue_changed(c, combo.currentData(), r))
-            button = QPushButton("编辑" if condition["test_queue"] else "新建")
-            button.setStyleSheet(CONTROL_STYLE)
+            button = QPushButton(tr('编辑') if condition["test_queue"] else tr('新建'))
+            button.setStyleSheet(stylesheet(CONTROL_STYLE))
             button.setFixedHeight(30)
             button.setMinimumWidth(64)
             button.setAutoDefault(False)
@@ -203,8 +206,8 @@ class ConditionEditor(QWidget):
     def refresh_execution_summary(self):
         settings = execution_settings(self.project)
         self.execution_summary.setText(
-            "整轮触发 · 间隔 {gap} 秒".format(gap=f'{settings["condition_gap_seconds"]:g}')
-            if settings["mode"] == "full_cycle" else "逐工况触发"
+            tr("整轮触发 · 间隔 {gap} 秒").format(gap=f'{settings["condition_gap_seconds"]:g}')
+            if settings["mode"] == "full_cycle" else tr("逐工况触发")
         )
 
     def _set_cell_control(self, row, column, control):
@@ -222,22 +225,26 @@ class ConditionEditor(QWidget):
 
     def _queue_changed(self, condition, name, row):
         condition["test_queue"] = name
-        self.table.cellWidget(row, 4).findChild(QPushButton).setText("编辑" if name else "新建")
+        self.table.cellWidget(row, 4).findChild(QPushButton).setText(tr('编辑') if name else tr('新建'))
         self._summary(condition, row)
         self.changed.emit()
 
     def _summary(self, condition, row):
         info = self.catalog.get(condition["test_queue"], {})
-        analysis_text = "、".join(info.get("analysis_items", []))
+        separator = ", " if english_ui() else "、"
+        analysis_text = separator.join(analysis_item_name(name) for name in info.get("analysis_items", []))
         if info.get("available") and not analysis_text:
-            analysis_text = "仅录音"
+            analysis_text = tr('仅录音')
         for col, text in ((5, str(info.get("duration") or "--")), (6, analysis_text)):
             item = QTableWidgetItem(text)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
             self.table.setItem(row, col, item)
 
     def _add(self):
-        self.project["conditions"].append(new_condition(len(self.project["conditions"]) + 1))
+        number = len(self.project["conditions"]) + 1
+        condition = new_condition(number)
+        condition["condition_name"] = tr('工况{value0}').format(value0=number)
+        self.project["conditions"].append(condition)
         self.set_project(self.project, self.catalog)
         self.changed.emit()
 

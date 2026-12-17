@@ -8,6 +8,7 @@ from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.ai.result_summary import prediction_detail, score_text
 from base.audio_label_policy import aggregate_judgements, result_status
 from base.analysis_display_format import format_analysis_measurement
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.workbench_units import format_workbench_spl_unit
 
 
@@ -83,8 +84,8 @@ def _instance_cell(item, scalar):
     elif not basis and scalar:
         value = _metric_text(metrics.get(scalar[0]), item, scalar[1])
     else:
-        return {"OK": "合格", "NG": "超限"}.get(item.get("judgement"), "未判定"), ""
-    return value or "无有效数值", ""
+        return {"OK": Status.PASSED, "NG": "超限"}.get(item.get("judgement"), "未判定"), ""
+    return value or Status.NO_VALID_VALUE, ""
 
 
 def _instance_key(item):
@@ -104,9 +105,9 @@ def _verdict_text(item):
 
 def _channel_cell(matches, scalar, early, multiple):
     if not matches:
-        return ("缺少结果" if multiple else "--"), "", "", None
+        return (Status.MISSING_RESULT if multiple else "--"), "", "", None
     if len(matches) != 1:
-        return "结果重复", "", "同一分析项的同一通道返回了多个结果", None
+        return Status.DUPLICATE_RESULT, "", "同一分析项的同一通道返回了多个结果", None
     item = matches[0]
     text, reason = _instance_cell(item, scalar)
     final = _verdict_text(item)
@@ -151,7 +152,7 @@ def _station_cells(payload, configured_instances, selected_scalars, early_eviden
             all_complete = all_complete and text == "分析完成" and not (reason or suffix or verdict == "NG")
             start = offset + len(prefix)
             end = start + len(text)
-            if text not in ("无有效数值", "未判定"):
+            if text not in (Status.NO_VALID_VALUE, "未判定"):
                 if verdict == "NG":
                     ranges.append((start, end))
                 elif verdict == "OK" and not suffix:

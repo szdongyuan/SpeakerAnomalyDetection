@@ -1,5 +1,6 @@
 """Select registered configurations for deletion in one scrollable checklist."""
 
+from ui.appearance.typography import font_pixels
 from dataclasses import replace
 
 from PyQt5.QtCore import QRect, QSize, Qt
@@ -9,6 +10,7 @@ from PyQt5.QtWidgets import (
     QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout,
 )
 
+from ui.i18n import tr
 from base.config_deletion import ConfigDeletionError
 from ui.config_dialog_base import ConfigDialogBase
 
@@ -43,7 +45,7 @@ class DeletionItemDelegate(QStyledItemDelegate):
         status = index.data(STATUS_ROLE)
         if status:
             tag_font = QFont(view.font)
-            tag_font.setPixelSize(13)
+            tag_font.setPixelSize(font_pixels(13))
             tag_metrics = QFontMetrics(tag_font)
             tag = QRect(0, 0, tag_metrics.horizontalAdvance(status) + 16, tag_metrics.height() + 6)
             tag.moveRight(view.rect.right() - 8)
@@ -77,7 +79,7 @@ class ConfigDeleteDialog(ConfigDialogBase):
         self.completed_targets = []
         self._executing = False
         self._blocked = False
-        self.setWindowTitle("删除产品测试配置" if kind == "product" else "删除测试队列配置")
+        self.setWindowTitle(tr('删除产品测试配置') if kind == "product" else tr('删除测试队列配置'))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setModal(True)
         self.resize(500, 360)
@@ -107,16 +109,16 @@ class ConfigDeleteDialog(ConfigDialogBase):
         """)
         self.config_list.ensurePolished()
         details_font = self.config_list.font()
-        details_font.setPixelSize(16)
+        details_font.setPixelSize(font_pixels(16))
         self.details.setFont(details_font)
         self.details.ensurePolished()
         self.details.horizontalScrollBar().rangeChanged.connect(self._size_details)
         self.details.textChanged.connect(self._size_details)
         self._size_details()
-        self.selection_count = QLabel("已选 0 项", self)
-        self.delete_button = QPushButton("删除", self)
+        self.selection_count = QLabel(tr('已选 0 项'), self)
+        self.delete_button = QPushButton(tr('删除'), self)
         self.delete_button.setAutoDefault(False)
-        self.cancel_button = QPushButton("取消", self)
+        self.cancel_button = QPushButton(tr('取消'), self)
         self.cancel_button.setDefault(True)
         self.cancel_button.clicked.connect(self.reject)
         self.delete_button.clicked.connect(self._execute)
@@ -125,7 +127,7 @@ class ConfigDeleteDialog(ConfigDialogBase):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(10)
-        layout.addWidget(QLabel("勾选要删除的配置：", self))
+        layout.addWidget(QLabel(tr('勾选要删除的配置：'), self))
         layout.addWidget(self.config_list, 1)
         layout.addWidget(self.details)
         layout.addSpacing(8)
@@ -154,7 +156,7 @@ class ConfigDeleteDialog(ConfigDialogBase):
     @staticmethod
     def _error_message(target, error):
         if error.references:
-            return "被以下工况引用，暂不能删除：\n" + "\n".join(error.references)
+            return tr('被以下工况引用，暂不能删除：\n') + "\n".join(error.references)
         return f"“{target.names[0]}”：{error}"
 
     def _load_targets(self, message=""):
@@ -173,34 +175,34 @@ class ConfigDeleteDialog(ConfigDialogBase):
                     try:
                         self.service.check(target, drafts=self.drafts())
                     except ConfigDeletionError as error:
-                        reason = "已引用" if error.references else "不可删除"
+                        reason = tr('已引用') if error.references else tr('不可删除')
                         item.setData(STATUS_ROLE, reason)
                         item.setFlags(item.flags() & ~Qt.ItemIsUserCheckable)
                         detail = self._error_message(target, error)
                         item.setData(Qt.UserRole + 1, detail)
                         item.setToolTip(item.toolTip() + "\n" + detail)
             if not targets and not message:
-                message = "暂无可删除配置"
+                message = tr('暂无可删除配置')
         except ConfigDeletionError as error:
             message = "\n".join(filter(None, (message, str(error))))
         finally:
             self.config_list.blockSignals(False)
-        self.selection_count.setText("已选 0 项")
+        self.selection_count.setText(tr('已选 0 项'))
         self.details.setPlainText(message)
         self.delete_button.setEnabled(False)
-        self.delete_button.setText("删除")
+        self.delete_button.setText(tr('删除'))
 
     def _check(self, target):
         if self.busy():
-            raise ConfigDeletionError("当前轮次未结束、录音/分析尚未完成或配置状态异常，暂时不能删除。")
+            raise ConfigDeletionError(tr('当前轮次未结束、录音/分析尚未完成或配置状态异常，暂时不能删除。'))
         self.service.check(target, drafts=self.drafts())
 
     def _selection_changed(self, *_items):
         self.delete_button.setEnabled(False)
         targets = self.checked_targets()
-        self.selection_count.setText(f"已选 {len(targets)} 项")
+        self.selection_count.setText(tr('已选 {value0} 项').format(value0=len(targets)))
         file_count = sum(target.remove_file for target in targets)
-        action = "删除" if file_count or not targets else "移除"
+        action = tr('删除') if file_count or not targets else tr('移除')
         self.delete_button.setText(action)
         if not targets or self._blocked:
             self._show_details("")
@@ -209,23 +211,23 @@ class ConfigDeleteDialog(ConfigDialogBase):
         retained_count = len(targets) - file_count - missing_count
         actions = []
         if file_count:
-            preserved = "测试队列和测试数据" if self.kind == "product" else "录音和测试结果"
-            actions.append(f"删除 {file_count} 个配置文件，保留{preserved}。")
+            preserved = tr('测试队列和测试数据') if self.kind == "product" else tr('录音和测试结果')
+            actions.append(tr('删除 {value0} 个配置文件，保留{value1}。').format(value0=file_count, value1=preserved))
         if missing_count:
-            actions.append(f"清理 {missing_count} 条失效记录（配置文件不存在）。")
+            actions.append(tr('清理 {value0} 条失效记录（配置文件不存在）。').format(value0=missing_count))
         if retained_count:
-            actions.append(f"移除 {retained_count} 条列表记录，保留原文件。")
+            actions.append(tr('移除 {value0} 条列表记录，保留原文件。').format(value0=retained_count))
         message = "\n".join(actions)
         has_unsaved_changes = any(self.unsaved(target) for target in targets)
         if self.kind == "product" and any(
             target.key == self.current_product_file for target in targets
         ):
             message += (
-                "\n删除当前配置将丢弃未保存的修改，并返回主界面。"
-                if has_unsaved_changes else "\n删除当前配置将返回主界面。"
+                tr('\n删除当前配置将丢弃未保存的修改，并返回主界面。')
+                if has_unsaved_changes else tr('\n删除当前配置将返回主界面。')
             )
         elif has_unsaved_changes:
-            message += "\n未保存的修改将丢弃。"
+            message += tr('\n未保存的修改将丢弃。')
         try:
             for target in targets:
                 self._check(target)
@@ -263,13 +265,13 @@ class ConfigDeleteDialog(ConfigDialogBase):
                 except Exception as error:
                     # Persistence succeeded; stop so the user cannot repeat it.
                     raise ConfigDeletionError(
-                        f"配置已{target.action}，界面刷新失败：{error}\n请检查后重启软件。",
+                        tr('配置已{value0}，界面刷新失败：{value1}\n请检查后重启软件。').format(value0=target.action, value1=error),
                         inconsistent=True,
                     ) from error
         except ConfigDeletionError as error:
             message = self._error_message(target, error)
             if self.completed_targets:
-                message = f"已完成 {len(self.completed_targets)} 项，其余未完成。\n" + message
+                message = tr('已完成 {value0} 项，其余未完成。\n').format(value0=len(self.completed_targets)) + message
             if error.inconsistent:
                 self._blocked = True
                 if self.failed:
@@ -283,4 +285,4 @@ class ConfigDeleteDialog(ConfigDialogBase):
             self._executing = False
             self.config_list.setEnabled(not self._blocked)
             if self._blocked:
-                self.cancel_button.setText("关闭")
+                self.cancel_button.setText(tr('关闭'))

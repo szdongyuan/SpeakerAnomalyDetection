@@ -1,3 +1,5 @@
+
+from ui.i18n import LanguageMenu, initialize_language, show_startup_warnings, tr
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +13,7 @@ from PyQt5.QtCore import Qt, QPoint, QUrl, QTimer, pyqtSignal
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QDesktopServices
 from PyQt5.QtWidgets import QAction, QApplication, QDialog, QDialogButtonBox, QLabel, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
 from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox
+from ui.appearance.typography import stylesheet
 
 from base.log_manager import LogManager
 from base.db_manager import DataSave, sqlite_is_busy
@@ -53,7 +56,7 @@ from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 class RecordingExitDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("正在退出")
+        self.setWindowTitle(tr("正在退出"))
         self.setWindowFlag(Qt.WindowCloseButtonHint, False)
         self.setWindowModality(Qt.ApplicationModal)
         self.message = QLabel(self)
@@ -169,15 +172,15 @@ class MainWindow(QMainWindow):
         self.mouseMoveEvent = self.mousemoveevent
 
         # set the menubar action
-        self.function_action_product_test_program = QAction("产品测试程序配置", self)
-        self.function_action_ai_model_manager = QAction("AI模型管理", self)
-        self.function_audio_manager = QAction("音频数据管理", self)
-        self.function_action_exit = QAction("退出", self)
-        self.hardware_action_selection = QAction("硬件选择", self)
-        self.hardware_action_calibration = QAction("校准", self)
-        self.user_action_switch_account = QAction("切换用户", self)
-        self.user_action_add_account = QAction("添加用户", self)
-        self.user_action_change_pwd = QAction("修改密码", self)
+        self.function_action_product_test_program = QAction(tr("产品测试程序配置"), self)
+        self.function_action_ai_model_manager = QAction(tr("AI模型管理"), self)
+        self.function_audio_manager = QAction(tr("音频数据管理"), self)
+        self.function_action_exit = QAction(tr("退出"), self)
+        self.hardware_action_selection = QAction(tr("硬件选择"), self)
+        self.hardware_action_calibration = QAction(tr("校准"), self)
+        self.user_action_switch_account = QAction(tr("切换用户"), self)
+        self.user_action_add_account = QAction(tr("添加用户"), self)
+        self.user_action_change_pwd = QAction(tr("修改密码"), self)
         # set the operator and engineer and admin power
         self.widget_list_operator = [
             self.user_action_change_pwd,
@@ -347,26 +350,26 @@ class MainWindow(QMainWindow):
         if error:
             detail = error["message"]
             self.default_logger.warning("Analysis runtime: %s", error)
-            self.statusBar().showMessage(f"分析服务：{detail}")
+            self.statusBar().showMessage(tr('分析服务：{value0}').format(value0=detail))
         elif kind == "submission_result" and not event["payload"]["accepted"]:
             detail = "；".join(issue["message"] for issue in event["payload"]["issues"])
             self.default_logger.warning("Analysis submission %s rejected: %s", event["request_id"], detail)
-            self.statusBar().showMessage(f"音频已保存，分析任务未提交：{detail}")
+            self.statusBar().showMessage(tr('音频已保存，分析任务未提交：{value0}').format(value0=detail))
             if event["payload"].get("precheck_failed") and not getattr(self, "_closing", False):
                 issues = event["payload"]["issues"]
                 message = "\n".join(issue["message"] for issue in issues)
                 if any(issue["error_type"] == "InvalidCalibration" for issue in issues):
-                    message += "\n\n请到「硬件 → 校准」完成校准后重新录音。"
-                message += "\n\n录音已保存，本次未分析。"
+                    message += tr('\n\n请到「硬件 → 校准」完成校准后重新录音。')
+                message += tr('\n\n录音已保存，本次未分析。')
                 # show() returns immediately: finish recording callbacks without
                 # entering a nested event loop. Qt owns and deletes the dialog.
-                dialog = QMessageBox(QMessageBox.Warning, "分析前检查未通过", message, QMessageBox.Ok, self)
+                dialog = QMessageBox(QMessageBox.Warning, tr('分析前检查未通过'), message, QMessageBox.Ok, self)
                 dialog.setTextFormat(Qt.PlainText)
                 dialog.setAttribute(Qt.WA_DeleteOnClose)
                 dialog.setWindowModality(Qt.WindowModal)
                 dialog.show()
         elif kind == "judgement_ready" and event.get("is_current", False):
-            self.statusBar().showMessage("判定已返回，分析 CSV 保存状态待确认。")
+            self.statusBar().showMessage(tr('判定已返回，分析 CSV 保存状态待确认。'))
         elif kind == "task_result":
             result = event["payload"]
             save_errors = [artifact["error"] for item in result.get("instance_results", [])
@@ -374,16 +377,16 @@ class MainWindow(QMainWindow):
             if result.get("execution_status") != "分析完成" or save_errors:
                 self.default_logger.warning("Analysis task %s: %s; save errors: %s", event.get("task_id"),
                                             result.get("execution_status"), save_errors)
-                self.statusBar().showMessage("分析未全部完成，请检查返回的分析或文件保存错误。")
+                self.statusBar().showMessage(tr('分析未全部完成，请检查返回的分析或文件保存错误。'))
             elif event.get("is_current", False):
                 has_files = any(item.get("artifacts") for item in result.get("instance_results", []))
                 self.statusBar().showMessage(
-                    "本任务分析 CSV 保存完成。" if has_files else "本任务分析完成，无需保存分析 CSV。", 3000,
+                    tr('本任务分析 CSV 保存完成。') if has_files else tr('本任务分析完成，无需保存分析 CSV。'), 3000,
                 )
         elif kind == "station_status" and not getattr(self, "_closing", False):
             states = self.analysis_service.station_states
             ready = sum(state["state"] in {"ready", "busy"} for state in states.values())
-            self.statusBar().showMessage(f"分析进程就绪：{ready}/{len(states)}", 3000)
+            self.statusBar().showMessage(tr('分析进程就绪：{value0}/{value1}').format(value0=ready, value1=len(states)), 3000)
         self.workbench_analysis_event.emit(event)
         if kind == "service_closed":
             self._analysis_service_closed_seen = True
@@ -612,7 +615,7 @@ class MainWindow(QMainWindow):
             self._ve_prewarm_context = None
             self.default_logger.info(
                 "VE prewarm skipped because hardware is busy (%s)", source)
-            self._show_ve_prewarm_status("VE 设备初始化已跳过：硬件正忙")
+            self._show_ve_prewarm_status(tr('VE 设备初始化已跳过：硬件正忙'))
             self._refresh_ve_admission_controls()
             return "skipped_busy"
 
@@ -623,7 +626,7 @@ class MainWindow(QMainWindow):
         if status == "accepted":
             if (getattr(self, "_ve_prewarm_context", None) == context
                     and self.ve_prewarm_lifetime.snapshot().state == "pending"):
-                self._show_ve_prewarm_status("VE 设备正在初始化…")
+                self._show_ve_prewarm_status(tr('VE 设备正在初始化…'))
             return status
         if status == "busy":
             self.ve_prewarm_lifetime.mark_skipped_busy(
@@ -631,7 +634,7 @@ class MainWindow(QMainWindow):
             self._ve_prewarm_context = None
             self.default_logger.info(
                 "VE prewarm skipped because service admission is busy (%s)", source)
-            self._show_ve_prewarm_status("VE 设备初始化已跳过：硬件正忙")
+            self._show_ve_prewarm_status(tr('VE 设备初始化已跳过：硬件正忙'))
             self._refresh_ve_admission_controls()
             return "skipped_busy"
         if status == "closing":
@@ -704,18 +707,18 @@ class MainWindow(QMainWindow):
             return
 
         self.update_statusbar()
-        self._show_ve_prewarm_status("VE 设备初始化失败")
+        self._show_ve_prewarm_status(tr('VE 设备初始化失败'))
         self._render_ve_prewarm_failure(
             completion, ownership_safe=completion.ownership_safe)
 
     def _render_ve_prewarm_failure(self, fault, *, ownership_safe):
         cause = ve_failure_text("prewarm", code=getattr(fault, "code", None))
         if ownership_safe:
-            guidance = "请进入硬件设置重新选择设备或采集配置。"
+            guidance = tr('请进入硬件设置重新选择设备或采集配置。')
         else:
-            guidance = "硬件资源状态无法确认，请关闭并重启应用后再试。"
+            guidance = tr('硬件资源状态无法确认，请关闭并重启应用后再试。')
         QMessageBox.critical(
-            self, "Vkinging 设备初始化失败", f"{cause}\n{guidance}")
+            self, tr('Vkinging 设备初始化失败'), f"{cause}\n{guidance}")
 
     def _on_ve_hardware_release_complete(self, status, diagnostics, *, machine_id=None):
         if status in ("released", "unchanged"):
@@ -724,12 +727,12 @@ class MainWindow(QMainWindow):
             "VE hardware release status=%s machine_id=%s: %s", status, machine_id,
             "; ".join(str(item) for item in diagnostics if item))
         if status == "failed":
-            message = "新硬件设置已保存。旧 VE 资源回收失败，正在强制回收；完成前无法录音。"
+            message = tr('新硬件设置已保存。旧 VE 资源回收失败，正在强制回收；完成前无法录音。')
         elif status == "busy":
-            message = "新硬件设置已保存，但 VE 资源正在使用或回收；请等待完成后再录音。"
+            message = tr('新硬件设置已保存，但 VE 资源正在使用或回收；请等待完成后再录音。')
         else:
-            message = "新硬件设置已保存；程序正在关闭，VE 资源由关闭流程回收。"
-        QMessageBox.warning(self, "VE 资源回收", message)
+            message = tr('新硬件设置已保存；程序正在关闭，VE 资源由关闭流程回收。')
+        QMessageBox.warning(self, tr('VE 资源回收'), message)
 
     def _update_hardware_busy_state(self):
         workbench_device = getattr(self, "workbench_recording_device", None)
@@ -794,18 +797,18 @@ class MainWindow(QMainWindow):
         title_bar = QWidget()
         title_bar.setObjectName("mainWindowTitleRow")
         title_bar.setFixedHeight(31)
-        title_bar.setStyleSheet(ui_style_const.main_window_title_row_style)
+        title_bar.setStyleSheet(stylesheet(ui_style_const.main_window_title_row_style))
         title_layout = QHBoxLayout(title_bar)
         title_btn_layout = self.set_title_btn()
         icon_label = QLabel()
-        icon_label.setStyleSheet("background-color: transparent")
+        icon_label.setStyleSheet(stylesheet("background-color: transparent"))
         title_icon = QPixmap(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico")
         icon_label.setPixmap(title_icon)
         icon_label.setFixedSize(25, 25)
         icon_label.setScaledContents(True)
         current_version = self.get_current_version()
-        title_label = QLabel(f"希听异音检测 -{current_version} beta")
-        title_label.setStyleSheet(ui_style_const.main_window_title_label_style)
+        title_label = QLabel(tr('希听异音检测 -{value0} beta').format(value0=current_version))
+        title_label.setStyleSheet(stylesheet(ui_style_const.main_window_title_label_style))
         h_spacer = QSpacerItem(10, 10, QSizePolicy.Expanding, QSizePolicy.Minimum)
         title_layout.addWidget(icon_label)
         title_layout.addWidget(title_label)
@@ -814,7 +817,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1030, 760)
         title_layout.setContentsMargins(10, 3, 15, 0)
         self.setStyleSheet(
-            ui_style_const.main_window_base_style
+            stylesheet(ui_style_const.main_window_base_style)
         )
         self.get_current_version()
 
@@ -830,18 +833,18 @@ class MainWindow(QMainWindow):
         # create three button, include minimize, switch size and close
         self.min_btn = QPushButton()
         self.min_btn.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/main_window_pic/minsize.svg"))
-        self.min_btn.setStyleSheet(ui_style_const.main_window_title_button_style)
+        self.min_btn.setStyleSheet(stylesheet(ui_style_const.main_window_title_button_style))
         self.min_btn.clicked.connect(self.showMinimized)
         self.max_flag = True
         self.max_btn = QPushButton()
         self.max_btn.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/main_window_pic/normalsize.svg"))
         self.max_btn.clicked.connect(self.show_window_size)
-        self.max_btn.setStyleSheet(ui_style_const.main_window_title_button_style)
+        self.max_btn.setStyleSheet(stylesheet(ui_style_const.main_window_title_button_style))
         self.close_btn = QPushButton()
         # Closing must not commit/validate the field that currently has focus.
         self.close_btn.setFocusPolicy(Qt.NoFocus)
         self.close_btn.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/main_window_pic/close.svg"))
-        self.close_btn.setStyleSheet(ui_style_const.main_window_close_button_style)
+        self.close_btn.setStyleSheet(stylesheet(ui_style_const.main_window_close_button_style))
         self.close_btn.clicked.connect(self.close)
 
         self.max_btn.setMouseTracking(True)
@@ -877,14 +880,14 @@ class MainWindow(QMainWindow):
         from base.workbench_configuration_loader import MissingQueueFile
 
         if not isinstance(error, MissingQueueFile):
-            QMessageBox.warning(self, "工作台产品配置", error)
+            QMessageBox.warning(self, tr("工作台产品配置"), error)
             return
-        box = QMessageBox(QMessageBox.Warning, "无法切换使用配置", "", QMessageBox.Ok, self)
+        box = QMessageBox(QMessageBox.Warning, tr("无法切换使用配置"), "", QMessageBox.Ok, self)
         box.setTextFormat(Qt.PlainText)
         box.setText(error.summary)
         box.setInformativeText(error.hint)
         box.setDetailedText(f"文件位置：\n{error.path}")
-        box.button(QMessageBox.Ok).setText("确定")
+        box.button(QMessageBox.Ok).setText(tr("确定"))
         box.exec_()
         box.deleteLater()
 
@@ -908,7 +911,7 @@ class MainWindow(QMainWindow):
         controller.bind_round_counter(
             WorkbenchRoundCounter(WorkbenchRoundStore()),
             sequence.show_workbench_round,
-            lambda detail: QMessageBox.warning(self, "工作台轮次", detail),
+            lambda detail: QMessageBox.warning(self, tr('工作台轮次'), detail),
         )
         summary_store = WorkbenchSummaryStore()
         try:
@@ -981,7 +984,7 @@ class MainWindow(QMainWindow):
         menu_row.setObjectName("mainWindowMenuRow")
         menu_row.setMinimumHeight(29)
         menu_row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        menu_row.setStyleSheet(ui_style_const.main_window_menu_row_style)
+        menu_row.setStyleSheet(stylesheet(ui_style_const.main_window_menu_row_style))
 
         menu_bar.setObjectName("mainWindowMenuBar")
         menu_bar.setNativeMenuBar(False)
@@ -1000,12 +1003,13 @@ class MainWindow(QMainWindow):
         menu_bar = QMenuBar()
         menu_bar.setObjectName("mainWindowMenuBar")
         menu_bar.setNativeMenuBar(False)
-        menu_bar.setStyleSheet(ui_style_const.main_window_yahei_menubar_style)
-        function_menu = menu_bar.addMenu("功能")
-        hardware_menu = menu_bar.addMenu("硬件")
-        user_menu = menu_bar.addMenu("用户")
-        help_action = menu_bar.addAction("帮助")
+        menu_bar.setStyleSheet(stylesheet(ui_style_const.main_window_yahei_menubar_style))
+        function_menu = menu_bar.addMenu(tr('功能'))
+        hardware_menu = menu_bar.addMenu(tr('硬件'))
+        user_menu = menu_bar.addMenu(tr('用户'))
+        help_action = menu_bar.addAction(tr('帮助'))
         help_action.triggered.connect(self.on_help_manual)
+        self.language_menu = LanguageMenu(menu_bar, self, self.request_language_restart)
 
         function_menu.addAction(self.function_action_product_test_program)
         self.function_action_product_test_program.triggered.disconnect()
@@ -1050,27 +1054,27 @@ class MainWindow(QMainWindow):
             manual_path = manual_path.resolve()
             exists = manual_path.is_file()
         except OSError as exc:
-            QMessageBox.warning(self, "帮助", f"无法访问用户使用手册：\n{manual_path}\n{exc}")
+            QMessageBox.warning(self, tr('帮助'), tr('无法访问用户使用手册：\n{value0}\n{value1}').format(value0=manual_path, value1=exc))
             return
         if not exists:
-            QMessageBox.warning(self, "帮助", f"未找到用户使用手册：\n{manual_path}")
+            QMessageBox.warning(self, tr('帮助'), tr('未找到用户使用手册：\n{value0}').format(value0=manual_path))
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(manual_path))):
             QMessageBox.warning(
                 self,
-                "帮助",
-                f"无法打开用户使用手册，请检查默认浏览器设置或手动打开以下文件：\n{manual_path}",
+                tr('帮助'),
+                tr('无法打开用户使用手册，请检查默认浏览器设置或手动打开以下文件：\n{value0}').format(value0=manual_path),
             )
 
     def analysis_model_select(self):
         if self._workbench_configuration_busy():
-            QMessageBox.information(self, "配置忙碌", "当前工作台忙碌，请等待完成后再修改配置。")
+            QMessageBox.information(self, tr('配置忙碌'), tr('当前工作台忙碌，请等待完成后再修改配置。'))
             return
         self._open_analysis_model_select(self.editor_context.selected_path)
 
     def _open_analysis_model_select(self, using_config_path, parent_draft_provider=None):
         if self._configuration_deletion_error or getattr(self, "_closing", False):
-            QMessageBox.information(self, "配置忙碌", "当前工作台忙碌，请等待完成后再修改配置。")
+            QMessageBox.information(self, tr('配置忙碌'), tr('当前工作台忙碌，请等待完成后再修改配置。'))
             return
         context = ({"parent_draft_provider": parent_draft_provider}
                    if parent_draft_provider is not None else {})
@@ -1097,7 +1101,7 @@ class MainWindow(QMainWindow):
 
     def on_product_test_program_config(self):
         if self._workbench_configuration_busy():
-            QMessageBox.information(self, "配置忙碌", "当前工作台忙碌，请等待完成后再修改配置。")
+            QMessageBox.information(self, tr('配置忙碌'), tr('当前工作台忙碌，请等待完成后再修改配置。'))
             return
         self._configuration_editor_open = True
         try:
@@ -1139,16 +1143,16 @@ class MainWindow(QMainWindow):
         # create status bar, show the user data and device data, and close drag status bar modify window size
         self.user_label = QLabel()
         self.user_label.setAlignment(Qt.AlignLeft)
-        self.user_label.setStyleSheet(ui_style_const.main_window_status_label_style)
+        self.user_label.setStyleSheet(stylesheet(ui_style_const.main_window_status_label_style))
         self.device_label = QLabel()
         self.device_label.setStyleSheet(
-            ui_style_const.main_window_status_label_style + ui_style_const.main_window_tooltip_style
+            stylesheet(ui_style_const.main_window_status_label_style + ui_style_const.main_window_tooltip_style)
         )
         self.update_statusbar()
 
         statusbar = QStatusBar()
         statusbar.setSizeGripEnabled(False)
-        statusbar.setStyleSheet(ui_style_const.main_window_statusbar_style)
+        statusbar.setStyleSheet(stylesheet(ui_style_const.main_window_statusbar_style))
         statusbar.addWidget(self.user_label)
         statusbar.addPermanentWidget(self.device_label)
         self.setStatusBar(statusbar)
@@ -1156,16 +1160,16 @@ class MainWindow(QMainWindow):
     def update_statusbar(self):
         # update the status bar data
         if (self.mic or {}).get("backend") == "vkinging":
-            status = "可用" if self.mic.get("available") else "不可用"
+            status = tr('可用') if self.mic.get("available") else tr('不可用')
             mic_name = f"{device_display_name(self.mic)} · {status}"
             self.device_label.setToolTip(ve_failure_text("unavailable") if self.mic.get("diagnostic") else "")
         else:
-            mic_name = self.mic["name"] if self.mic else "无可用输入设备"
+            mic_name = self.mic["name"] if self.mic else tr('无可用输入设备')
             self.device_label.setToolTip("")
-        device_txt = f"麦克风：{mic_name}"
+        device_txt = tr('麦克风：{value0}').format(value0=mic_name)
         self.device_label.setText(device_txt)
         self.user_label.setText(
-            "当前用户：{name}  用户等级：{level}".format(name=self.user_name, level=self.access_lvl)
+            tr('当前用户：{name}  用户等级：{level}').format(name=self.user_name, level=self.access_lvl)
         )
 
     def _refresh_audio_manager_action(self):
@@ -1252,7 +1256,7 @@ class MainWindow(QMainWindow):
             try:
                 service.initialize_registry()
             except (AiModelError, ModelCatalogError, OSError) as error:
-                QMessageBox.warning(self, "模型库初始化失败", str(error))
+                QMessageBox.warning(self, tr("模型库初始化失败"), str(error))
                 return
 
         def deletion_guard():
@@ -1318,7 +1322,7 @@ class MainWindow(QMainWindow):
 
         # Prevent hardware changes during playback/recording
         if not self._hardware_selection_admission_available():
-            QMessageBox.warning(self, "提示", "播放或录音进行中，请等待完成后再修改硬件设置")
+            QMessageBox.warning(self, tr('提示'), tr('播放或录音进行中，请等待完成后再修改硬件设置'))
             return
         previous_input = recording_input_selection_key(self.mic, self.mic_channels)
         old_was_ve = (self.mic or {}).get("backend") == "vkinging"
@@ -1405,13 +1409,13 @@ class MainWindow(QMainWindow):
 
     def on_calibration_window_init(self):
         if not self._calibration_admission_available():
-            QMessageBox.warning(self, "提示", "录音或校准进行中，请等待完成后再修改校准")
+            QMessageBox.warning(self, tr('提示'), tr('录音或校准进行中，请等待完成后再修改校准'))
             return
         if (self.mic or {}).get("backend") == "vkinging" and not self.mic.get("available"):
             self.default_logger.warning(
                 "VE calibration input unavailable for MachineId %s: %s",
                 self.mic.get("machine_id"), self.mic.get("diagnostic", ""))
-            QMessageBox.warning(self, "VE 输入不可用", ve_failure_text("unavailable"))
+            QMessageBox.warning(self, tr('VE 输入不可用'), ve_failure_text("unavailable"))
             return
         # Calibrate the selected input
         calibration_options = {}
@@ -1437,6 +1441,21 @@ class MainWindow(QMainWindow):
 
     def on_window_close(self):
         # close the window
+        self.close()
+
+    def request_language_restart(self):
+        from ui.i18n import show_language_notice
+        other_dialogs = any(
+            isinstance(widget, QDialog) and widget.isVisible()
+            for widget in QApplication.topLevelWidgets()
+        )
+        controller = self.workbench_controller
+        if (other_dialogs or self._workbench_configuration_busy()
+                or controller.audio_tasks_pending or controller.has_unfinished_round):
+            show_language_notice(self, tr(
+                "语言设置已保存。请先完成本轮测试及分析，并关闭配置窗口，再重启软件。"))
+            return
+        self._restart_requested = True
         self.close()
 
     def _close_all_subwindows(self):
@@ -1577,7 +1596,7 @@ class MainWindow(QMainWindow):
                 self._show_raw_audio_csv_close_status()
             else:
                 self.statusBar().showMessage(
-                    f"正在关闭分析进程（剩余任务 {analysis.pending_task_count} 个），等待资源释放后退出…")
+                    tr('正在关闭分析进程（剩余任务 {count} 个），等待资源释放后退出…').format(count=analysis.pending_task_count))
             event.ignore()
             return
 
@@ -1585,7 +1604,7 @@ class MainWindow(QMainWindow):
             labels.begin_shutdown()
             if not labels.is_closed:
                 self.statusBar().showMessage(
-                    f"正在保存音频标签（剩余任务 {labels.pending} 个），等待资源释放后退出…")
+                    tr('正在保存音频标签（剩余任务 {value0} 个），等待资源释放后退出…').format(value0=labels.pending))
                 event.ignore()
                 return
 
@@ -1634,20 +1653,22 @@ class MainWindow(QMainWindow):
         self._close_all_subwindows()
 
         self._exit_cleanup_complete = True
+        if getattr(self, "_restart_requested", False):
+            QApplication.instance()._restart_ready = True
         event.accept()
 
     def _show_recording_exit_warning(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("部分录音处理失败")
+        dialog.setWindowTitle(tr("部分录音处理失败"))
         dialog.setWindowModality(Qt.ApplicationModal)
         layout = QVBoxLayout(dialog)
         detail = QLabel(dialog)
         detail.setTextFormat(Qt.PlainText)
-        detail.setText("请核对以下录音，必要时重新测试。\n\n" + "\n".join(self._recording_exit_errors))
+        detail.setText(tr("请核对以下录音，必要时重新测试。\n\n") + "\n".join(self._recording_exit_errors))
         detail.setWordWrap(True)
         layout.addWidget(detail)
         buttons = QDialogButtonBox(dialog)
-        buttons.addButton("确认并退出", QDialogButtonBox.AcceptRole)
+        buttons.addButton(tr("确认并退出"), QDialogButtonBox.AcceptRole)
         buttons.accepted.connect(dialog.accept)
         layout.addWidget(buttons)
         self._recording_exit_errors.clear()
@@ -1682,10 +1703,10 @@ class MainWindow(QMainWindow):
                 details_error = exc
         if summary_error is not None:
             self.default_logger.warning("Workbench summary save failed: %s", summary_error)
-            QMessageBox.warning(self, "首页信息汇总保存失败", f"本次新增统计未保存。\n{summary_error}")
+            QMessageBox.warning(self, tr('首页信息汇总保存失败'), tr('本次新增统计未保存。\n{value0}').format(value0=summary_error))
         if details_error is not None:
             self.default_logger.warning("Workbench WAV details save failed: %s", details_error)
-            QMessageBox.warning(self, "WAV 明细保存失败", f"本次 WAV 明细未保存。\n{details_error}")
+            QMessageBox.warning(self, tr('WAV 明细保存失败'), tr('本次 WAV 明细未保存。\n{value0}').format(value0=details_error))
 
     def _finish_workbench_archive_close_check(self):
         self._workbench_archive_close_state = "drained"
@@ -1702,7 +1723,7 @@ class MainWindow(QMainWindow):
     def _show_raw_audio_csv_close_status(self):
         count = self.raw_audio_csv_service.snapshot().outstanding
         self.statusBar().showMessage(
-            f"正在保存/压缩原始 CSV（剩余 {count} 份），等待资源释放后退出…")
+            tr('正在保存/压缩原始 CSV（剩余 {value0} 份），等待资源释放后退出…').format(value0=count))
 
     def _finish_recording_shutdown(self):
         self._recording_shutdown_reported = True
@@ -1713,8 +1734,8 @@ class MainWindow(QMainWindow):
             self.default_logger.warning(
                 "Recording shutdown cleanup incomplete: %s",
                 "\n".join(self.recording_bridge.service.diagnostics))
-            QMessageBox.warning(self, "录音资源清理未完成",
-                "录音进程已停止，部分文件资源尚未释放。退出后请检查这些文件；本次不再移动或删除它们。")
+            QMessageBox.warning(self, tr("录音资源清理未完成"),
+                tr("录音进程已停止，部分文件资源尚未释放。退出后请检查这些文件；本次不再移动或删除它们。"))
         QTimer.singleShot(0, self.close)
 
     def mousepressevent(self, event):
@@ -1846,7 +1867,9 @@ if __name__ == "__main__":
     from base.vkinging_prewarm_lifetime import VePrewarmLifetime
 
     app = QApplication(sys.argv)
+    show_startup_warnings(initialize_language(app))
     ve_prewarm_lifetime = VePrewarmLifetime()
     window = MainWindow(ve_prewarm_lifetime=ve_prewarm_lifetime)
     window.show()
-    sys.exit(app.exec())
+    from ui.appearance.restart import run_application
+    sys.exit(run_application(app))

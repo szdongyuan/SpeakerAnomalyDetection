@@ -1,3 +1,5 @@
+
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
@@ -14,6 +16,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from ui.i18n import tr
 from base.hardware_trigger.serial_polling import (
     DEFAULT_POLLING_INTERVAL_MS,
     MAX_POLLING_INTERVAL_MS,
@@ -65,16 +68,16 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         self._test_connection_callback = test_connection_callback
         self._dialog_action = None
 
-        self.enabled_checkbox = QCheckBox("启用串口离散输入触发")
+        self.enabled_checkbox = QCheckBox(tr('启用串口离散输入触发'))
         self.port_combobox = QComboBox()
         self.baudrate_combobox = QComboBox()
         self.communication_mode_combobox = QComboBox()
         self.polling_interval_spinbox = QSpinBox()
         self.device_model_lineedit = QLineEdit()
-        self.runtime_status_label = QLabel("当前状态：未连接")
-        self.test_btn = QPushButton(" 测试连接 ")
-        self.ok_btn = QPushButton(" 确  定 ")
-        self.cancel_btn = QPushButton(" 取  消 ")
+        self.runtime_status_label = QLabel(tr('当前状态：未连接'))
+        self.test_btn = QPushButton(tr(' 测试连接 '))
+        self.ok_btn = QPushButton(tr(' 确  定 '))
+        self.cancel_btn = QPushButton(tr(' 取  消 '))
 
         self._init_ui()
         self._set_member_connect()
@@ -82,7 +85,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         install_dialog_enter_policy(self, self.ok_btn)
 
     def _init_ui(self):
-        self.setWindowTitle("串口离散输入触发配置")
+        self.setWindowTitle(tr('串口离散输入触发配置'))
         self.setWindowIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/logo_pic/ting.ico"))
         self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowCloseButtonHint, True)
@@ -93,20 +96,20 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         self.port_combobox.setEditable(True)
         self.baudrate_combobox.setEditable(True)
         self.baudrate_combobox.addItems(self.COMMON_BAUDRATES)
-        self.communication_mode_combobox.addItem("主动上报（软件仅接收）", False)
-        self.communication_mode_combobox.addItem("轮询（软件发送查询）", True)
-        self.communication_mode_combobox.setToolTip("轮询使用串口 JSON 中配置的查询码。")
+        self.communication_mode_combobox.addItem(tr('主动上报（软件仅接收）'), False)
+        self.communication_mode_combobox.addItem(tr('轮询（软件发送查询）'), True)
+        self.communication_mode_combobox.setToolTip(tr('轮询使用串口 JSON 中配置的查询码。'))
         self.polling_interval_spinbox.setRange(MIN_POLLING_INTERVAL_MS, MAX_POLLING_INTERVAL_MS)
         self.polling_interval_spinbox.setValue(DEFAULT_POLLING_INTERVAL_MS)
         self.polling_interval_spinbox.setObjectName("serialPollingInterval")
 
         layout = QVBoxLayout()
         layout.addWidget(self.enabled_checkbox)
-        layout.addWidget(self._create_groupbox("串口号", self.port_combobox))
-        layout.addWidget(self._create_groupbox("波特率", self.baudrate_combobox))
-        layout.addWidget(self._create_groupbox("设备型号", self.device_model_lineedit))
-        layout.addWidget(self._create_groupbox("通信方式", self.communication_mode_combobox))
-        layout.addWidget(self._create_groupbox("轮询间隔（毫秒）", self.polling_interval_spinbox))
+        layout.addWidget(self._create_groupbox(tr('串口号'), self.port_combobox))
+        layout.addWidget(self._create_groupbox(tr('波特率'), self.baudrate_combobox))
+        layout.addWidget(self._create_groupbox(tr('设备型号'), self.device_model_lineedit))
+        layout.addWidget(self._create_groupbox(tr('通信方式'), self.communication_mode_combobox))
+        layout.addWidget(self._create_groupbox(tr('轮询间隔（毫秒）'), self.polling_interval_spinbox))
         layout.addStretch()
         layout.addLayout(self._create_btn_layout())
         self.setLayout(layout)
@@ -140,7 +143,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
             self.port_combobox, self.baudrate_combobox, self.communication_mode_combobox,
         ):
             combo.setView(QListView(combo))
-            combo.view().setStyleSheet(popup_style)
+            combo.view().setStyleSheet(stylesheet(popup_style))
 
     def _set_member_connect(self):
         self.cancel_btn.clicked.connect(self.close)
@@ -185,7 +188,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         if current_data and current_text == selected_label:
             return str(current_data).strip()
 
-        if current_text == self.NO_PORTS_TEXT:
+        if current_text == tr(self.NO_PORTS_TEXT):
             return ""
         if " - " in current_text:
             return current_text.split(" - ", 1)[0].strip()
@@ -208,7 +211,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
                 description = str(getattr(port_info, "description", "") or "").strip()
                 self.port_combobox.addItem(self._format_port_label(device, description), device)
         else:
-            self.port_combobox.addItem(self.NO_PORTS_TEXT, "")
+            self.port_combobox.addItem(tr(self.NO_PORTS_TEXT), "")
 
     def _set_values_from_config(self):
         enabled = bool(self.config.get("enabled", False))
@@ -248,17 +251,17 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         message = str(status.get("message", "") or "")
         raw_hex = str(status.get("raw_hex", "") or "")
         if connected and has_response:
-            status_text = "已连接"
+            status_text = tr('已连接')
         elif connected:
-            status_text = "待响应"
+            status_text = tr('待响应')
         else:
-            status_text = "未连接"
+            status_text = tr('未连接')
 
         lines = [status_text]
         if message and message != status_text:
             lines.append(message)
         if raw_hex:
-            lines.append(f"最近接收码：{raw_hex}")
+            lines.append(tr('最近接收码：{value0}').format(value0=raw_hex))
 
         self.runtime_status = dict(status)
         self.runtime_status_label.setText("\n".join(lines))
@@ -272,11 +275,11 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         device_model = str(self.device_model_lineedit.text() or "").strip()
 
         if not port:
-            raise ValueError("未检测到可用串口，请检查设备连接")
+            raise ValueError(tr('未检测到可用串口，请检查设备连接'))
         if not baudrate_text.isdigit():
-            raise ValueError("波特率必须是数字")
+            raise ValueError(tr('波特率必须是数字'))
         if not device_model:
-            raise ValueError("设备型号不能为空")
+            raise ValueError(tr('设备型号不能为空'))
 
         config["enabled"] = bool(self.enabled_checkbox.isChecked())
         config["device_model"] = device_model
@@ -294,7 +297,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         try:
             self.config = self._build_config()
         except ValueError as e:
-            QMessageBox.warning(self, "配置无效", str(e))
+            QMessageBox.warning(self, tr('配置无效'), str(e))
             return
         self._dialog_action = "save"
         self.accept()
@@ -303,7 +306,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         try:
             self.config = self._build_config()
         except ValueError as e:
-            QMessageBox.warning(self, "配置无效", str(e))
+            QMessageBox.warning(self, tr('配置无效'), str(e))
             return
         callback = self._test_connection_callback
         if not callable(callback):
@@ -311,7 +314,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
                 {
                     "connected": False,
                     "has_response": False,
-                    "message": "当前窗口未配置测试连接回调",
+                    "message": tr('当前窗口未配置测试连接回调'),
                     "raw_hex": "",
                 }
             )
@@ -322,7 +325,7 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
             result = {
                 "connected": False,
                 "has_response": False,
-                "message": f"测试连接失败: {e}",
+                "message": tr('测试连接失败: {value0}').format(value0=e),
                 "raw_hex": "",
             }
         self._show_test_result_popup(result)
@@ -331,19 +334,19 @@ class SerialDiscreteInputConfigDialog(ConfigDialogBase):
         result = result or {}
         connected = bool(result.get("connected", False))
         has_response = bool(result.get("has_response", False))
-        message = str(result.get("message", "") or "测试连接失败")
+        message = str(result.get("message", "") or tr('测试连接失败'))
         raw_hex = str(result.get("raw_hex", "") or "")
 
         text = message
         if raw_hex:
-            text = f"{text}\n\n最近接收码: {raw_hex}"
+            text = tr('{value0}\n\n最近接收码: {value1}').format(value0=text, value1=raw_hex)
 
         # A passive fixture need not send a frame during the connection test.
         passive_mode = not bool(self.communication_mode_combobox.currentData())
         if connected and (has_response or passive_mode):
-            QMessageBox.information(self, "测试连接", text)
+            QMessageBox.information(self, tr('测试连接'), text)
             return
-        QMessageBox.warning(self, "测试连接", text)
+        QMessageBox.warning(self, tr('测试连接'), text)
 
     def exec(self):
         super().exec()

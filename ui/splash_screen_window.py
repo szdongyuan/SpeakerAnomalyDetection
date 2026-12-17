@@ -1,8 +1,11 @@
+
+from ui.appearance.typography import stylesheet
 import time
 import importlib
 
 from PyQt5.QtCore import Qt, QObject, pyqtSignal, QRect
 from PyQt5.QtWidgets import QWidget, QProgressBar, QLabel
+from ui.i18n import tr
 from consts import ui_style_const
 from consts.running_consts import DEFAULT_DIR, MODULES_LOAD
 from PyQt5.QtGui import QPixmap
@@ -38,22 +41,22 @@ class Splash(QWidget):
         self.product_name_label = QLabel(self)
         self.product_name_label.setGeometry(QRect(30, 292, 350, 42))
         self.product_name_label.setStyleSheet(
-            'background-color: white; color: black; '
+            stylesheet('background-color: white; color: black; '
             f'font-family: {ui_style_const.MAIN_UI_SMALL_FONT_FAMILY}; '
-            'font-size: 22px;'
+            'font-size: 22px;')
         )
-        self.product_name_label.setText("欢迎使用希听异音检测系统")
+        self.product_name_label.setText(tr('欢迎使用希听异音检测系统'))
         self.product_name_label.setObjectName("productNameLabel")
 
         self.lab = QLabel(self)
         self.lab.setGeometry(QRect(30, 344, 320, 20))
         self.lab.setStyleSheet(
-            'color: rgb(0, 0, 0); '
+            stylesheet('color: rgb(0, 0, 0); '
             f'font-family: {ui_style_const.MAIN_UI_SMALL_FONT_FAMILY}; '
-            'font-size: 12px;'
+            'font-size: 12px;')
         )
         self.lab.setObjectName("lab")
-        self.lab.setText("正在初始化...0%")
+        self.lab.setText(tr('正在初始化...0%'))
 
         self.label.raise_()
         self.product_name_label.raise_()
@@ -62,7 +65,7 @@ class Splash(QWidget):
 
     def update_progress(self, message: str, step: int):
         self.prg.setValue(step)
-        self.lab.setText(f"{message}... {step}%")
+        self.lab.setText(f"{tr(message)}... {step}%")
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.LeftButton:
@@ -96,7 +99,7 @@ class LoaderThread(QObject):
                     try:
                         importlib.import_module(module_path)
                     except Exception as mod_err:
-                        raise ImportError(f"模块{module_path}加载失败：{mod_err}")
+                        raise ImportError(tr('模块{value0}加载失败：{value1}').format(value0=module_path, value1=mod_err))
                 percent = int((idx + 1) / total * 100)
                 time.sleep(0.01)
             self.finished.emit()

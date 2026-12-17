@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
 
 from base.product_test.config_model import execution_settings
 from consts import ui_style_const as theme
+from ui.i18n import tr
 from ui.config_dialog_base import ConfigDialogBase
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
@@ -16,7 +17,7 @@ class ExecutionSettingsDialog(ConfigDialogBase):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         value = execution_settings({"execution": settings})
-        self.setWindowTitle("启动与间隔")
+        self.setWindowTitle(tr("启动与间隔"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.apply_config_dialog_theme(f"""
             QFrame#executionOptions {{
@@ -48,8 +49,8 @@ class ExecutionSettingsDialog(ConfigDialogBase):
         choices.setContentsMargins(22, 18, 22, 18)
         choices.setSpacing(12)
         layout.addWidget(options)
-        self.per_condition = QRadioButton("每个工况分别触发")
-        self.full_cycle = QRadioButton("一次触发执行全部工况")
+        self.per_condition = QRadioButton(tr("每个工况分别触发"))
+        self.full_cycle = QRadioButton(tr("一次触发执行全部工况"))
         choices.addWidget(self.per_condition)
         choices.addWidget(self.full_cycle)
         self.gap_options = QWidget(options)
@@ -61,14 +62,14 @@ class ExecutionSettingsDialog(ConfigDialogBase):
         row = QHBoxLayout(self.gap_options)
         row.setContentsMargins(26, 0, 0, 0)
         row.setSpacing(6)
-        label = QLabel("工况间隔：")
+        label = QLabel(tr("工况间隔："))
         row.addWidget(label)
         self.gap = QDoubleSpinBox()
         self.gap.setDecimals(3)
         self.gap.setMinimumHeight(32)
         self.gap.setRange(0, 86400)
         self.gap.setSingleStep(0.1)
-        self.gap.setSuffix(" 秒")
+        self.gap.setSuffix(tr(" 秒"))
         self.gap.setValue(value["condition_gap_seconds"])
         label.setBuddy(self.gap)
         self.gap.setAccessibleName(label.text())
@@ -78,8 +79,8 @@ class ExecutionSettingsDialog(ConfigDialogBase):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         buttons.addStretch()
-        cancel = QPushButton("取消")
-        self.confirm = QPushButton("确定")
+        cancel = QPushButton(tr("取消"))
+        self.confirm = QPushButton(tr("确定"))
         self.confirm.setObjectName("executionConfirm")
         for button in (cancel, self.confirm):
             button.setMinimumSize(84, 36)

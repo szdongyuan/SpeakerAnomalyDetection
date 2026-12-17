@@ -1,5 +1,6 @@
 """Shared project-themed widgets for model registry presentation only."""
 
+from ui.appearance.typography import font_family, stylesheet
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
@@ -143,7 +144,7 @@ def model_table(headers, parent):
     table.verticalHeader().setDefaultSectionSize(64)
     header = table.horizontalHeader()
     header.setHighlightSections(False)
-    header.setStyleSheet(MODEL_HEADER_STYLE)
+    header.setStyleSheet(stylesheet(MODEL_HEADER_STYLE))
     header.setFixedHeight(40)
     header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     header.setSectionResizeMode(QHeaderView.ResizeToContents)
@@ -161,10 +162,10 @@ class AiModelDialogBase(QDialog):
         self.setWindowFlag(Qt.WindowMinimizeButtonHint, True)
         self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
         # Reuse project tokens without inheriting configuration-form sizing.
-        font = QFont(MODEL_FONT_FAMILY)
+        font = QFont(font_family(MODEL_FONT_FAMILY))
         font.setPixelSize(13)
         self.setFont(font)
-        self.setStyleSheet(MODEL_DIALOG_STYLE)
+        self.setStyleSheet(stylesheet(MODEL_DIALOG_STYLE))
         self.root_layout = QVBoxLayout(self)
         self.root_layout.setContentsMargins(0, 0, 0, 0)
         self.root_layout.setSpacing(0)

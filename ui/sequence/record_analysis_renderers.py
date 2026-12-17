@@ -1,5 +1,7 @@
 """Native curve, frequency-band and matrix strategies; no computation or I/O."""
 
+from ui.i18n import tr
+from ui.appearance.typography import font_family, font_pixels
 from numbers import Real
 import re
 
@@ -67,14 +69,15 @@ class RecordAnalysisContent(QWidget):
         grid = QGridLayout(table)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(0)
-        headings = ['通道', *(f'{label}（{unit}）' if unit else label for label, unit in columns), '判定结果']
+        headings = [tr('通道'), *(f'{tr(label)}（{unit}）' if unit else tr(label)
+                                  for label, unit in columns), tr('判定结果')]
         lines = [headings]
         for channel, values in rows:
             lines.append([f'CH{channel.wav_channel}', *(values.get(key, '—') for key in columns),
                           channel.judgement_text])
         for row, line in enumerate(lines):
             for column, text in enumerate(line):
-                cell = QLabel(text)
+                cell = QLabel(tr(text) if row and column == len(headings) - 1 else text)
                 cell.setTextFormat(Qt.PlainText)
                 cell.setWordWrap(True)
                 cell.setProperty('heading', row == 0)
@@ -144,8 +147,8 @@ def _plot(content, panel):
         content.content_layout.addWidget(legend)
         content.legends.append(legend)
     plot.showGrid(x=True, y=True, alpha=.15)
-    axis_font = QFont(MAIN_UI_SMALL_FONT_FAMILY_NAME)
-    axis_font.setPixelSize(16)
+    axis_font = QFont(font_family(MAIN_UI_SMALL_FONT_FAMILY_NAME))
+    axis_font.setPixelSize(font_pixels(16))
     for name in ('left', 'bottom'):
         axis = plot.getAxis(name)
         axis.setPen('#afc0d6')
@@ -154,14 +157,14 @@ def _plot(content, panel):
         axis.label.setFont(axis_font)
         axis.enableAutoSIPrefix(False)
     if panel.x_unit == 's':
-        x_label = '时间（s）'
+        x_label = tr('时间（s）')
     elif panel.x_unit in ('Hz', 'kHz'):
-        x_label = f'频率（{panel.x_unit}）'
+        x_label = tr('频率（{unit}）').format(unit=panel.x_unit)
     else:
         x_label = panel.x_label or panel.x_unit
     plot.setLabel('bottom', x_label)
     unit = content.display_units[id(panel)]
-    plot.setLabel('left', unit if unit != panel.y_unit else panel.y_label or unit)
+    plot.setLabel('left', unit if unit != panel.y_unit else tr(panel.y_label or unit))
     content.plots.append(widget)
     content.content_layout.addWidget(widget, 1)
     return widget
@@ -174,10 +177,11 @@ def _legend_entry(entries, seen, raw, pen):
         return
     name = raw.get('name') or f'CH{channel}'
     if role != 'curve':
-        name = f'CH{channel} ' + {'upper': '上限', 'lower': '下限',
-                                'exceedance': '超限', 'baseline': '参考'}[role]
+        role_label = {'upper': '上限', 'lower': '下限',
+                      'exceedance': '超限', 'baseline': '参考'}[role]
         if raw.get('limit_scope') == 'scalar':
-            name = name.replace('上限', '总体上限').replace('下限', '总体下限')
+            role_label = {'upper': '总体上限', 'lower': '总体下限'}.get(role, role_label)
+        name = f'CH{channel} ' + tr(role_label)
     entries.append((name, pen))
     seen.add(key)
 
@@ -403,7 +407,7 @@ class HeatmapRenderer:
         content.images.append(image)
         plot.setRange(xRange=(x_edges[0], x_edges[-1]), yRange=(y_edges[0], y_edges[-1]), padding=0)
         bar = pg.ColorBarItem(values=levels, colorMap=settings['colormap'], interactive=False, width=12)
-        bar.axis.setLabel(panel.value_label or panel.value_unit)
+        bar.axis.setLabel(tr(panel.value_label or panel.value_unit))
         bar.axis.setTextPen('#64748b')
         bar.setImageItem([], insert_in=plot)
         content.colorbars.append(bar)

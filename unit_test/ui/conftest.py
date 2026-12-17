@@ -10,6 +10,27 @@ from PyQt5.QtWidgets import QMenu
 
 
 @pytest.fixture(autouse=True)
+def isolate_language_preferences(qt_app, tmp_path, monkeypatch):
+    # A developer's saved English preference must not change Chinese test baselines.
+    from base import application_preferences
+
+    monkeypatch.setattr(application_preferences, "DEFAULT_DIR", str(tmp_path))
+    old_manager = getattr(qt_app, "_language_manager", None)
+    old_font = qt_app.font()
+    yield
+    manager = getattr(qt_app, "_language_manager", None)
+    if manager is not old_manager:
+        for translator in manager.translators:
+            qt_app.removeTranslator(translator)
+        manager.deleteLater()
+        if old_manager is None:
+            del qt_app._language_manager
+        else:
+            qt_app._language_manager = old_manager
+    qt_app.setFont(old_font)
+
+
+@pytest.fixture(autouse=True)
 def isolate_workbench_round_state(tmp_path, monkeypatch):
     from base.workbench_round_store import WorkbenchRoundStore
 

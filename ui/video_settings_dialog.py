@@ -1,5 +1,6 @@
 """One settings form; capture choices are requests, not advertised hardware capabilities."""
 
+from ui.appearance.typography import stylesheet
 from dataclasses import replace
 from collections import Counter
 from fractions import Fraction
@@ -11,6 +12,7 @@ from PyQt5.QtWidgets import (
     QLabel, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
 )
 
+from ui.i18n import tr
 from consts import ui_style_const
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
@@ -25,10 +27,10 @@ class VideoSettingsDialog(QDialog):
         self.read_only = read_only
         self._saving = False
         self._access = None
-        self.setWindowTitle("摄像头设置")
+        self.setWindowTitle(tr('摄像头设置'))
         self.setMinimumWidth(440)
         self.setStyleSheet(
-            f"QDialog {{background:#F7FAFD; font-family:{ui_style_const.MAIN_UI_SMALL_FONT_FAMILY}; font-size:13px;}}"
+            stylesheet(f"QDialog {{background:#F7FAFD; font-family:{ui_style_const.MAIN_UI_SMALL_FONT_FAMILY}; font-size:13px;}}"
             f"QLabel,QCheckBox,QComboBox,QPushButton {{font-family:{ui_style_const.MAIN_UI_SMALL_FONT_FAMILY};"
             "font-size:13px; color:#30485E;}"
             "QLabel,QCheckBox {background:transparent;}"
@@ -40,7 +42,7 @@ class VideoSettingsDialog(QDialog):
             "QPushButton {background:#EDF4FC; border:1px solid #B8CADC; border-radius:3px;"
             "min-height:28px; padding:0 12px;}"
             "QPushButton:hover {background:#DDEBFA;}"
-            "QPushButton:disabled {background:#EEF2F6; color:#68788A;}"
+            "QPushButton:disabled {background:#EEF2F6; color:#68788A;}")
         )
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -50,21 +52,21 @@ class VideoSettingsDialog(QDialog):
         form.setVerticalSpacing(10)
         form.setColumnStretch(1, 1)
         root.addLayout(form)
-        self.enabled = QCheckBox("启用摄像头预览")
-        self.enabled.setToolTip("保存后生效，下次启动沿用。")
+        self.enabled = QCheckBox(tr('启用摄像头预览'))
+        self.enabled.setToolTip(tr('保存后生效，下次启动沿用。'))
         self.enabled.setChecked(config.enabled)
         form.addWidget(self.enabled, 0, 0, 1, 3)
         self.devices = QComboBox()
-        self.devices.setPlaceholderText("请选择摄像头")
+        self.devices.setPlaceholderText(tr('请选择摄像头'))
         self.devices.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.devices.setMinimumContentsLength(12)
         if config.device_id:
             self.devices.addItem(config.device_name or config.device_id, config.device_id)
             self.devices.setCurrentIndex(0)
-        self.refresh_button = QPushButton("刷新")
+        self.refresh_button = QPushButton(tr('刷新'))
         self.refresh_button.setFixedWidth(64)
         self.refresh_button.clicked.connect(self.probe_requested.emit)
-        form.addWidget(QLabel("摄像头"), 1, 0)
+        form.addWidget(QLabel(tr('摄像头')), 1, 0)
         form.addWidget(self.devices, 1, 1)
         form.addWidget(self.refresh_button, 1, 2)
         self.resolution = QComboBox()
@@ -78,11 +80,11 @@ class VideoSettingsDialog(QDialog):
         for width, height in resolutions:
             self.resolution.addItem(f"{width} × {height}", (width, height))
         if (config.width, config.height) not in resolutions:
-            self.resolution.insertItem(0, "原分辨率已移除，请重新选择", None)
+            self.resolution.insertItem(0, tr('原分辨率已移除，请重新选择'), None)
             self.resolution.model().item(0).setEnabled(False)
             self.resolution.setCurrentIndex(0)
-        self.resolution.setToolTip("决定摄像头采集分辨率；所选分辨率必须由摄像头支持。")
-        form.addWidget(QLabel("摄像头分辨率"), 2, 0)
+        self.resolution.setToolTip(tr('决定摄像头采集分辨率；所选分辨率必须由摄像头支持。'))
+        form.addWidget(QLabel(tr('摄像头分辨率')), 2, 0)
         form.addWidget(self.resolution, 2, 1)
         self.rate = QComboBox()
         rates = [
@@ -90,27 +92,27 @@ class VideoSettingsDialog(QDialog):
             10, 15, 20, 25, 30, 60,
         ]
         for rate in dict.fromkeys(rates):
-            self.rate.addItem(f"{float(rate):g} 帧/秒", Fraction(rate))
-        self.rate.setToolTip("影响画面流畅度；所选帧率必须由摄像头支持。")
-        form.addWidget(QLabel("摄像头帧率"), 3, 0)
+            self.rate.addItem(tr('{value0:g} 帧/秒').format(value0=float(rate)), Fraction(rate))
+        self.rate.setToolTip(tr('影响画面流畅度；所选帧率必须由摄像头支持。'))
+        form.addWidget(QLabel(tr('摄像头帧率')), 3, 0)
         form.addWidget(self.rate, 3, 1)
         self.message = QLabel()
         self.message.setTextFormat(Qt.PlainText)
-        self.message.setStyleSheet("color:#657789; font-size:12px;")
+        self.message.setStyleSheet(stylesheet("color:#657789; font-size:12px;"))
         self.message.ensurePolished()
         self.message.setFixedHeight(self.message.fontMetrics().height())
         self.message.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.message.setToolTip(self.message.text())
         root.addWidget(self.message)
-        self.read_only_label = QLabel("当前为只读：操作员权限下不能修改设置。")
+        self.read_only_label = QLabel(tr('当前为只读：操作员权限下不能修改设置。'))
         self.read_only_label.setWordWrap(True)
-        self.read_only_label.setStyleSheet("color:#80551C; font-size:12px;")
+        self.read_only_label.setStyleSheet(stylesheet("color:#80551C; font-size:12px;"))
         self.read_only_label.setVisible(read_only)
         root.addWidget(self.read_only_label)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Close)
-        self.buttons.setStyleSheet(f"QDialogButtonBox {{ button-layout: {QDialogButtonBox.GnomeLayout}; }}")
-        self.buttons.button(QDialogButtonBox.Save).setText("保存设置")
-        self.buttons.button(QDialogButtonBox.Close).setText("关闭")
+        self.buttons.setStyleSheet(stylesheet(f"QDialogButtonBox {{ button-layout: {QDialogButtonBox.GnomeLayout}; }}"))
+        self.buttons.button(QDialogButtonBox.Save).setText(tr('保存设置'))
+        self.buttons.button(QDialogButtonBox.Close).setText(tr('关闭'))
         self.buttons.accepted.connect(self.submit)
         self.buttons.rejected.connect(self.close)
         root.addWidget(self.buttons)
@@ -132,7 +134,7 @@ class VideoSettingsDialog(QDialog):
             widget.setEnabled(editable)
         self.buttons.button(QDialogButtonBox.Save).setEnabled(editable)
         self.read_only_label.setText(
-            "正在保存设置…" if saving else "当前为只读：操作员权限下不能修改设置。"
+            tr('正在保存设置…') if saving else tr('当前为只读：操作员权限下不能修改设置。')
         )
         self.read_only_label.setVisible(read_only or saving)
         install_dialog_enter_policy(
@@ -153,15 +155,15 @@ class VideoSettingsDialog(QDialog):
             self.devices.setItemData(index, device.name, Qt.UserRole + 1)
         index = self.devices.findData(selected)
         if index < 0 and selected:
-            prefix = "列表读取失败，上次选择" if error else "未连接"
+            prefix = tr('列表读取失败，上次选择') if error else tr('未连接')
             self.devices.addItem(f"{prefix}：{self.config.device_name or selected}", selected)
             index = self.devices.count() - 1
         if not self.devices.count():
-            self.devices.addItem("摄像头列表读取失败" if error else "未发现摄像头")
+            self.devices.addItem(tr('摄像头列表读取失败') if error else tr('未发现摄像头'))
             self.devices.model().item(0).setEnabled(False)
         self.devices.setCurrentIndex(max(0, index))
-        hint = "" if devices else "请连接 USB 摄像头后点“刷新”。"
-        self.devices.setToolTip("摄像头列表读取失败，请点“刷新”重试。" if error else hint)
+        hint = "" if devices else tr('请连接 USB 摄像头后点“刷新”。')
+        self.devices.setToolTip(tr('摄像头列表读取失败，请点“刷新”重试。') if error else hint)
         self.refresh_button.setEnabled(not self.read_only and not self._saving)
 
     def submit(self):
@@ -170,7 +172,7 @@ class VideoSettingsDialog(QDialog):
         try:
             resolution = self.resolution.currentData()
             if resolution is None:
-                raise ValueError("请选择摄像头分辨率后再保存。")
+                raise ValueError(tr('请选择摄像头分辨率后再保存。'))
             width, height = resolution
             rate = self.rate.currentData()
             config = replace(
@@ -182,6 +184,6 @@ class VideoSettingsDialog(QDialog):
                 width=width, height=height, fps_num=rate.numerator, fps_den=rate.denominator,
             )
         except ValueError as exc:
-            QMessageBox.warning(self, "配置无效", str(exc))
+            QMessageBox.warning(self, tr('配置无效'), str(exc))
             return
         self.configuration_requested.emit(config)

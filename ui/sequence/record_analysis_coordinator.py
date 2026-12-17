@@ -12,6 +12,7 @@ from base.record_analysis_request import (
 from base.workbench_audio_paths import classified_audio_root
 from ui.sequence.record_analysis_results import build_record_analysis_results
 from ui.sequence.record_waveform import WaveformReader
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 
 
 @dataclass
@@ -126,10 +127,10 @@ class RecordAnalysisCoordinator:
         readers = session.readers
         if not readers.count:
             if self._is_relocating_source and self._is_relocating_source(wav) and not wav.is_file():
-                return '录音正在归档，请稍后重试'
+                return Status.ARCHIVING
             readers.permit = self._file_ownership.try_acquire_mutation((session.reference.wav_path,))
             if readers.permit is None:
-                return '录音文件正在使用，请稍后重试'
+                return Status.RECORDING_IN_USE
         readers.count += 1
         return None
 
@@ -203,7 +204,7 @@ class RecordAnalysisCoordinator:
         target, = request.payload['tasks']
         if self._service.station_states.get(target['station_id'], {}).get('state') in ('closed', 'starting'):
             session.startup_request = request
-            presenter.show_status('分析服务启动中，就绪后自动分析')
+            presenter.show_status(Status.ANALYSIS_STARTING)
             return
         self._submit_ready(session, request)
 
@@ -218,7 +219,7 @@ class RecordAnalysisCoordinator:
         reason = self._acquire_file(session)
         if reason:
             session.waiting_for_file = True
-            presenter.show_status('暂不能分析', reason)
+            presenter.show_status(Status.ANALYSIS_BUSY, reason)
             session.dialog.set_retry_available(True)
             return
         task.readers = session.readers
@@ -317,8 +318,8 @@ class RecordAnalysisCoordinator:
                     self._submit_ready(session, request)
             elif state == 'draining' or (status.get('error') or {}).get('type') == 'WorkerUnavailable':
                 session.startup_request = None
-                session.presenter.show_status('分析服务不可用',
-                    '该工位已停止接收任务' if state == 'draining' else '分析服务启动失败')
+                session.presenter.show_status(Status.ANALYSIS_UNAVAILABLE,
+                    Status.STATION_DRAINING if state == 'draining' else Status.SERVICE_FAILED)
 
     def _release_file(self, task):
         if task.readers is not None:

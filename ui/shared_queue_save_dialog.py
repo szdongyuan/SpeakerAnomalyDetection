@@ -5,6 +5,7 @@ import os
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QLabel, QMessageBox, QPlainTextEdit, QSizePolicy, QStyle
 
+from ui.i18n import tr
 from ui.confirmation_message_box import set_confirmation_button_order
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
@@ -12,24 +13,24 @@ from ui.dialog_enter_policy import install_dialog_enter_policy
 class SharedQueueSaveDialog(QMessageBox):
     def __init__(self, target_path, result, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("修改共享测试队列")
+        self.setWindowTitle(tr('修改共享测试队列'))
         self.setTextFormat(Qt.PlainText)
         name = os.path.splitext(os.path.basename(target_path))[0]
-        introduction = f"测试队列“{name}”被以下工况共同使用："
+        introduction = tr('测试队列“{value0}”被以下工况共同使用：').format(value0=name)
         if result.issues:
-            introduction += "\n无法完整检查队列引用，保存可能影响未列出的工况"
+            introduction += tr('\n无法完整检查队列引用，保存可能影响未列出的工况')
             self.setToolTip("\n".join(
                 f"{issue.product_name} — {issue.path or '未保存草稿'}：{issue.message}"
                 for issue in result.issues
             ))
         self.setText(introduction)
-        self.setInformativeText("此队列的修改将同时影响以上所有工况。建议另存为后重新选择。")
+        self.setInformativeText(tr('此队列的修改将同时影响以上所有工况。建议另存为后重新选择。'))
         self.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
         set_confirmation_button_order(self)
         self.save_button = self.button(QMessageBox.Ok)
-        self.save_button.setText("确认")
+        self.save_button.setText(tr('确认'))
         self.cancel_button = self.button(QMessageBox.Cancel)
-        self.cancel_button.setText("取消")
+        self.cancel_button.setText(tr('取消'))
         self.setDefaultButton(self.save_button)
         self.setEscapeButton(self.cancel_button)
 

@@ -1,11 +1,13 @@
 """Complete acquisition parameter comparison shown when a project cannot save."""
 
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QAbstractItemView, QDialogButtonBox, QFrame, QLabel, QListWidget, QMessageBox,
     QStyle, QVBoxLayout, QWidget,
 )
 
+from ui.i18n import tr
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
 
@@ -18,7 +20,7 @@ class ProductQueueConflictDialog(QMessageBox):
         self.setText(summary)
         self.setStandardButtons(QMessageBox.Ok)
         confirm = self.button(QMessageBox.Ok)
-        confirm.setText("确定")
+        confirm.setText(tr('确定'))
         self.setDefaultButton(confirm)
         self.setEscapeButton(confirm)
         self.prompt_label = self.findChild(QLabel, "qt_msgbox_label")
@@ -27,7 +29,7 @@ class ProductQueueConflictDialog(QMessageBox):
 
         self.conflict_list = QListWidget(self)
         self.conflict_list.setFrameShape(QFrame.NoFrame)
-        self.conflict_list.setStyleSheet("QListWidget { background-color: transparent; border: none; }")
+        self.conflict_list.setStyleSheet(stylesheet("QListWidget { background-color: transparent; border: none; }"))
         self.conflict_list.viewport().setAutoFillBackground(False)
         self.conflict_list.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.conflict_list.setTextElideMode(Qt.ElideNone)

@@ -1,3 +1,4 @@
+
 import math
 import sys
 from collections.abc import Mapping
@@ -9,6 +10,7 @@ from PyQt5.QtWidgets import QApplication, QCheckBox, QComboBox, QDoubleSpinBox, 
 from PyQt5.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout
 from PyQt5.QtWidgets import QSpinBox, QWidget
 
+from ui.i18n import tr
 from base.log_manager import LogManager
 from base.sound_device_manager import SoundDeviceManager
 from base.config_number_format import config_number_decimals
@@ -57,9 +59,9 @@ class BaseConfigWindow(ConfigDialogBase):
 
     def create_cancel_ok_buttons(self):
         btn_layout = QHBoxLayout()
-        cancel_btn = QPushButton(" 取 消")
+        cancel_btn = QPushButton(tr(' 取 消'))
         cancel_btn.clicked.connect(self.on_click_cancel_btn)
-        ok_btn = QPushButton(" 确 认")
+        ok_btn = QPushButton(tr(' 确 认'))
         ok_btn.clicked.connect(self.on_click_ok_btn)
         self.ok_btn = ok_btn
 
@@ -83,7 +85,7 @@ class RecordConfigWindow(BaseConfigWindow):
     def __init__(self, input_data, mic=None, speaker=None, speaker_channels=None, *, ve_profile_provider=None):
         super().__init__(mic=mic)
         self.default_logger = LogManager.set_log_handler("core")
-        self.setWindowTitle("录制音频")
+        self.setWindowTitle(tr('录制音频'))
         self.setMinimumWidth(560)
         self.resize(560, 420)
         self.input_data = input_data or {}
@@ -95,7 +97,7 @@ class RecordConfigWindow(BaseConfigWindow):
     def init_ui(self):
         in_group_box = self.create_in_group()
         btn_layout = self.create_cancel_ok_buttons()
-        self.default_btn = QPushButton(" 设为默认 ")
+        self.default_btn = QPushButton(tr(' 设为默认 '))
         self.default_btn.setAutoDefault(False)
         self.default_btn.setDefault(False)
         self.default_btn.clicked.connect(self.on_click_default_btn)
@@ -113,21 +115,21 @@ class RecordConfigWindow(BaseConfigWindow):
         install_dialog_enter_policy(self, self.ok_btn)
 
     def create_in_group(self):
-        in_group_box = QGroupBox("输入")
+        in_group_box = QGroupBox(tr('输入'))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
         grid_layout.setVerticalSpacing(15)
 
-        label_time = QLabel("音频时长:")
+        label_time = QLabel(tr('音频时长:'))
         self.time_input = QDoubleSpinBox()
         total_time = float(self.input_data.get("total_time", 4.0))
         self.time_input.setDecimals(config_number_decimals(total_time, 1))
         self.time_input.setRange(min(0.1, total_time), max(1200, total_time))
         self.time_input.setValue(total_time)
         self.time_input.setSingleStep(0.1)
-        self.time_input.setSuffix(" 秒")
+        self.time_input.setSuffix(tr(' 秒'))
 
-        label_samplerate = QLabel("采样率:")
+        label_samplerate = QLabel(tr('采样率:'))
         self.samplerate_combo = QComboBox()
         self.samplerate_combo.addItems(["44100", "48000"])
         self.samplerate_combo.setCurrentText(str(self.input_data.get("sample_rate", 44100)))
@@ -155,8 +157,8 @@ class RecordConfigWindow(BaseConfigWindow):
                 self.default_logger.warning(
                     "VE acquisition profile failed machine_id=%s: %s", self.mic.get("machine_id"), exc)
                 rate = (self.input_data["sample_rate"] if "sample_rate" in self.input_data
-                        else profile.get("sample_rate", "配置不可用")
-                        if isinstance(profile, Mapping) else "配置不可用")
+                        else profile.get("sample_rate", tr('配置不可用'))
+                        if isinstance(profile, Mapping) else tr('配置不可用'))
                 self.samplerate_combo.setToolTip(ve_failure_text("configuration"))
             self.samplerate_combo.setEditText(str(rate))
             self.samplerate_combo.editTextChanged.connect(self._on_sample_rate_edited)
@@ -170,18 +172,18 @@ class RecordConfigWindow(BaseConfigWindow):
                 self.samplerate_combo.setCurrentIndex(index)
                 self.samplerate_combo.model().item(index).setEnabled(False)
 
-        label_input_device = QLabel("输入设备:")
+        label_input_device = QLabel(tr('输入设备:'))
         self.input_device_display = QLineEdit()
         self.input_device_display.setReadOnly(True)
         if self.mic is None:
-            QMessageBox.warning(self, "设置警告", "请先连接输入设备!")
+            QMessageBox.warning(self, tr('设置警告'), tr('请先连接输入设备!'))
         else:
             self.input_device_display.setPlaceholderText(
                 device_display_name(self.mic) if self._is_vk else f"{self.mic.get('name')}")
 
         self.recording_advanced_toggle = QPushButton()
         self.recording_advanced_toggle.setObjectName("recording_advanced_toggle")
-        self.recording_advanced_toggle.setText("▼ 高级设置")
+        self.recording_advanced_toggle.setText(tr('▼ 高级设置'))
         self.recording_advanced_toggle.setCheckable(True)
         self.recording_advanced_toggle.setAutoDefault(False)
         self.recording_advanced_panel = QWidget()
@@ -193,7 +195,7 @@ class RecordConfigWindow(BaseConfigWindow):
         self.recording_advanced_panel.hide()
         self.recording_advanced_toggle.toggled.connect(self._set_advanced_visible)
 
-        label_startup_trim = QLabel("延迟启动:")
+        label_startup_trim = QLabel(tr('延迟启动:'))
         self.startup_trim_input = QSpinBox()
         self.startup_trim_input.setObjectName("recording_startup_trim_ms")
         startup_trim_ms = int(resolve_startup_trim_ms(self.input_data))
@@ -202,22 +204,21 @@ class RecordConfigWindow(BaseConfigWindow):
         self.startup_trim_input.setSuffix(" ms")
         self.startup_trim_input.setValue(startup_trim_ms)
         self.startup_trim_input.setToolTip(
-            "录音开始后的这段时间不计入有效音频，最终音频时长保持不变；"
-            "设为 0 时保留开头音频。"
+            tr('录音开始后的这段时间不计入有效音频，最终音频时长保持不变；设为 0 时保留开头音频。')
         )
 
-        label_streaming_recording = QLabel("实时波形:")
-        self.streaming_recording_checkbox = QCheckBox("启用")
+        label_streaming_recording = QLabel(tr('实时波形:'))
+        self.streaming_recording_checkbox = QCheckBox(tr('启用'))
         self.streaming_recording_checkbox.setChecked(
             bool(self.input_data.get("use_streaming_recording", False))
         )
-        self.preview_time_mode_label = QLabel("预览显示方式:")
+        self.preview_time_mode_label = QLabel(tr('预览显示方式:'))
         self.preview_time_mode_combo = QComboBox()
         self.preview_time_mode_combo.addItem(
-            "最新 10 秒", PREVIEW_TIME_MODE_RELATIVE_LATEST
+            tr('最新 10 秒'), PREVIEW_TIME_MODE_RELATIVE_LATEST
         )
         self.preview_time_mode_combo.addItem(
-            "累计显示", PREVIEW_TIME_MODE_CUMULATIVE
+            tr('累计显示'), PREVIEW_TIME_MODE_CUMULATIVE
         )
         self.preview_time_mode_error_label = QLabel()
         self.preview_time_mode_error_label.setWordWrap(True)
@@ -257,7 +258,7 @@ class RecordConfigWindow(BaseConfigWindow):
         self.ve_range_combo.setObjectName("ve_range_combo")
         for index, label in enumerate(VE_RANGE_LABELS):
             self.ve_range_combo.addItem(label, index)
-        range_label = QLabel("输入量程:")
+        range_label = QLabel(tr('输入量程:'))
         if self._is_vk:
             try:
                 range_index = validate_range_index(self.input_data.get(VE_RANGE_INDEX_CONFIG_KEY, 0))
@@ -282,29 +283,29 @@ class RecordConfigWindow(BaseConfigWindow):
         total_time = self.time_input.value()
         if type(total_time) not in (int, float) or not math.isfinite(total_time) or total_time <= 0:
             self.time_input.setFocus()
-            QMessageBox.warning(self, "设置警告", "音频时长必须为有限正数。")
+            QMessageBox.warning(self, tr('设置警告'), tr('音频时长必须为有限正数。'))
             return
         startup_trim_ms = self.startup_trim_input.value()
         if type(startup_trim_ms) is not int or startup_trim_ms < 0:
             self._focus_advanced_field(self.startup_trim_input)
-            QMessageBox.warning(self, "设置警告", "延迟启动必须为非负整数。")
+            QMessageBox.warning(self, tr('设置警告'), tr('延迟启动必须为非负整数。'))
             return
         try:
             if self._sample_rate_load_error:
                 raise ValueError(self._sample_rate_load_error)
             text = self.samplerate_combo.currentText()
             if not text.isascii() or not text.isdecimal():
-                raise ValueError(f"sample_rate 必须为整数，范围 {VE_SAMPLE_RATE_MIN}–{VE_SAMPLE_RATE_MAX} Hz。")
+                raise ValueError(tr('sample_rate 必须为整数，范围 {value0}–{value1} Hz。').format(value0=VE_SAMPLE_RATE_MIN, value1=VE_SAMPLE_RATE_MAX))
             sample_rate = int(text)
             if self._is_vk:
                 sample_rate = resolve_ve_recording_config({"sample_rate": sample_rate})["sample_rate"]
             elif text not in ("44100", "48000"):
-                raise ValueError("当前声卡不支持此采样率，请重新选择。")
+                raise ValueError(tr('当前声卡不支持此采样率，请重新选择。'))
         except ValueError as exc:
             self.samplerate_combo.setFocus()
             message = (ve_failure_text("configuration")
                        if self._is_vk and self._sample_rate_load_error else str(exc))
-            QMessageBox.warning(self, "设置警告", message)
+            QMessageBox.warning(self, tr('设置警告'), message)
             return
         if self._is_vk:
             try:
@@ -313,7 +314,7 @@ class RecordConfigWindow(BaseConfigWindow):
                     "sample_rate": sample_rate, VE_RANGE_INDEX_CONFIG_KEY: range_index})
             except ValueError as exc:
                 self._focus_advanced_field(self.ve_range_combo)
-                QMessageBox.warning(self, "设置警告", str(exc))
+                QMessageBox.warning(self, tr('设置警告'), str(exc))
                 return
         try:
             preview_time_mode = validate_recording_preview_time_mode(
@@ -327,7 +328,7 @@ class RecordConfigWindow(BaseConfigWindow):
             )
             self._refresh_preview_time_mode_visibility()
             self._focus_advanced_field(self.preview_time_mode_combo)
-            QMessageBox.warning(self, "设置警告", str(exc))
+            QMessageBox.warning(self, tr('设置警告'), str(exc))
             return
         values = {
             "total_time": total_time,
@@ -358,15 +359,15 @@ class RecordConfigWindow(BaseConfigWindow):
             return
         profile_key = recording_profile_key(self.mic)
         if profile_key is None:
-            QMessageBox.warning(self, "设置警告", "无法保存当前设备默认配置，请先连接输入设备。")
+            QMessageBox.warning(self, tr('设置警告'), tr('无法保存当前设备默认配置，请先连接输入设备。'))
             return
         try:
             RecordingDefaultsStore().save(profile_key, values)
         except (OSError, UnicodeError, ValueError) as exc:
             self.default_logger.warning("Failed to save recording defaults for %s: %s", profile_key, exc)
-            QMessageBox.warning(self, "设置警告", "默认配置保存失败，请查看日志。")
+            QMessageBox.warning(self, tr('设置警告'), tr('默认配置保存失败，请查看日志。'))
             return
-        QMessageBox.information(self, "设置提示", "默认配置已保存，仅用于新建录音项")
+        QMessageBox.information(self, tr('设置提示'), tr('默认配置已保存，仅用于新建录音项'))
 
     def _on_sample_rate_edited(self, _value):
         self._sample_rate_load_error = None
@@ -374,7 +375,7 @@ class RecordConfigWindow(BaseConfigWindow):
 
     def _set_advanced_visible(self, visible):
         self.recording_advanced_panel.setVisible(visible)
-        self.recording_advanced_toggle.setText("▲ 高级设置" if visible else "▼ 高级设置")
+        self.recording_advanced_toggle.setText(tr('▲ 高级设置') if visible else tr('▼ 高级设置'))
         margins = self._input_group_margins
         self.recording_advanced_panel.parentWidget().layout().setContentsMargins(
             margins.left(), margins.top(), margins.right(),

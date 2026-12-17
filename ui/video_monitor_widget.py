@@ -1,9 +1,11 @@
 """Compact video card shared by the main application and the simulation demo."""
 
+from ui.appearance.typography import font_family, font_pixels, stylesheet
 from PyQt5.QtCore import QRect, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from consts import ui_style_const
 
 
@@ -11,7 +13,7 @@ class VideoCanvas(QWidget):
     def __init__(self, parent=None, *, simulation=False):
         super().__init__(parent)
         self.image = QImage()
-        self.message = "正在连接摄像头…"
+        self.message = tr('正在连接摄像头…')
         self.warning = False
         self.simulation = simulation
         self.setMinimumSize(280, 180)
@@ -30,8 +32,8 @@ class VideoCanvas(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        font = QFont(ui_style_const.MAIN_UI_SMALL_FONT_FAMILY_NAME)
-        font.setPixelSize(13)
+        font = QFont(font_family(ui_style_const.MAIN_UI_SMALL_FONT_FAMILY_NAME))
+        font.setPixelSize(font_pixels(13))
         painter.setFont(font)
         if self.image.isNull():
             self._paint_placeholder(painter)
@@ -50,7 +52,7 @@ class VideoCanvas(QWidget):
             painter.setPen(QColor("#657789") if self.image.isNull() else QColor("#eef5fc"))
             painter.drawText(
                 self.rect().adjusted(8, 8, -8, -12), Qt.AlignBottom | Qt.AlignHCenter,
-                "模拟画面 · 不连接摄像头",
+                tr('模拟画面 · 不连接摄像头'),
             )
         painter.setPen(QColor("#D2DCE5"))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
@@ -70,7 +72,7 @@ class VideoCanvas(QWidget):
         painter.drawText(
             QRect(20, int(center_y + 4), self.width() - 40, int(center_y - 30)),
             Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
-            self.message or "等待视频画面",
+            self.message or tr('等待视频画面'),
         )
 
 
@@ -88,23 +90,23 @@ class VideoMonitorWidget(QWidget):
         self.header.setObjectName("videoHeader")
         self.header.setFixedHeight(34)
         self.header.setStyleSheet(
-            f"QFrame#videoHeader {{background:{ui_style_const.COLOR_PRIMARY}; border:none;"
+            stylesheet(f"QFrame#videoHeader {{background:{ui_style_const.COLOR_PRIMARY}; border:none;"
             "border-top-left-radius:4px; border-top-right-radius:4px;}"
             "QLabel {color:white; background:transparent; border:none;}"
             "QToolButton {color:white; background:transparent; border:1px solid #9cbbe0;"
             f"font-family:{ui_style_const.MAIN_UI_SMALL_FONT_FAMILY}; font-size:13px;"
             "font-weight:normal; border-radius:3px; padding:0 7px;}"
-            "QToolButton:hover {background:#5389c9;}"
+            "QToolButton:hover {background:#5389c9;}")
         )
         header_layout = QHBoxLayout(self.header)
         header_layout.setContentsMargins(10, 0, 8, 0)
         header_layout.setSpacing(8)
-        self.title_label = QLabel("视频监控 · 模拟" if simulation else "视频监控")
+        self.title_label = QLabel(tr('视频监控 · 模拟') if simulation else tr('视频监控'))
         self.title_label.setStyleSheet(
-            f"font-family:{title_font_family}; font-size:16px; font-weight:bold;"
+            stylesheet(f"font-family:{title_font_family}; font-size:16px; font-weight:bold;")
         )
         self.settings_button = QToolButton(self.header)
-        self.settings_button.setText("设置")
+        self.settings_button.setText(tr('设置'))
         self.settings_button.setMinimumWidth(48)
         self.settings_button.setFixedHeight(24)
         self.settings_button.clicked.connect(self.settings_requested)
@@ -114,7 +116,7 @@ class VideoMonitorWidget(QWidget):
         root.addWidget(self.header)
         self.content = QFrame(self)
         self.content.setObjectName("motorSectionContent")
-        self.content.setStyleSheet(ui_style_const.motor_section_content_style)
+        self.content.setStyleSheet(stylesheet(ui_style_const.motor_section_content_style))
         content_layout = QVBoxLayout(self.content)
         content_layout.setContentsMargins(10, 10, 10, 10)
         self.canvas = VideoCanvas(self.content, simulation=simulation)
@@ -126,12 +128,12 @@ class VideoMonitorWidget(QWidget):
 
     def update_status(self, status):
         if not self.bridge.preview_requested and status.connection != "unavailable":
-            message = "预览已关闭"
+            message = tr('预览已关闭')
         else:
             message = {
-                "ready": "", "connecting": "正在连接摄像头…", "closed": "视频服务已关闭",
-                "unavailable": "摄像头不可用", "reconnecting": "未检测到摄像头，请连接设备。",
-            }.get(status.connection, "摄像头待配置")
+                "ready": "", "connecting": tr('正在连接摄像头…'), "closed": tr('视频服务已关闭'),
+                "unavailable": tr('摄像头不可用'), "reconnecting": tr('未检测到摄像头，请连接设备。'),
+            }.get(status.connection, tr('摄像头待配置'))
         self.canvas.set_message(message, clear_image=bool(message),
                                 warning=status.connection in {"unavailable", "reconnecting"})
         self.canvas.setToolTip(status.connection_detail or message)

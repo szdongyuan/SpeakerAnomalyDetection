@@ -1,5 +1,6 @@
 """Native, caller-controlled station display with an atomic public data API."""
 
+from ui.appearance.typography import stylesheet
 import math
 from weakref import ref
 
@@ -10,6 +11,8 @@ from PyQt5.QtWidgets import (
     QSizePolicy, QStyle, QStyledItemDelegate, QStyleOption, QStyleOptionViewItem, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout, QWidget,
 )
 
+from ui.i18n import tr
+from ui.i18n.display import analysis_item_name
 from consts.ui_style_const import (
     MOTOR_STATION_PANEL_STYLE, MOTOR_STATION_STATUS_COLORS, MOTOR_WORKBENCH_SCROLLBAR_STYLE,
 )
@@ -38,7 +41,7 @@ class _GeneralHeader(_ResultColumns, QWidget):
         super().__init__(parent)
         self.setObjectName("stationGeneralHeader")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self._labels = [QLabel(text, self) for text in ("工位", *condition_names, "结果")]
+        self._labels = [QLabel(text, self) for text in (tr("工位"), *condition_names, tr("结果"))]
         names = ("Station", *(("Forward", "Reverse")[i] if i < 2 else f"Condition{i}"
                               for i in range(len(condition_names))), "Result")
         for label, name in zip(self._labels, names):
@@ -68,7 +71,7 @@ class _StationHeader(_ResultColumns, QPushButton):
         self._labels[0].setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self._labels[0].setContentsMargins(self._branch_left + self._branch_width, 0, 0, 0)
         self._labels[0].setTextFormat(Qt.PlainText)
-        self._labels[0].setStyleSheet("color: #293b4d;")
+        self._labels[0].setStyleSheet(stylesheet("color: #293b4d;"))
         for index, label in enumerate(self._labels[1:-1]):
             name = ("Forward", "Reverse")[index] if index < 2 else f"Condition{index}"
             label.setObjectName(f"station{name}{station_id}")
@@ -76,7 +79,7 @@ class _StationHeader(_ResultColumns, QPushButton):
         self.setFixedHeight(max(34, self.fontMetrics().height() + 14))
         self.toggled.connect(self._set_expanded)
         self._set_expanded(self.isChecked())
-        self.set_station_name(f"工位 {station_id}")
+        self.set_station_name(tr("工位 {value0}").format(value0=station_id))
         self.set_results(("--",) * len(condition_names), "--")
 
     def set_station_name(self, name):
@@ -84,7 +87,7 @@ class _StationHeader(_ResultColumns, QPushButton):
         self.setAccessibleName(name)
 
     def _set_expanded(self, expanded):
-        self.setAccessibleDescription("展开" if expanded else "收起")
+        self.setAccessibleDescription(tr("展开") if expanded else tr("收起"))
         self.update()
 
     def paintEvent(self, event):
@@ -105,11 +108,11 @@ class _StationHeader(_ResultColumns, QPushButton):
         incomplete = any("结果不完整" in status or status == "测试异常" for status in (*statuses, result))
         self.setFixedHeight(max(34, self.fontMetrics().height() * (3 if incomplete else 1) + 14))
         for label, status in zip(self._labels[1:], (*statuses, result)):
-            label.setText(status)
+            label.setText(tr(status))
             label.setWordWrap(True)
-            label.setToolTip(status)
+            label.setToolTip(tr(status))
             # Local styles override ancestor rules and reset weight on every update.
-            label.setStyleSheet(f"color: {MOTOR_STATION_STATUS_COLORS[status]}; font-weight: 400;")
+            label.setStyleSheet(stylesheet(f"color: {MOTOR_STATION_STATUS_COLORS[status]}; font-weight: 400;"))
 
 
 class _ChannelValueDelegate(QStyledItemDelegate):
@@ -172,7 +175,7 @@ class _DetailTable(QTableWidget):
         super().__init__(0, len(condition_names) + 1, parent)
         self.setItemDelegate(_ChannelValueDelegate(self))
         self.setObjectName(f"stationTable{station_id}")
-        self.setHorizontalHeaderLabels(["指标", *condition_names])
+        self.setHorizontalHeaderLabels([tr('指标'), *condition_names])
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.NoSelection)
         self.setFocusPolicy(Qt.NoFocus)
@@ -253,7 +256,7 @@ class _DetailTable(QTableWidget):
         self._channel_line_width = 0
         for row, values in enumerate(rows):
             for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
+                item = QTableWidgetItem(analysis_item_name(value) if column == 0 else tr(value))
                 item.setToolTip(tooltips.get((row, column), ""))
                 item.setFlags(Qt.ItemIsEnabled)
                 multiline = column > 0 and "\n" in value
@@ -338,13 +341,13 @@ class MotorStationTestPanel(QWidget):
         super().__init__(parent)
         self.setObjectName("motorStationTestPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(MOTOR_STATION_PANEL_STYLE)
+        self.setStyleSheet(stylesheet(MOTOR_STATION_PANEL_STYLE))
         self._stations = []
         self._condition_names = ("正转", "反转")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
-        title = QLabel("工位测试", self)
+        title = QLabel(tr('工位测试'), self)
         title.setObjectName("stationTitle")
         layout.addWidget(title)
         self._header_viewport = QWidget(self)
@@ -359,7 +362,7 @@ class MotorStationTestPanel(QWidget):
         self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scrollbar = self._scroll.verticalScrollBar()
         scrollbar.setObjectName("workbenchStationVerticalScrollBar")
-        scrollbar.setStyleSheet(MOTOR_WORKBENCH_SCROLLBAR_STYLE)
+        scrollbar.setStyleSheet(stylesheet(MOTOR_WORKBENCH_SCROLLBAR_STYLE))
         self._content = QWidget()
         self._content.setObjectName("stationContent")
         self._station_layout = QVBoxLayout(self._content)

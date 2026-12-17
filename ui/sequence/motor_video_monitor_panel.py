@@ -1,7 +1,10 @@
+
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from consts import ui_style_const
 from ui.sequence.motor_panel_common import MotorSectionCard
 
@@ -45,7 +48,7 @@ class MotorVideoMonitorPanel(QWidget):
         self.live_panel = VideoMonitorWidget(
             bridge, self, title_font_family=ui_style_const.MAIN_UI_SMALL_FONT_FAMILY
         )
-        self.live_panel.setStyleSheet(ui_style_const.main_window_tooltip_style)
+        self.live_panel.setStyleSheet(stylesheet(ui_style_const.main_window_tooltip_style))
         self.layout().addWidget(self.live_panel, stretch=1)
         return self.live_panel
 
@@ -62,16 +65,16 @@ class MotorVideoMonitorPanel(QWidget):
         self.header.setObjectName("videoMonitorHeader")
         self.header.setFixedHeight(34)
         self.header.setStyleSheet(
-            f"QFrame#videoMonitorHeader {{ background:{ui_style_const.COLOR_PRIMARY}; "
-            "border:none; border-top-left-radius:4px; border-top-right-radius:4px; }}"
+            stylesheet(f"QFrame#videoMonitorHeader {{ background:{ui_style_const.COLOR_PRIMARY}; "
+            "border:none; border-top-left-radius:4px; border-top-right-radius:4px; }}")
         )
         header_layout = QHBoxLayout(self.header)
         header_layout.setContentsMargins(10, 0, 10, 0)
         header_layout.setSpacing(8)
-        title = QLabel("视频监控")
-        preview = QLabel("实时预览")
+        title = QLabel(tr('视频监控'))
+        preview = QLabel(tr('实时预览'))
         for label in (title, preview):
-            label.setStyleSheet(self._header_label_style())
+            label.setStyleSheet(stylesheet(self._header_label_style()))
             label.setAlignment(Qt.AlignVCenter)
         preview.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         header_layout.addWidget(title)
@@ -81,7 +84,7 @@ class MotorVideoMonitorPanel(QWidget):
 
         content = QWidget(self.card)
         content.setObjectName("motorSectionContent")
-        content.setStyleSheet(ui_style_const.motor_section_content_style)
+        content.setStyleSheet(stylesheet(ui_style_const.motor_section_content_style))
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(10, 10, 10, 10)
 
@@ -90,10 +93,10 @@ class MotorVideoMonitorPanel(QWidget):
         self.video_placeholder.setMinimumHeight(150)
         self.video_placeholder.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.video_placeholder.setStyleSheet(
-            "QFrame#videoMonitorPlaceholder {"
+            stylesheet("QFrame#videoMonitorPlaceholder {"
             "background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #E7EDF3,stop:1 #DCE5EC);"
             "border:1px solid #D2DCE5; border-radius:0;"
-            "}"
+            "}")
         )
         placeholder_layout = QVBoxLayout(self.video_placeholder)
         placeholder_layout.setContentsMargins(12, 12, 12, 12)
@@ -104,16 +107,16 @@ class MotorVideoMonitorPanel(QWidget):
         camera_icon.setFixedSize(camera_icon.sizeHint())
         placeholder_layout.addWidget(camera_icon, alignment=Qt.AlignHCenter)
 
-        live_label = QLabel("实时视频画面")
+        live_label = QLabel(tr('实时视频画面'))
         live_label.setObjectName("videoMonitorLiveLabel")
         live_label.setAlignment(Qt.AlignCenter)
-        live_label.setStyleSheet(self._placeholder_text_style("#657789", 15))
+        live_label.setStyleSheet(stylesheet(self._placeholder_text_style("#657789", 15)))
         placeholder_layout.addWidget(live_label)
 
-        status_label = QLabel("摄像头待接入")
+        status_label = QLabel(tr('摄像头待接入'))
         status_label.setObjectName("videoMonitorStatusLabel")
         status_label.setAlignment(Qt.AlignCenter)
-        status_label.setStyleSheet(self._placeholder_text_style("#657789", 14))
+        status_label.setStyleSheet(stylesheet(self._placeholder_text_style("#657789", 14)))
         placeholder_layout.addWidget(status_label)
         placeholder_layout.addStretch(1)
 

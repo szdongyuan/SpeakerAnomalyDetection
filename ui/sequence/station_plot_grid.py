@@ -1,5 +1,6 @@
 """Caller-fed plot grid with fixed, horizontally synchronized column controls."""
 
+from ui.appearance.typography import stylesheet
 from dataclasses import fields
 from html import escape
 from numbers import Integral
@@ -12,6 +13,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QWidget, QWIDGETSIZE_MAX,
 )
 
+from ui.i18n import tr
 from consts.running_consts import DEFAULT_DIR
 from consts.ui_style_const import (
     MAIN_UI_SMALL_FONT_FAMILY,
@@ -46,16 +48,17 @@ class _ElidedLabel(QLabel):
     def _elide(self):
         if self._result:
             # Reserve the bold result so a long station name cannot hide it.
-            suffix = ' · ' + self._result
+            display_result = tr(self._result)
+            suffix = ' · ' + display_result
             name = self.toolTip()[:-len(suffix)]
             bold_font = QFont(self.font())
             bold_font.setBold(True)
             suffix_width = (self.fontMetrics().horizontalAdvance(' · ')
-                            + QFontMetrics(bold_font).horizontalAdvance(self._result))
+                            + QFontMetrics(bold_font).horizontalAdvance(display_result))
             name = self.fontMetrics().elidedText(name, Qt.ElideRight, max(0, self.width() - suffix_width))
             color = '#237a3b' if self._result == 'OK' else '#a65c00' if self._result == '结果不完整' else '#b42318'
             self.setText(f'{escape(name)} · <span style="color: {color}; font-weight: bold;">'
-                         f'{self._result}</span>')
+                         f'{escape(display_result)}</span>')
             return
         self.setText(self.fontMetrics().elidedText(self.toolTip(), Qt.ElideRight, self.width()))
 
@@ -128,7 +131,7 @@ class _ColumnControls(QWidget):
     def __init__(self, column, marks_visible, parent):
         super().__init__(parent)
         self._name_only = False
-        self._station_name = f'工位 {column + 1}'
+        self._station_name = tr('工位 {value0}').format(value0=column + 1)
         self.setObjectName(f'stationColumn{column}')
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.name = _ElidedLabel(self)
@@ -143,14 +146,14 @@ class _ColumnControls(QWidget):
         # within Qt's widget limit while overriding inherited size constraints.
         combo_max_width = QWIDGETSIZE_MAX - (3 + 18 + 2)
         combo_max_height = QWIDGETSIZE_MAX - (3 + 3 + 2)
-        self.combo.setStyleSheet(toolbar_combobox_style + f'''
+        self.combo.setStyleSheet(stylesheet(toolbar_combobox_style + f'''
             QComboBox {{
                 min-width: 0px; max-width: {combo_max_width}px;
                 min-height: 0px; max-height: {combo_max_height}px;
                 font-size: 12px; padding: 3px 18px 3px 3px;
             }}
             QComboBox QAbstractItemView {{ font-size: 12px; }}
-        ''')
+        '''))
         self.combo.setEnabled(False)
         self.play = QPushButton(self)
         self.play.setObjectName('stationPlay')
@@ -160,7 +163,7 @@ class _ColumnControls(QWidget):
         else:
             self.play.setIcon(QIcon(play_pixmap))
         self.play.setIconSize(QSize(28, 28))
-        self.play.setToolTip('播放')
+        self.play.setToolTip(tr('播放'))
         self.ok = QPushButton('OK', self)
         self.ok.setObjectName('stationOK')
         self.ng = QPushButton('NG', self)
@@ -185,8 +188,8 @@ class _ColumnControls(QWidget):
         self._station_name = name
         self.name.setAlignment(Qt.AlignCenter)
         self.name.setStyleSheet(
-            'QLabel { font-family: "Microsoft YaHei UI"; '
-            'font-size: 18px; font-weight: normal; }')
+            stylesheet('QLabel { font-family: "Microsoft YaHei UI"; '
+            'font-size: 18px; font-weight: normal; }'))
         for control in (self.combo, self.play, self.ok, self.ng):
             control.hide()
         self.layout().setContentsMargins(8, 4, 8, 4)
@@ -194,7 +197,7 @@ class _ColumnControls(QWidget):
 
     def set_result(self, result):
         self.setProperty('stationResult', result)
-        suffix = f' · {result}' if result != '--' else ''
+        suffix = f' · {tr(result)}' if result != '--' else ''
         self.name.set_full_text(self._station_name + suffix, plain_text=True,
                                 result=result if suffix else '')
         for widget in (self, self.name):
@@ -232,7 +235,7 @@ class StationPlotGrid(QWidget):
         # QSS sizes cover the content box, inside the one-pixel button border.
         button_content_width = TOOLBAR_ICON_BUTTON_WIDTH - 2
         button_content_height = TOOLBAR_ICON_BUTTON_HEIGHT - 2
-        self.setStyleSheet(main_window_tooltip_style + f'''
+        self.setStyleSheet(stylesheet(main_window_tooltip_style + f'''
             QWidget#stationPlotGrid QLabel#stationPlotTitle,
             QWidget#stationPlotGrid QLabel[objectName^="stationName"],
             QWidget#stationPlotGrid QPushButton#stationPlay,
@@ -262,11 +265,11 @@ class StationPlotGrid(QWidget):
             QWidget#stationPlotGrid QPushButton:pressed {{ background: #DCEAFB; }}
             QWidget#stationPlotGrid QPushButton#stationOK {{ color: #25825D; font-size: 18px; }}
             QWidget#stationPlotGrid QPushButton#stationNG {{ color: #C24C55; font-size: 18px; }}
-        ''')
+        '''))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
-        title = QLabel('分析结果', self)
+        title = QLabel(tr('分析结果'), self)
         title.setObjectName('stationPlotTitle')
         title.setMinimumHeight(36)
         title_font = title.font()
@@ -439,7 +442,7 @@ class StationPlotGrid(QWidget):
         old = self._cells[key]
         replacement.setObjectName(old.objectName())
         replacement.setAttribute(Qt.WA_StyledBackground, True)
-        replacement.setStyleSheet(old.styleSheet())
+        replacement.setStyleSheet(stylesheet(old.styleSheet()))
         margins = old.layout().contentsMargins()
         replacement.layout().setContentsMargins(margins)
         self._plot_layout.removeWidget(old)
@@ -509,7 +512,7 @@ class StationPlotGrid(QWidget):
         # The enclosing widget owns the outer edges, including scrollbar gutters.
         for column, header in self._headers.items():
             right = 1 if column < columns - 1 else 0
-            header.setStyleSheet(f'''
+            header.setStyleSheet(stylesheet(f'''
                 QWidget#{header.objectName()} {{
                     background: #f4f7fc; border: 0;
                     border-right: {right}px solid #cddaea;
@@ -517,20 +520,20 @@ class StationPlotGrid(QWidget):
                 }}
                 QWidget#{header.objectName()}[stationResult="OK"] {{ border-bottom: 2px solid #237a3b; }}
                 QWidget#{header.objectName()}[stationResult="NG"] {{ border-bottom: 2px solid #b42318; }}
-            ''')
+            '''))
         for (row, column), cell in self._cells.items():
             right = 1 if column < columns - 1 else 0
             bottom = 1 if row < rows - 1 else 0
             # QWidget layouts do not reserve QSS borders automatically. Keep the
             # opaque PlotWidget inside them so its white surface cannot cover a line.
             cell.layout().setContentsMargins(0, 0, right, bottom)
-            cell.setStyleSheet(f'''
+            cell.setStyleSheet(stylesheet(f'''
                 QWidget#{cell.objectName()} {{
                     background: white; border: 0;
                     border-right: {right}px solid #cddaea;
                     border-bottom: {bottom}px solid #cddaea;
                 }}
-            ''')
+            '''))
         self._resize_contents()
 
     def set_station_name(self, column, name):

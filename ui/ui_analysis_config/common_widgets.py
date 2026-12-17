@@ -23,6 +23,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ui.appearance.typography import english_ui
+from ui.i18n import tr
 from consts.acoustic_analysis.common_consts import (
     DEFAULT_GOLDEN_SAMPLE_DISPLAY_MODE,
     GOLDEN_SAMPLE_CHECKED_KEY,
@@ -122,9 +124,9 @@ class AnalysisConfigDialogBase(ConfigDialogBase):
 
     def create_standard_button_layout(self, default_callback, ok_callback) -> QHBoxLayout:
         btn_layout = QHBoxLayout()
-        default_btn = PushButton(" 设为默认 ")
+        default_btn = PushButton(tr(' 设为默认 '))
         default_btn.clicked.connect(default_callback)
-        ok_btn = PushButton(" 确  认 ")
+        ok_btn = PushButton(tr(' 确  认 '))
         ok_btn.clicked.connect(ok_callback)
         btn_layout.addWidget(default_btn)
         btn_layout.addStretch()
@@ -209,7 +211,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self.nav_layout = QVBoxLayout(self.nav_widget)
         self.nav_layout.setContentsMargins(10, 12, 10, 12)
         self.nav_layout.setSpacing(6)
-        self.nav_title_label = Label("参数分组")
+        self.nav_title_label = Label(tr('参数分组'))
         self.nav_title_label.setObjectName("semanticNavTitle")
         self.nav_layout.addWidget(self.nav_title_label)
         self.nav_layout.addStretch(1)
@@ -217,7 +219,8 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self.section_scroll_area = QScrollArea(self)
         self.section_scroll_area.setObjectName("semanticSectionScrollArea")
         self.section_scroll_area.setWidgetResizable(True)
-        self.section_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.section_scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarAsNeeded if english_ui() else Qt.ScrollBarAlwaysOff)
         self.section_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.section_container = QWidget(self.section_scroll_area)
         self.section_container.setObjectName("semanticSectionContainer")
@@ -436,10 +439,10 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
 
     def _create_semantic_footer_layout(self) -> QHBoxLayout:
         footer_layout = QHBoxLayout()
-        self.semantic_default_btn = PushButton(" 设为默认 ")
-        self.semantic_restore_btn = PushButton(" 恢复默认 ")
-        self.semantic_cancel_btn = PushButton(" 取  消 ")
-        self.semantic_ok_btn = PushButton(" 确  认 ")
+        self.semantic_default_btn = PushButton(tr(' 设为默认 '))
+        self.semantic_restore_btn = PushButton(tr(' 恢复默认 '))
+        self.semantic_cancel_btn = PushButton(tr(' 取  消 '))
+        self.semantic_ok_btn = PushButton(tr(' 确  认 '))
         self.semantic_ok_btn.setObjectName("semanticPrimaryButton")
 
         self.semantic_default_btn.clicked.connect(self._on_default_clicked)
@@ -491,7 +494,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         if group_key in self._semantic_sections:
             raise ValueError(f"Semantic section already exists: {group_key}")
 
-        section_title = title or SEMANTIC_GROUP_TITLES.get(group_key, str(group_key))
+        section_title = title or tr(SEMANTIC_GROUP_TITLES.get(group_key, str(group_key)))
         nav_button = PushButton(section_title)
         nav_button.setObjectName("semanticNavButton")
         nav_button.setCheckable(True)
@@ -603,7 +606,9 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
                 - visible_sections[-1].sizeHint().height(),
             )
         self.section_layout.setContentsMargins(0, 0, 0, bottom_padding)
-        self.section_container.setMinimumWidth(0)
+        # Preserve the form's required width; narrow windows may scroll instead
+        # of clipping translated labels and the rightmost input controls.
+        self.section_container.setMinimumWidth(self.section_layout.minimumSize().width())
         self.section_container.setMinimumHeight(max(0, height + bottom_padding))
         self.section_container.updateGeometry()
         self.section_container.adjustSize()
@@ -775,7 +780,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         error_message = self.plot_view_config_widget.validation_error()
         if error_message is None:
             return True
-        MessageBox.warning(self, "设置警告", error_message)
+        MessageBox.warning(self, tr('设置警告'), error_message)
         return False
 
     def add_threshold_curve_sections(self, threshold_widget, load_config, *, per_channel=False):
@@ -902,7 +907,7 @@ class ChannelSelectorWidget(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label("通道:"))
+        layout.addWidget(Label(tr('通道:')))
         layout.addWidget(self.combo_box)
         layout.addStretch()
 
@@ -976,10 +981,10 @@ class MultiChannelSelectorWidget(QWidget):
             )
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label("通道:"), 0, Qt.AlignTop)
+        layout.addWidget(Label(tr('通道:')), 0, Qt.AlignTop)
         layout.addLayout(self.channel_grid)
         layout.addStretch()
-        self.setToolTip("各通道共用参数和阈值；至少选择一个通道。")
+        self.setToolTip(tr('各通道共用参数和阈值；至少选择一个通道。'))
 
     def current_channel(self) -> int:
         return self.selected_channels()[0]
@@ -1082,7 +1087,7 @@ class AnalysisChannelSpinBoxWidget(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label("通道:"))
+        layout.addWidget(Label(tr('通道:')))
         layout.addWidget(self.spin_box)
         layout.addStretch()
 
@@ -1127,7 +1132,7 @@ class WeightingSelectorWidget(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label("计权方式:"))
+        layout.addWidget(Label(tr('计权方式:')))
         layout.addWidget(self.combo_box)
         layout.addStretch()
 
@@ -1145,7 +1150,7 @@ class HarmonicDetectionMethodSelectorWidget(QWidget):
         super().__init__(parent)
         self.combo_box = ComboBox(self)
         for method, label in HARMONIC_DETECTION_METHOD_LABELS.items():
-            self.combo_box.addItem(label, method)
+            self.combo_box.addItem(tr(label), method)
 
         selected = normalize_harmonic_detection_method((cfg or {}).get(HARMONIC_DETECTION_METHOD_KEY))
         selected_idx = self.combo_box.findData(selected)
@@ -1154,7 +1159,7 @@ class HarmonicDetectionMethodSelectorWidget(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label("检测算法:"))
+        layout.addWidget(Label(tr('检测算法:')))
         layout.addWidget(self.combo_box)
         layout.addStretch()
 
@@ -1185,7 +1190,7 @@ class OctaveSmoothingSelectorWidget(QWidget):
 
         self.combo_box = ComboBox(self)
         for option in self.allowed_options:
-            self.combo_box.addItem(OCTAVE_SMOOTHING_LABELS[option], option)
+            self.combo_box.addItem(tr(OCTAVE_SMOOTHING_LABELS[option]), option)
 
         selected = normalize_octave_smoothing(cfg, default=default, legacy_true_default=legacy_true_default)
         if selected not in self.allowed_options:
@@ -1195,7 +1200,7 @@ class OctaveSmoothingSelectorWidget(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label("平滑"))
+        layout.addWidget(Label(tr('平滑')))
         layout.addWidget(self.combo_box)
         layout.addStretch()
 
@@ -1223,13 +1228,13 @@ class TimeSmoothingWidget(QWidget):
         self.control_widgets: list[QWidget] = []
         smoothing = normalize_time_smoothing(cfg, defaults)
 
-        self.enabled_checkbox = CheckBox("平滑")
+        self.enabled_checkbox = CheckBox(tr('平滑'))
         self.enabled_checkbox.setChecked(smoothing["enabled"])
         self.enabled_checkbox.stateChanged.connect(self._sync_control_enabled)
 
         self.unit_combo = ComboBox(self)
-        self.unit_combo.addItem("时间(秒)", "time")
-        self.unit_combo.addItem("格点数", "points")
+        self.unit_combo.addItem(tr('时间(秒)'), "time")
+        self.unit_combo.addItem(tr('格点数'), "points")
         unit_idx = self.unit_combo.findData(smoothing["unit"])
         self.unit_combo.setCurrentIndex(unit_idx if unit_idx >= 0 else 0)
         self.unit_combo.currentIndexChanged.connect(self._update_unit_visibility)
@@ -1254,7 +1259,7 @@ class TimeSmoothingWidget(QWidget):
         main_row.addWidget(self.enabled_checkbox)
 
         unit_row = QHBoxLayout()
-        unit_row.addWidget(Label("单位:"))
+        unit_row.addWidget(Label(tr('单位:')))
         unit_row.addWidget(self.unit_combo)
         unit_row.addWidget(self.time_spin)
         unit_row.addWidget(self.points_spin)
@@ -1269,9 +1274,9 @@ class TimeSmoothingWidget(QWidget):
         if show_algorithm:
             self.algo_group = QButtonGroup(self)
             algo_row = QHBoxLayout()
-            algo_row.addWidget(Label("平滑算法:"))
+            algo_row.addWidget(Label(tr('平滑算法:')))
             algo_buttons = (
-                (RadioButton("平均"), 1),
+                (RadioButton(tr('平均')), 1),
                 (RadioButton("Golay"), 2),
                 (RadioButton("Gaussian"), 3),
             )
@@ -1326,18 +1331,15 @@ class GoldenSampleWidget(QWidget):
         super().__init__(parent)
         config = cfg or {}
 
-        self.enabled_checkbox = CheckBox("使用黄金样本", self)
+        self.enabled_checkbox = CheckBox(tr('使用黄金样本'), self)
         self.enabled_checkbox.setChecked(bool(config.get(GOLDEN_SAMPLE_CHECKED_KEY, False)))
         self.enabled_checkbox.stateChanged.connect(self._sync_display_mode_enabled)
 
         self.display_mode_combo = ComboBox(self)
         for value, label in self.DISPLAY_MODES.items():
-            self.display_mode_combo.addItem(label, value)
+            self.display_mode_combo.addItem(tr(label), value)
         self.display_mode_combo.setToolTip(
-            "偏差曲线模式：上下限为偏差曲线的最终范围；"
-            "黄金样本上下框线模式：上下限均为相对黄金样本曲线的带符号偏移量；"
-            "上框线 = 黄金样本曲线 + 上限值；"
-            "下框线 = 黄金样本曲线 + 下限值。"
+            tr('偏差曲线模式：上下限为偏差曲线的最终范围；黄金样本上下框线模式：上下限均为相对黄金样本曲线的带符号偏移量；上框线 = 黄金样本曲线 + 上限值；下框线 = 黄金样本曲线 + 下限值。')
         )
         saved_mode = str(
             config.get(
@@ -1350,7 +1352,7 @@ class GoldenSampleWidget(QWidget):
         self.display_mode_combo.setCurrentIndex(mode_index if mode_index >= 0 else 0)
 
         mode_row = QHBoxLayout()
-        mode_row.addWidget(Label("图形显示方式：", self))
+        mode_row.addWidget(Label(tr('图形显示方式：'), self))
         mode_row.addWidget(self.display_mode_combo, 1)
 
         layout = QVBoxLayout(self)
@@ -1413,7 +1415,7 @@ class HarmonicSelectorWidget(QWidget):
         box_container.setLayout(self.box_layout)
         self.scroll_area.setWidget(box_container)
 
-        self.select_all_check = CheckBox("全选")
+        self.select_all_check = CheckBox(tr('全选'))
         self.select_all_check.setChecked(bool((cfg or {}).get("all_checked", False)))
         self.select_all_check.stateChanged.connect(self._on_select_all_changed)
         if self.select_all_check.isChecked():
@@ -1493,7 +1495,7 @@ class AnalysisTimeRangeWidget(QWidget):
     def __init__(self, cfg: dict | None = None, parent=None, show_checkbox: bool = False):
         super().__init__(parent)
         config = cfg or {}
-        self.enabled_checkbox = CheckBox("限制分析时间范围")
+        self.enabled_checkbox = CheckBox(tr('限制分析时间范围'))
         self.enabled_checkbox.setChecked(bool(config.get("analysis_time_range_enabled", False)))
         self.enabled_checkbox.stateChanged.connect(self._update_enabled)
 
@@ -1518,9 +1520,9 @@ class AnalysisTimeRangeWidget(QWidget):
         else:
             self.enabled_checkbox.setVisible(False)
         value_row = QHBoxLayout()
-        value_row.addWidget(Label("起始(s):"))
+        value_row.addWidget(Label(tr('起始(s):')))
         value_row.addWidget(self.start_spin)
-        value_row.addWidget(Label("结束(s):"))
+        value_row.addWidget(Label(tr('结束(s):')))
         value_row.addWidget(self.end_spin)
         value_row.addStretch()
         layout.addLayout(value_row)

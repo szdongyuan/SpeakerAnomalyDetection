@@ -5,6 +5,7 @@ from typing import List, Optional
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFormLayout, QVBoxLayout
 
+from ui.i18n import tr
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import (
     CheckBox,
@@ -62,7 +63,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle("Spec 分析配置")
+        self.setWindowTitle(tr('Spec 分析配置'))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -89,7 +90,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
                 widget=self.channel_selector,
             )
 
-        compute_group = GroupBox("频谱计算参数", self)
+        compute_group = GroupBox(tr('频谱计算参数'), self)
         compute_layout = QFormLayout(compute_group)
         compute_layout.setContentsMargins(8, 12, 8, 8)
         compute_layout.setHorizontalSpacing(12)
@@ -106,7 +107,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.freq_scale_box.setCurrentText(
             str(self.load_config.get("freq_scale_type", "linear"))
         )
-        compute_layout.addRow(Label("频率轴类型:"), self.freq_scale_box)
+        compute_layout.addRow(Label(tr('频率轴类型:')), self.freq_scale_box)
 
         self.fft_size_box = ComboBox(self)
         self.fft_size_box.addItems(
@@ -115,7 +116,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.fft_size_box.setCurrentText(
             str(self.load_config.get("n_fft", 2048))
         )
-        compute_layout.addRow(Label("FFT 窗长:"), self.fft_size_box)
+        compute_layout.addRow(Label(tr('FFT 窗长:')), self.fft_size_box)
 
         self.hop_length_box = ComboBox(self)
         self.hop_length_box.addItems(
@@ -124,17 +125,17 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.hop_length_box.setCurrentText(
             str(self.load_config.get("hop_length", 256))
         )
-        compute_layout.addRow(Label("时间步长:"), self.hop_length_box)
+        compute_layout.addRow(Label(tr('时间步长:')), self.hop_length_box)
 
         self.window_func_box = ComboBox(self)
         self.window_func_box.addItems(self.WINDOW_FUNCTIONS)
         self.window_func_box.setCurrentText(
             str(self.load_config.get("window_func", "hann"))
         )
-        compute_layout.addRow(Label("窗函数:"), self.window_func_box)
+        compute_layout.addRow(Label(tr('窗函数:')), self.window_func_box)
         self.add_semantic_section("compute", widget=compute_group)
 
-        display_group = GroupBox("频谱显示参数", self)
+        display_group = GroupBox(tr('频谱显示参数'), self)
         display_layout = QVBoxLayout(display_group)
         display_layout.setContentsMargins(8, 12, 8, 8)
         display_layout.setSpacing(10)
@@ -149,10 +150,10 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.colormap_box.setCurrentText(
             str(self.load_config.get("color_map", "viridis"))
         )
-        color_layout.addRow(Label("配色:"), self.colormap_box)
+        color_layout.addRow(Label(tr('配色:')), self.colormap_box)
         display_layout.addLayout(color_layout)
 
-        self.custom_limit_checkbox = CheckBox("自定义色阶范围", self)
+        self.custom_limit_checkbox = CheckBox(tr('自定义色阶范围'), self)
         self.custom_limit_checkbox.setChecked(
             bool(self.load_config.get("custom_limit", False))
         )
@@ -161,7 +162,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         )
         display_layout.addWidget(self.custom_limit_checkbox)
 
-        self.limit_group_box = GroupBox("色阶范围", self)
+        self.limit_group_box = GroupBox(tr('色阶范围'), self)
         limit_layout = QFormLayout(self.limit_group_box)
         limit_layout.setContentsMargins(8, 12, 8, 8)
         limit_layout.setLabelAlignment(
@@ -171,12 +172,12 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.top_limit_spinbox.setValue(
             int(self.load_config.get("top_limit", 70))
         )
-        limit_layout.addRow(Label("上限:"), self.top_limit_spinbox)
+        limit_layout.addRow(Label(tr('上限:')), self.top_limit_spinbox)
         self.bottom_limit_spinbox = SpinBox(self)
         self.bottom_limit_spinbox.setValue(
             int(self.load_config.get("bottom_limit", 50))
         )
-        limit_layout.addRow(Label("下限:"), self.bottom_limit_spinbox)
+        limit_layout.addRow(Label(tr('下限:')), self.bottom_limit_spinbox)
         display_layout.addWidget(self.limit_group_box)
         self.on_custom_limit_checkbox_changed(
             self.custom_limit_checkbox.checkState()
@@ -207,8 +208,8 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         ):
             MessageBox.warning(
                 self,
-                "设置警告",
-                "上下限配置数据错误，请检查配置!",
+                tr('设置警告'),
+                tr('上下限配置数据错误，请检查配置!'),
             )
             return None
         return config

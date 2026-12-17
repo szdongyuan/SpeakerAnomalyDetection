@@ -2,6 +2,7 @@
 
 import logging
 
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.workbench_plot_results import build_condition_result
 from ui.sequence.vibration_waveform import WaveformPresenter
 from ui.sequence.workbench_plot_demo import simulated_rms_series
@@ -74,10 +75,10 @@ class WorkbenchPlotPresenter:
             self._request_ids.clear()
             self._batches.clear()
             for row, column, _, condition_id in self._state_targets():
-                self._grid.set_condition_state(row, column, condition_id, '待采集', clear=True)
+                self._grid.set_condition_state(row, column, condition_id, Status.WAITING_FOR_CAPTURE, clear=True)
         for station in context.analysis.stations_for(context.condition_id):
             self._request_ids[station.station_id, context.condition_id] = context.request_id
-        self.recording_state(context, '采集中', clear=True)
+        self.recording_state(context, Status.CAPTURING, clear=True)
 
     def recording_state(self, context, status, detail='', *, clear=False):
         targets = list(self._state_targets())
@@ -98,7 +99,7 @@ class WorkbenchPlotPresenter:
         """Stop showing pending states for an attempt that will not finish."""
         for row, column, station_id, condition_id in self._state_targets():
             if station_id in station_ids:
-                self._grid.set_condition_state(row, column, condition_id, '本轮已终止',
+                self._grid.set_condition_state(row, column, condition_id, Status.ROUND_ABORTED,
                                                '请修正配置后重新开始检测')
         self.waveforms.cancelled_stations.update(station_ids)
         for row, column, station, condition, _, _ in self.waveforms.targets:
@@ -118,7 +119,7 @@ class WorkbenchPlotPresenter:
             task_ids, results = batch
             results[event['task_id']] = event
             if not all(task_id in results for task_id in task_ids):
-                self._station_state(event, '分析中')
+                self._station_state(event, Status.ANALYZING)
                 return
             del self._batches[event['request_id']]
             # One GUI update transaction. Analysis and subscriber delivery stay independent.
@@ -135,7 +136,7 @@ class WorkbenchPlotPresenter:
     def _display_event(self, event):
         kind = event['event_type']
         if kind == 'task_started':
-            self._station_state(event, '分析中')
+            self._station_state(event, Status.ANALYZING)
             return
         self._display_demo_result(event)
         for row, column, binding, segment in self._targets:
@@ -146,7 +147,7 @@ class WorkbenchPlotPresenter:
                     result.get(key) != event[key] for key in ('task_id', 'station_id', 'condition_id')):
                 detail = '分析结果的任务、工位或工况标识与提交任务不一致'
                 logging.getLogger('core').warning('Plot result %s: %s', event['task_id'], detail)
-                self._grid.set_condition_state(row, column, binding.condition_id, '结果不匹配', detail, clear=True)
+                self._grid.set_condition_state(row, column, binding.condition_id, Status.RESULT_MISMATCH, detail, clear=True)
                 continue
             update = build_condition_result(binding, segment, result)
             if binding.analysis_type == 'Spec':
@@ -173,9 +174,9 @@ class WorkbenchPlotPresenter:
             if success:
                 self._grid.set_condition_curve_data(
                     row, column, segment.condition_id,
-                    simulated_rms_series(segment, settings, column, index), status='模拟数据',
+                    simulated_rms_series(segment, settings, column, index), status=Status.SIMULATED,
                     detail='仅用于展示，不参与测试判定或结果保存',
                 )
             else:
-                self._grid.set_condition_state(row, column, segment.condition_id, '未生成模拟数据',
+                self._grid.set_condition_state(row, column, segment.condition_id, Status.NO_SIMULATION,
                                                 '当前工况未成功完成分析', clear=True)

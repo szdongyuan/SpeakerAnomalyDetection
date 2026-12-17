@@ -1,4 +1,5 @@
 """Fixed-width horizontally scrolling station selector."""
+from ui.appearance.typography import stylesheet
 from PyQt5.QtCore import QEvent, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtWidgets import QWidget, QScrollArea, QPushButton, QLineEdit, QHBoxLayout, QStyle
 class _PortSelectorBar(QWidget):
@@ -191,7 +192,7 @@ class _PortTabScrollArea(QScrollArea):
         scroll_bar = self.horizontalScrollBar()
         scroll_bar.setFixedHeight(self.SCROLL_BAR_HEIGHT)
         scroll_bar.setStyleSheet(
-            """
+            stylesheet("""
             QScrollBar:horizontal {
                 height: 8px;
                 margin: 0;
@@ -228,7 +229,7 @@ class _PortTabScrollArea(QScrollArea):
                 border-radius: 4px;
                 background: #EDF2F7;
             }
-            """
+            """)
         )
         self.setFixedHeight(self.TAB_HEIGHT)
 

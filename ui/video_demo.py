@@ -1,5 +1,8 @@
 """Standalone --usb preview tool, or explicit --simulate UI demo."""
 
+from ui.appearance.typography import font_family
+from ui.i18n import tr
+
 import argparse
 import multiprocessing
 import os
@@ -15,7 +18,7 @@ def configure_demo_font(app):
         font_path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "msyh.ttc"
         if font_path.is_file():
             QFontDatabase.addApplicationFont(str(font_path))
-    app.setFont(QFont("Microsoft YaHei", 9))
+    app.setFont(QFont(font_family("Microsoft YaHei"), 9))
 
 
 def main(argv=None):
@@ -62,15 +65,14 @@ def main(argv=None):
         )
         bridge = VideoServiceBridge(service)
     window = DemoWindow(bridge, simulation=args.simulate)
-    window.setWindowTitle("USB 摄像头预览" if args.usb else "USB 视频交互演示（模拟模式）")
+    window.setWindowTitle(tr("USB 摄像头预览") if args.usb else tr("USB 视频交互演示（模拟模式）"))
     window.resize(560, 350)
     if args.usb:
         card = bridge.attach_widget(window)
         card.settings_requested.connect(bridge.show_settings)
     else:
         window.settings_requested.connect(lambda: QMessageBox.information(
-            window, "模拟模式", "本窗口用于验证摄像头预览与连接状态。\n"
-            "使用模拟摄像头。\n真实模式请使用 --usb 启动。",
+            window, tr('模拟模式'), tr('本窗口用于验证摄像头预览与连接状态。\n使用模拟摄像头。\n真实模式请使用 --usb 启动。'),
         ))
     bridge.closed.connect(window.service_closed)
     app.aboutToQuit.connect(bridge.shutdown)

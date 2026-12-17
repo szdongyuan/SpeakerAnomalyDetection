@@ -1,10 +1,12 @@
 """Round summary and modal WAV details from independent daily snapshots."""
 
+from ui.appearance.typography import stylesheet
 from decimal import Decimal
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from consts.ui_style_const import MOTOR_INFORMATION_SUMMARY_STYLE
 from base.motor_daily_records import DailyRecordStore
 from base.motor_daily_wav_records import DailyWavRecordStore
@@ -24,7 +26,7 @@ class MotorInformationSummaryPanel(QWidget):
         self._details_dialog = None
         self.setObjectName("motorInformationSummaryPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(MOTOR_INFORMATION_SUMMARY_STYLE)
+        self.setStyleSheet(stylesheet(MOTOR_INFORMATION_SUMMARY_STYLE))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 1, 1, 1)
@@ -33,11 +35,11 @@ class MotorInformationSummaryPanel(QWidget):
         heading = QHBoxLayout()
         heading.setContentsMargins(12, 10, 12, 8)
         heading.setSpacing(6)
-        heading.addWidget(self._label("信息汇总", "summaryTitle"))
+        heading.addWidget(self._label(tr('信息汇总'), "summaryTitle"))
         heading.addStretch()
         self.date_label = self._label(self._daily_records.record_date.isoformat(), "summaryDate")
         heading.addWidget(self.date_label)
-        details = QPushButton("查看明细", self)
+        details = QPushButton(tr('查看明细'), self)
         details.setObjectName("summaryDetails")
         details.setCursor(Qt.PointingHandCursor)
         details.clicked.connect(self._open_details)
@@ -47,11 +49,11 @@ class MotorInformationSummaryPanel(QWidget):
         totals = QHBoxLayout()
         totals.setContentsMargins(12, 0, 12, 10)
         totals.setSpacing(4)
-        totals.addWidget(self._label("总数", "summaryTotalCaption"), 0, Qt.AlignBaseline)
+        totals.addWidget(self._label(tr('总数'), "summaryTotalCaption"), 0, Qt.AlignBaseline)
         self.total_label = self._label("0", "summaryTotal")
         totals.addWidget(self.total_label, 0, Qt.AlignBaseline)
         totals.addStretch()
-        totals.addWidget(self._label("合格率", "summaryRateCaption"), 0, Qt.AlignBaseline)
+        totals.addWidget(self._label(tr('合格率'), "summaryRateCaption"), 0, Qt.AlignBaseline)
         self.rate_label = self._label("--", "summaryRate")
         totals.addWidget(self.rate_label, 0, Qt.AlignBaseline)
         layout.addLayout(totals)
@@ -67,7 +69,7 @@ class MotorInformationSummaryPanel(QWidget):
             column_layout = QVBoxLayout(column)
             column_layout.setContentsMargins(0, 0, 0, 0)
             column_layout.setSpacing(3)
-            column_layout.addWidget(self._label(caption, f"summary{name}Caption"), 0, Qt.AlignHCenter)
+            column_layout.addWidget(self._label(tr(caption), f"summary{name}Caption"), 0, Qt.AlignHCenter)
             label = self._label("0", f"summary{name}")
             setattr(self, f"{name.lower()}_label", label)
             column_layout.addWidget(label, 0, Qt.AlignHCenter)

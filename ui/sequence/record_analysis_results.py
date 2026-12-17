@@ -1,5 +1,6 @@
 """Pure, detached view data for a single record's complete backend results."""
 
+from ui.sequence.workbench_status import WorkbenchStatus as Status
 from copy import deepcopy
 from dataclasses import dataclass
 import re
@@ -240,7 +241,7 @@ def build_record_analysis_results(items, result, *, channel_names=None):
                               else '未返回该通道结果' if not matching else '')
             if diagnostic:
                 channels.append(RecordAnalysisChannelResult(
-                    **fields, status='结果不可用', diagnostic=f'{location}：{diagnostic}'))
+                    **fields, status=Status.RESULT_UNAVAILABLE, diagnostic=f'{location}：{diagnostic}'))
                 continue
             instance = matching[0]
             fields.update(execution_status=instance.get('execution_status'),
@@ -250,8 +251,8 @@ def build_record_analysis_results(items, result, *, channel_names=None):
                           judgement_basis=deepcopy(instance.get('judgement_basis')))
             if instance.get('execution_status') != '分析完成':
                 channels.append(RecordAnalysisChannelResult(
-                    **fields, status='分析失败', diagnostic=f'{location}：' +
-                    _error_message(instance.get('error'), '分析失败')))
+                    **fields, status=Status.ANALYSIS_FAILED, diagnostic=f'{location}：' +
+                    _error_message(instance.get('error'), Status.ANALYSIS_FAILED)))
                 continue
             # This is the external display-payload boundary. Shape/type errors
             # invalidate only this channel; programming exceptions still escape.
@@ -261,7 +262,7 @@ def build_record_analysis_results(items, result, *, channel_names=None):
                 panels, cards, detail = _panels(item, instance, name)
             except (TypeError, ValueError) as error:
                 channels.append(RecordAnalysisChannelResult(
-                    **fields, status='内容不可用', diagnostic=f'{location}：{error}'))
+                    **fields, status=Status.CONTENT_UNAVAILABLE, diagnostic=f'{location}：{error}'))
                 continue
             if instance.get('error'):
                 message = _error_message(instance['error'], '分析结果异常')
@@ -270,11 +271,11 @@ def build_record_analysis_results(items, result, *, channel_names=None):
             if instance.get('judgement_status') == 'failed' and not detail:
                 detail = '判定失败'
             channels.append(RecordAnalysisChannelResult(
-                **fields, status='部分结果不可用' if detail else '分析完成',
+                **fields, status=Status.PARTIAL_RESULT if detail else Status.ANALYSIS_COMPLETE,
                 diagnostic=f'{location}：{detail}' if detail else '', panels=panels, summary_cards=cards))
         issues = [value.diagnostic for value in channels if value.diagnostic]
-        status = ('部分结果不可用' if any(value.panels or value.summary_cards for value in channels)
-                  else '结果不可用') if issues else '分析完成'
+        status = (Status.PARTIAL_RESULT if any(value.panels or value.summary_cards for value in channels)
+                  else Status.RESULT_UNAVAILABLE) if issues else Status.ANALYSIS_COMPLETE
         views[item.config_key] = RecordAnalysisItemResult(
             item.config_key, item.analysis_type, tuple(channels), status, '\n'.join(issues))
     return views
