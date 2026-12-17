@@ -12,7 +12,10 @@ from PyQt5.QtTest import QTest
 from base.recording_process_protocol import RecordingCaptureTiming
 from base.workbench_analysis_config import AnalysisTestQueue
 from base.workbench_config_values import WorkbenchExecution
+from base.workbench_plot_config import parse_plot_templates
+from ui.recording_service_bridge import RecordingServiceBridge
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
+from unit_test.base.workbench_plot_fixtures import template_layout
 from unit_test.ui.test_motor_workbench_controller import (
     config, workbench, recording_workbench, paired_recording_workbench, configuration_with,
 )
@@ -117,6 +120,39 @@ def test_abort_clears_pending_reverse(plc):
     w.complete(0, outcome='cancelled')
     assert len(w.requests) == 1
     assert w.controller.plc_start('forward', 'r2')[0]
+
+
+@pytest.mark.parametrize("outcome", ["success", "cancelled", "failure"])
+def test_abort_before_queued_start_keeps_plots_stopped(plc, rounds, qt_app, outcome):
+    w, c = plc, plc.controller
+    layout = template_layout()
+    layout["plot_templates"]["spl"]["analysis_item_name"] = "SPL"
+    w.repository.result = configuration_with(w.config, plot_layout=parse_plot_templates(layout))
+    c.refresh_configuration()
+    cell = c._plot_grid._cells[0, 0]
+
+    # Queue the fake service's notifications through the real Qt bridge.
+    w.service.start = c._recording.bridge.start
+    c._recording = replace(c._recording, bridge=RecordingServiceBridge(w.service))
+    start(w)
+    session = SimpleNamespace(request=w.requests[0])
+    w.callbacks[0].started(session)
+    if outcome == "success":
+        w.complete(0)  # Already saved when the PLC aborts, still awaiting GUI delivery.
+    assert c.plc_abort("r1")[0]
+    qt_app.processEvents()
+    assert cell.empty_labels["warm"].text() == "本轮已终止"
+    if outcome != "success":
+        w.complete(0, outcome=outcome)
+    w.callbacks[0].released(session)
+    qt_app.processEvents()
+    assert cell.empty_labels["warm"].text() == cell.empty_labels["cold"].text() == "本轮已终止"
+    assert not c.recording_busy and not w.events and not rounds.service.submissions
+    assert len(w.archive_submissions) == int(outcome == "success")
+    assert c.plc_start("forward", "r2")[0]
+    w.callbacks[1].started(SimpleNamespace(request=w.requests[1]))
+    qt_app.processEvents()
+    assert cell.empty_labels["warm"].text() == "采集中"
 
 
 def test_service_capacity_and_explicit_direction(plc):

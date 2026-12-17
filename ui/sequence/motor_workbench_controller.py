@@ -1462,10 +1462,16 @@ class MotorWorkbenchController:
                 [[key, *(["--"] * len(context.condition_ids))] for key in keys],
             )
 
+    def _can_update_recording_plot(self, attempt: _InFlightRecording) -> bool:
+        # PLC abort keeps the request for cleanup while Qt may still deliver started.
+        run = self._full_cycle
+        return not attempt.plc or (run is not None and attempt.execution_token == run.token)
+
     def _recording_started(self, session):
         attempt = self._recording_requests.get(session.request.request_id)
         if (attempt is None or attempt.request_id != session.request.request_id
                 or attempt.request_id in self._recording_started_ids
+                or not self._can_update_recording_plot(attempt)
                 or attempt.analysis_context is None
                 or attempt.analysis_context.analysis_version != self._analysis_version):
             return
@@ -1528,7 +1534,7 @@ class MotorWorkbenchController:
         if attempt is None:
             return
         # Completion also establishes ownership if no started notification was delivered.
-        if not attempt.plc or (self._full_cycle is not None and self._full_cycle.token == attempt.execution_token):
+        if self._can_update_recording_plot(attempt):
             self._recording_started(session)
             self._plot_presenter.recording_state(attempt.analysis_context, '保存中')
         archiving = replace(attempt, archiving=True)
