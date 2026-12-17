@@ -109,7 +109,10 @@ def _check_analysis_input(context, batch, frames, sample_rate):
         checked_channels = set()
         for instance in task.instances:
             channel = task.channels[instance.channel_index]
-            if instance.analysis_type not in ACOUSTIC_ANALYSIS_TYPES or channel.signal_type != "sound_pressure":
+            needs_pa = instance.analysis_type in ACOUSTIC_ANALYSIS_TYPES or (
+                instance.analysis_type == "AI" and instance.parameters.get("model_input_unit") == "Pa"
+            )
+            if not needs_pa or channel.signal_type != "sound_pressure":
                 continue
             prefix = f"{label(task)} / WAV 第{channel.channel_index + 1}通道（{channel.channel_name}）"
             if channel.channel_index not in checked_channels:

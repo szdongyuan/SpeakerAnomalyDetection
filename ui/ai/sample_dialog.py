@@ -37,15 +37,19 @@ class AiLibrarySelection(ArchiveAudioDataDialog):
 def _scan_channels(load_entries, cancelled):
     entries = load_entries()
     counts = Counter()
+    mono_paths = set()
     for path, _ in entries:
         if cancelled.is_set():
             break
         try:
-            counts[sf.info(path).channels] += 1
+            channels = sf.info(path).channels
+            counts[channels] += 1
+            if channels == 1:
+                mono_paths.add(path)
         except (OSError, RuntimeError):
             # Unreadable files still get individual diagnostics during evaluation.
             counts[0] += 1
-    return entries, counts
+    return entries, counts, mono_paths
 
 
 class EvaluationChannelBox(QComboBox):
@@ -71,6 +75,7 @@ class EvaluationChannelBox(QComboBox):
     def reset_scan(self, message=None):
         self.stop_scan()
         self.entries = []
+        self._mono_paths = set()
         self.setEnabled(False)
         self.clear()
         self.setPlaceholderText(message or tr('请先选择文件夹'))
@@ -90,7 +95,7 @@ class EvaluationChannelBox(QComboBox):
             return
         self._poll.stop()
         try:
-            entries, counts = self._future.result()
+            entries, counts, mono_paths = self._future.result()
         except (ValueError, OSError) as error:
             self.reset_scan(str(error))
             return
@@ -99,6 +104,7 @@ class EvaluationChannelBox(QComboBox):
             self.reset_scan(tr('无法读取 WAV 通道，请检查音频文件'))
             return
         self.entries = entries
+        self._mono_paths = mono_paths
         self.setToolTip('')
         self.setPlaceholderText('')
         if self._batch:
@@ -118,11 +124,13 @@ class EvaluationChannelBox(QComboBox):
         self.setEnabled(True)
         self.ready.emit(self.currentIndex() >= 0)
 
-    def selection(self):
+    def selection(self, path=None):
         choice = self.currentData()
         if choice == 'keep':
             return {}
         if choice == 'mixdown':
+            if path in self._mono_paths:
+                return dict(channel_policy='selected', channel=0)
             return dict(channel_policy='mixdown', channel=0)
         return dict(channel_policy='selected', channel=choice)
 
@@ -163,8 +171,8 @@ class AiSampleSettings(AiModelDialogBase):
         self.channel.ready.connect(confirm.setEnabled)
         self.channel.scan(lambda: [(path, None) for path in paths])
 
-    def values(self):
-        changes = self.channel.selection()
+    def values(self, path=None):
+        changes = self.channel.selection(path)
         label = self.label.currentData()
         if label != "keep":
             changes.update(label=label, label_source="human_confirmed" if label else "unlabeled")
