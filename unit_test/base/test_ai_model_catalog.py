@@ -100,3 +100,10 @@ def test_catalog_audio_summary_uses_duration_and_handles_invalid_metadata(
     assert record.input_summary == expected
     expected_status = "已导入，执行前校验" if expected else "配置缺失或待校验"
     assert record.technical_status == expected_status
+    if expected:
+        path = tmp_path / "manifest.json"
+        model = json.loads(path.read_text(encoding="utf-8"))
+        model["audio"]["channel_policy"] = "mixdown"
+        path.write_text(json.dumps(model), encoding="utf-8")
+        mixed, = catalog.list_records()
+        assert "工作台单通道" in mixed.input_summary and "评估默认混音，可选单通道" in mixed.input_summary

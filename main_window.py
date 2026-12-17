@@ -901,6 +901,7 @@ class MainWindow(QMainWindow):
             sequence.plot_grid,
             sequence.set_workbench_active_product,
             self.video_controller.show_settings,
+            show_ai_error=sequence.show_ai_error,
         )
         card.settings_requested.connect(self.workbench_controller.open_video_settings)
         controller = self.workbench_controller
@@ -1088,6 +1089,7 @@ class MainWindow(QMainWindow):
                 deletion_error=lambda: self._configuration_deletion_error,
                 **context,
             )
+            analysis_model_select_dialog.queue_committed.connect(self.on_workbench_configuration_committed)
             analysis_model_select_dialog.exec()
         finally:
             self._configuration_editor_open = was_open
@@ -1254,6 +1256,10 @@ class MainWindow(QMainWindow):
                 return
 
         def deletion_guard():
+            controller = getattr(self, "workbench_controller", None)
+            if controller and (controller.audio_tasks_pending or controller.has_unfinished_round
+                               or getattr(self.analysis_service, "pending_task_count", 0)):
+                return tr("请等待当前录音、分析或查看任务结束后再删除模型。")
             # A modal model dialog cannot inspect another editor's unsaved draft.
             from PyQt5.QtWidgets import QApplication, QDialog
             if any(isinstance(widget, QDialog) and widget.isVisible() and widget is not dialog
@@ -1265,6 +1271,10 @@ class MainWindow(QMainWindow):
                                       service=service, deletion_guard=deletion_guard)
         dialog.exec()
         dialog.deleteLater()
+        controller = getattr(self, "workbench_controller", None)
+        if controller is not None:
+            controller.refresh_ai_models()
+            controller.refresh_recording_state()
 
     def on_access_lvl_changed(self):
         permitted = self._actions_by_role.get(self.access_lvl, ())

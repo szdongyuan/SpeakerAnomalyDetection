@@ -5,22 +5,31 @@ work, removal and shutdown. This service never waits for a task or joins a proce
 """
 
 from collections import Counter, OrderedDict, deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import logging
 import math
 from time import monotonic
+from uuid import uuid4
 
 from .contracts import AnalysisInputError, AnalysisTask
 from .input_adapter import build_analysis_batch
 from .process_manager import AnalysisProcessManager
-from .runtime_protocol import failed_task, runtime_error
+from .runtime_protocol import PrepareModels, failed_task, runtime_error
+
+
+@dataclass(frozen=True)
+class ModelPreparationStatus:
+    issue: str = ""
+    failed: bool = False
 
 
 @dataclass
 class _Station:
     manager: AnalysisProcessManager
     waiting: deque = field(default_factory=deque)
-    active: AnalysisTask | None = None
+    active: AnalysisTask | PrepareModels | None = None
+    prepared: tuple = ()
+    preparation_error: str = ""
     dispatched_at: float = 0.0
     result_count: int = 0
     drain_deadline: float | None = None
@@ -41,7 +50,8 @@ class AnalysisService:
     def __init__(self, *, waiting_capacity=8, recent_task_capacity=4096,
                  startup_timeout=60.0, task_timeout=120.0, drain_timeout=30.0,
                  shutdown_timeout=30.0, max_restarts=2, restart_window=60.0,
-                 restart_delay=0.2, manager_factory=AnalysisProcessManager):
+                 restart_delay=0.2, manager_factory=AnalysisProcessManager, model_root=None):
+        self._model_root = model_root
         for name, value, minimum in (
             ("waiting_capacity", waiting_capacity, 1),
             ("recent_task_capacity", recent_task_capacity, 1),
@@ -142,6 +152,27 @@ class AnalysisService:
             "removed_station_ids": sorted(removed), "error": error,
         }
 
+    def prepare_models(self, station_id, models, *, retry_failed=False) -> ModelPreparationStatus:
+        """Distinguish transient admission waits from a failed model probe."""
+        slot = self._stations.get(station_id)
+        if slot is None or station_id not in self._targets or self._state(slot) not in {"ready", "busy"}:
+            return ModelPreparationStatus("分析进程尚未就绪")
+        if slot.prepared == models and not (retry_failed and slot.preparation_error):
+            return ModelPreparationStatus(slot.preparation_error, failed=bool(slot.preparation_error))
+        if slot.active is None and not slot.waiting and not slot.result_count and slot.manager.state == "ready":
+            task = PrepareModels(uuid4().hex, station_id, models, self._model_root)
+            try:
+                slot.manager.submit(task)
+            except (RuntimeError, ValueError, OSError) as error:
+                self._logger.exception("Cannot prepare AI models for station %s", station_id)
+                slot.prepared = models
+                slot.preparation_error = f"无法提交 AI 模型预热任务：{error}"
+                return ModelPreparationStatus(slot.preparation_error, failed=True)
+            slot.prepared = ()
+            slot.active = task
+            slot.dispatched_at = monotonic()
+        return ModelPreparationStatus("正在预热 AI 模型…")
+
     def submit_batch(self, payload):
         """Construct a snapshot and validate the whole batch before any admission."""
         def reject(kind, message, task_id=None, field_path="$input"):
@@ -170,6 +201,8 @@ class AnalysisService:
             if len(slot.waiting) + slot.result_count + count > self._capacity:
                 return reject("QueueFull", f"Station {sid} waiting capacity exceeded")
         for task in batch.tasks:
+            if self._model_root is not None:
+                task = replace(task, model_root=str(self._model_root))
             self._stations[task.station_id].waiting.append(task)
             self._accepted.add(task.task_id)
         return {"accepted": True, "accepted_task_ids": [t.task_id for t in batch.tasks],
@@ -246,7 +279,12 @@ class AnalysisService:
             kind = event["event_type"]
             if kind == "task_result":
                 if slot.active is not None and event["task_id"] == slot.active.task_id:
-                    self._complete(slot, slot.active, event["payload"])
+                    if isinstance(slot.active, PrepareModels):
+                        slot.prepared = slot.active.models
+                        error = event["payload"].get("error")
+                        slot.preparation_error = f"AI 模型预热失败：{error['message']}" if error else ""
+                    else:
+                        self._complete(slot, slot.active, event["payload"])
                     slot.active = None
             elif kind == "station_status":
                 if event["payload"]["error"] is not None:
@@ -255,7 +293,8 @@ class AnalysisService:
                         and event["payload"]["state"] in {"ready", "busy", "starting"}):
                     event["payload"]["state"] = "draining"
                 self._events.append(event)
-            elif slot.active is not None and event["task_id"] == slot.active.task_id:
+            elif (slot.active is not None and not isinstance(slot.active, PrepareModels)
+                  and event["task_id"] == slot.active.task_id):
                 self._events.append(event)
 
     def _advance_closed(self, sid, slot, now):
@@ -283,6 +322,8 @@ class AnalysisService:
             return
         slot.failed = False
         try:
+            slot.prepared = ()
+            slot.preparation_error = ""
             slot.manager.start()
         except Exception:
             # The manager emits startup diagnostics and retains any live resources.

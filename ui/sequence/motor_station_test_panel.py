@@ -114,8 +114,9 @@ class _StationHeader(_ResultColumns, QPushButton):
 
 class _ChannelValueDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
-        ranges = index.data(Qt.UserRole)
-        if not ranges and "\n" not in index.data(Qt.DisplayRole):
+        ng_ranges = index.data(Qt.UserRole)
+        ok_ranges = index.data(Qt.UserRole + 1)
+        if not ng_ranges and not ok_ranges and "\n" not in index.data(Qt.DisplayRole):
             return super().paint(painter, option, index)
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
@@ -124,17 +125,18 @@ class _ChannelValueDelegate(QStyledItemDelegate):
         margin = style.pixelMetric(QStyle.PM_FocusFrameHMargin, opt, opt.widget)
         rect.adjust(margin, 0, -margin, 0)
         # QTextLayout uses a line separator for explicit breaks. Its single
-        # code unit preserves the stored offsets for NG readings.
+        # code unit preserves the stored offsets for individual readings.
         layout = QTextLayout(opt.text.replace("\n", "\u2028"), opt.font)
         text_option = QTextOption(opt.displayAlignment & Qt.AlignHorizontal_Mask)
         text_option.setWrapMode(QTextOption.WordWrap)
         layout.setTextOption(text_option)
         formats = []
-        for start, end in ranges or ():
-            span = QTextLayout.FormatRange()
-            span.start, span.length = start, end - start
-            span.format.setForeground(QColor(MOTOR_STATION_STATUS_COLORS["NG"]))
-            formats.append(span)
+        for verdict, ranges in (("OK", ok_ranges), ("NG", ng_ranges)):
+            for start, end in ranges or ():
+                span = QTextLayout.FormatRange()
+                span.start, span.length = start, end - start
+                span.format.setForeground(QColor(MOTOR_STATION_STATUS_COLORS[verdict]))
+                formats.append(span)
         layout.setFormats(formats)
         layout.beginLayout()
         height = 0.
@@ -244,7 +246,7 @@ class _DetailTable(QTableWidget):
         self._dismiss_replaced_tip({})
         super().hideEvent(event)
 
-    def show_rows(self, rows, tooltips, ng_ranges):
+    def show_rows(self, rows, tooltips, ng_ranges, ok_ranges):
         self._dismiss_replaced_tip(tooltips)
         self.ensurePolished()
         self.setRowCount(len(rows))
@@ -262,11 +264,19 @@ class _DetailTable(QTableWidget):
                     # as well as inside it. The stylesheet adds 6 px per side.
                     self._channel_line_width = max(self._channel_line_width, line_width + 12 + 4 * margin)
                 item.setTextAlignment(Qt.AlignVCenter | (Qt.AlignLeft if column == 0 or multiline else Qt.AlignHCenter))
-                ranges = ng_ranges.get((row, column), ())
-                whole_value_ng = ranges == ((0, len(value)),) or (column and value == "超限")
-                if ranges and not whole_value_ng:
-                    item.setData(Qt.UserRole, ranges)
-                color = MOTOR_STATION_STATUS_COLORS["NG"] if whole_value_ng else "#293b4d"
+                ng = ng_ranges.get((row, column), ())
+                ok = ok_ranges.get((row, column), ())
+                whole = ((0, len(value)),)
+                color = "#293b4d"
+                if ng == whole or (column and value == "超限"):
+                    color = MOTOR_STATION_STATUS_COLORS["NG"]
+                elif ok == whole or (column and value == "合格"):
+                    color = MOTOR_STATION_STATUS_COLORS["OK"]
+                else:
+                    if ng:
+                        item.setData(Qt.UserRole, ng)
+                    if ok:
+                        item.setData(Qt.UserRole + 1, ok)
                 item.setForeground(QBrush(QColor(color)))
                 self.setItem(row, column, item)
         self._fit_columns()
@@ -278,6 +288,7 @@ class _Station(QWidget):
         self.rows = []
         self.tooltips = {}
         self.ng_ranges = {}
+        self.ok_ranges = {}
         self.forward = "--"
         self.reverse = "--"
         self.statuses = ("--",) * len(condition_names)
@@ -296,19 +307,24 @@ class _Station(QWidget):
         self.header.toggled.connect(self.table.setVisible)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def apply_rows(self, rows, tooltips=None, ng_ranges=None):
+    def apply_rows(self, rows, tooltips=None, ng_ranges=None, ok_ranges=None):
         self.rows = rows
         self.tooltips = dict(tooltips or {})
         self.ng_ranges = dict(ng_ranges or {})
-        self.table.show_rows(rows, self.tooltips, self.ng_ranges)
+        self.ok_ranges = dict(ok_ranges or {})
+        self.table.show_rows(rows, self.tooltips, self.ng_ranges, self.ok_ranges)
 
     def apply_edited_rows(self, rows, *, row=None, column=None):
         # Replacing an item name (column 0) also replaces its result identities.
-        def keep(metadata):
-            return {pos: value for pos, value in metadata.items() if pos[0] < len(rows) and (
+        def unchanged(pos):
+            return pos[0] < len(rows) and (
                 (row is None and column is None) or (row is not None and pos[0] != row)
-                or (column not in (None, 0) and pos[1] != column))}
-        self.apply_rows(rows, keep(self.tooltips), keep(self.ng_ranges))
+                or (column not in (None, 0) and pos[1] != column))
+
+        def keep(metadata):
+            return {pos: value for pos, value in metadata.items() if unchanged(pos)}
+
+        self.apply_rows(rows, keep(self.tooltips), keep(self.ng_ranges), keep(self.ok_ranges))
 
 
 class MotorStationTestPanel(QWidget):
@@ -532,7 +548,8 @@ class MotorStationTestPanel(QWidget):
         """Two-condition entry point retained for existing panel callers."""
         self.show_condition_result(station_id, (forward, reverse), result, rows)
 
-    def show_condition_result(self, station_id, statuses, result, rows, tooltips=None, ng_ranges=None):
+    def show_condition_result(self, station_id, statuses, result, rows, tooltips=None, ng_ranges=None,
+                              ok_ranges=None):
         """Apply an atomic snapshot in the configured condition-column order."""
         station = self._station(station_id)
         field = f"station_id {station_id}"
@@ -549,8 +566,8 @@ class MotorStationTestPanel(QWidget):
         normalized = [self._values(row, len(self._condition_names) + 1, f"{field} rows[{index}]")
                       for index, row in enumerate(rows)]
 
-        if rows is not station.rows or tooltips is not None or ng_ranges is not None:
-            station.apply_rows(normalized, tooltips, ng_ranges)
+        if rows is not station.rows or tooltips is not None or ng_ranges is not None or ok_ranges is not None:
+            station.apply_rows(normalized, tooltips, ng_ranges, ok_ranges)
         station.statuses, station.result = statuses, result
         station.forward = statuses[0] if statuses else "--"
         station.reverse = statuses[1] if len(statuses) > 1 else "--"

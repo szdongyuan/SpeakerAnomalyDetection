@@ -8,6 +8,7 @@ configuration editors own writes and send commit notifications to the caller.
 import logging
 import math
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
@@ -15,8 +16,9 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from base.ai.workbench_binding import ai_items, check_configuration
 from base.audio_label_policy import (
-    audio_label_for_results, judgement_summary, reconcile_terminal_judgement, required_judgements,
+    audio_label_for_results, judgement_enabled, judgement_summary, reconcile_terminal_judgement, required_judgements,
 )
 from base.analysis.input_adapter import build_analysis_batch, configured_analysis_items
 from base.analysis.contracts import AnalysisInputError
@@ -164,6 +166,7 @@ class MotorWorkbenchController:
         plot_grid,
         set_active_product: Callable[[str], None],
         show_video_settings: Callable[[], None],
+        show_ai_error: Callable[[str], None] = lambda message: None,
     ):
         self._repository = repository
         self._station_panel = station_panel
@@ -172,7 +175,10 @@ class MotorWorkbenchController:
         self._plot_grid.set_mark_buttons_visible(False)
         self._set_active_product = set_active_product
         self._show_video_settings = show_video_settings
+        self._show_ai_error = show_ai_error
         self._initialized = False
+        # Compare reloads to the saved snapshot, not runtime-resolved AI identities.
+        self._saved_config: WorkbenchConfiguration | None = None
         self._applied_config: WorkbenchConfiguration | None = None
         self._applied_source_identity = ""
         self._product_selection: WorkbenchProductSelectionPorts | None = None
@@ -184,6 +190,13 @@ class MotorWorkbenchController:
         self._recording: WorkbenchRecordingPorts | None = None
         self._configuration_valid = False
         self._analysis_version = None
+        self._ai_check = None
+        self._ai_uses_device_rate = False
+        self._ai_device_rate = None
+        self._ai_stamps = {}
+        self._ai_models = {}
+        self._ai_issue = ""
+        self._ai_warmup_failed = False
         self._analysis_input_ready = None
         self._analysis_service = None
         self._record_analysis = None
@@ -421,6 +434,7 @@ class MotorWorkbenchController:
         except WorkbenchConfigurationError as error:
             logging.getLogger("core").warning("Motor workbench configuration: %s", error)
             self._configuration_valid = False
+            self._show_ai_error("")
             self.stop_automatic_execution("配置不可用，整轮测试已停止。")
             self.refresh_recording_state()
             return
@@ -428,10 +442,12 @@ class MotorWorkbenchController:
         source_identity = self._repository.source_identity if config is not None else ""
         source_changed = ((self._product_selection is not None or self._round_counter is not None)
                           and source_identity != self._applied_source_identity)
-        if config != self._applied_config or source_changed:
+        if config != self._saved_config or source_changed:
             self._apply_configuration(config)
         else:
             self._applied_source_identity = source_identity
+            if self._ai_issue and self._ai_check is None:
+                self.refresh_ai_models()
         self._configuration_valid = True
         self.refresh_product_catalog()
         self._refresh_recording_configuration()
@@ -670,7 +686,7 @@ class MotorWorkbenchController:
                         del self._latest_analysis_tasks[key]
             self._plot_presenter.analysis_event(event)
             self._analysis_event_received(event)
-        if events:
+        if self._poll_ai_check() or events:
             self.refresh_recording_state()
 
     def is_saving_recording(self, path):
@@ -840,7 +856,7 @@ class MotorWorkbenchController:
     def _show_analysis_snapshot(self, context, snapshot):
         self._station_panel.show_condition_result(
             context["station_ordinal"], snapshot.condition_statuses,
-            snapshot.result, snapshot.rows, snapshot.tooltips, snapshot.ng_ranges,
+            snapshot.result, snapshot.rows, snapshot.tooltips, snapshot.ng_ranges, snapshot.ok_ranges,
         )
         column = self._plot_columns.get(context["station_id"])
         if snapshot.judgement_complete and column is not None:
@@ -922,6 +938,10 @@ class MotorWorkbenchController:
         if self._analysis_closing:
             return
         self._analysis_closing = True
+        self._show_ai_error("")
+        if self._ai_check is not None:
+            self._ai_check.cancel()
+            self._ai_check = None
         self._plot_presenter.waveforms.configure()
         if self._record_analysis is not None:
             self._record_analysis.begin_shutdown()
@@ -994,7 +1014,7 @@ class MotorWorkbenchController:
             names, cells, bindings = projection.column_names, projection.cells, projection.bindings
             product_name = config.recording.context.project_name
 
-        previous = self.get_analysis_config()
+        previous = self._saved_config.analysis if self._saved_config is not None else None
         analysis = config.analysis if config is not None else None
         analysis_version = self._analysis_version
         source_changed = ((self._product_selection is not None or self._round_counter is not None)
@@ -1027,9 +1047,12 @@ class MotorWorkbenchController:
         self._plot_presenter.configure(projection, invalidate_requests=analysis_version != self._analysis_version)
         if self._product_selection is None:
             self._set_active_product(product_name)
+        self._saved_config = config
         self._applied_config = config
         self._applied_source_identity = source_identity
         self._analysis_version = analysis_version
+        self._show_ai_error("")
+        self.refresh_ai_models()
         self._plot_bindings = bindings
         self._metric_keys = projection.metric_keys if projection is not None else {}
         self._display_revision += 1
@@ -1049,6 +1072,75 @@ class MotorWorkbenchController:
         self._current_round_id = None
         self._publish_product_selection()
 
+    def _device_sample_rate(self):
+        snapshot = self._recording.device.snapshot if self._recording else None
+        return snapshot.sample_rate if snapshot else None
+
+    def refresh_ai_models(self):
+        self._ai_warmup_failed = False
+        if self._ai_check is not None:
+            self._ai_check.cancel()
+        self._ai_check = None
+        self._ai_issue = ""
+        self._ai_stamps = {}
+        self._ai_models = {}
+        self._ai_uses_device_rate = False
+        analysis = self.get_analysis_config()
+        items = tuple(ai_items(analysis)) if analysis else ()
+        if not items or self._analysis_closing:
+            return
+        self._ai_uses_device_rate = any(
+            "sample_rate" not in self._applied_config.recording.parameters_for(condition.condition_id)
+            for condition, _, _ in items
+        )
+        self._ai_device_rate = self._device_sample_rate() if self._ai_uses_device_rate else None
+        if self._ai_uses_device_rate and self._ai_device_rate is None:
+            self._ai_issue = "AI 分析等待录制设备提供采样率。"
+            return
+        self._ai_issue = "正在检查 AI 模型和输入通道…"
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai-preflight")
+        self._ai_check = executor.submit(
+            check_configuration, self._applied_config, device_rate=self._ai_device_rate,
+        )
+        executor.shutdown(wait=False)
+
+    def _poll_ai_check(self):
+        if self._analysis_closing:
+            return False
+        previous = self._ai_issue
+        if self._ai_uses_device_rate and self._ai_device_rate != self._device_sample_rate():
+            self.refresh_ai_models()
+        rechecked = False
+        if self._ai_check is not None and self._ai_check.done():
+            future, self._ai_check = self._ai_check, None
+            try:
+                self._applied_config, self._ai_stamps, self._ai_models = future.result()
+            except Exception as error:
+                # The host must fail closed if a background registry check fails.
+                self._ai_issue = f"AI 分析检查未通过：{error}"
+                self._show_ai_error(str(error) or "请检查 AI 模型及输入通道配置。")
+                logging.getLogger("core").warning("%s", self._ai_issue)
+            else:
+                self._show_ai_error("")
+                rechecked = True
+        if self._ai_models and self._analysis_active:
+            issues = []
+            failed = False
+            for station in self._applied_config.analysis.context.stations:
+                models = self._ai_models.get(station.station_id)
+                if models:
+                    status = self._analysis_service.prepare_models(
+                        station.station_id, models, retry_failed=rechecked,
+                    )
+                    if status.issue:
+                        issues.append(f"{station.station_name}：{status.issue}")
+                    failed |= status.failed
+            self._ai_issue = "\n".join(issues)
+            if failed != self._ai_warmup_failed:
+                self._ai_warmup_failed = failed
+                self._show_ai_error("AI 模型预热失败，请检查模型和录音参数。" if failed else "")
+        return previous != self._ai_issue
+
     def _recording_admission(self):
         ports = self._recording
         if ports.is_closing():
@@ -1067,6 +1159,8 @@ class MotorWorkbenchController:
             return None, "没有活动产品，请先在产品测试配置中选择产品。"
         if not config.recording.context.conditions:
             return None, "当前产品没有工况，请先配置录制工况。"
+        if self._ai_issue:
+            return None, self._ai_issue
         condition = config.recording.context.conditions[self._condition_index]
         if (self._analysis_service is not None
                 and config.analysis.test_queues[condition.test_queue].analysis_config["display_sequence"]):
@@ -1136,6 +1230,7 @@ class MotorWorkbenchController:
         if (self._recording is None or self.recording_busy or self._confirming_plot_warning
                 or self._plc_config is not None):
             return
+        self._poll_ai_check()
         if not from_plc and (not self._confirm_plot_start() or self._plc_config is not None):
             return
         config = self._applied_config
@@ -1175,10 +1270,13 @@ class MotorWorkbenchController:
                 return f'工况「{condition.condition_name}」分析配置无效：{exc}'
             if sum(len(channels) for _, kind, channels, _ in items if kind == "SPL") != 1:
                 return f'工况「{condition.condition_name}」需要一个单通道 SPL 分析项'
-            required = [(key, kind, item) for key, kind, _, item in items if item.get("limit_checked")]
+            required = [(key, kind, item) for key, kind, _, item in items if judgement_enabled(kind, item)]
             if not required:
                 return f'工况「{condition.condition_name}」需要启用判定'
             for key, kind, item in required:
+                if kind == "AI":
+                    # The model supplies the decision rule. Admission waits for its preflight.
+                    continue
                 try:
                     validate_workbench_limits(kind, item)
                 except (ValueError, TypeError, OverflowError) as exc:
@@ -1193,6 +1291,7 @@ class MotorWorkbenchController:
         if self.recording_busy or self.has_unfinished_round or any(
                 task['round_id'] == self._current_round_id for task in self._analysis_tasks.values()):
             return False, '测试或收尾尚未完成'
+        self._poll_ai_check()
         error = self._plc_configuration_error()
         if error:
             return False, error
@@ -1311,6 +1410,15 @@ class MotorWorkbenchController:
         snapshot, detail = self._recording_admission()
         if snapshot is None:
             return self._reject_start_check(detail)
+        if self._ai_stamps:
+            from base.ai.workbench_inference import package_signature
+            try:
+                changed = any(package_signature(path) != stamp for path, stamp in self._ai_stamps.items())
+            except (OSError, ValueError):
+                changed = True
+            if changed:
+                self.refresh_ai_models()
+                return self._reject_start_check("AI 模型文件已变化，请等待重新检查。")
         run = self._full_cycle
         config = run.config if run is not None else self._applied_config
         analysis_version = self._analysis_version

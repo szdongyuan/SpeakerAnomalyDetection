@@ -5,6 +5,7 @@ from itertools import product
 
 import pytest
 
+from base.ai.result_summary import score_text
 from base.analysis.contracts import AnalysisInstance
 from base.analysis.results import calculation_payload
 from base.motor_daily_records import DailyRecordStore
@@ -86,6 +87,7 @@ def test_unjudged_success_displays_only_completion(kind):
                                                          "s_mean_acum": 1.0, "r_mean_asper": 0.2})
     result = state.receive("round-1", "station-a", "forward", payload(items=[item]))
     assert result.rows[0][1] == "分析完成"
+    assert not result.ng_ranges and not result.ok_ranges
     assert result.forward == "--"
 
 
@@ -97,7 +99,40 @@ def test_curve_and_band_verdicts_preserve_independent_channels(kind):
                            metrics={"overall_weighted_db": 20, "overall_spl": 42}), channel_index=idx)
              for idx, verdict in enumerate(("OK", "NG"))]
     result = state.receive("round-1", "station-a", "forward", payload(items=items))
-    assert result.rows[0][1] == "CH1: 合格\nCH2: 超限"
+    cell = result.rows[0][1]
+    assert cell == "CH1: 合格\nCH2: 超限"
+    assert [cell[a:b] for a, b in result.ok_ranges[0, 1]] == ["合格"]
+    assert [cell[a:b] for a, b in result.ng_ranges[0, 1]] == ["超限"]
+
+
+@pytest.mark.parametrize("score,expected", [
+    (0.6999999284744263, "<70.00%"),
+    (0.699999988079071, "70.00%"),
+    (0.7000000476837158, ">70.00%"),
+])
+def test_ai_score_distinguishes_adjacent_float32_values_at_threshold(score, expected):
+    assert score_text(dict(score_kind="probability", score=score, threshold=0.7)) == expected
+
+
+@pytest.mark.parametrize("spl_verdict", ["OK", "NG"])
+def test_ai_scores_keep_threshold_precision_and_backend_colors(spl_verdict):
+    state = WorkbenchResultState()
+    open_round(state, stations=(("station-a", 1, ("检测", "SPL")),))
+    for direction, score, verdict in (("forward", .500001, "OK"), ("reverse", .499999, "NG")):
+        ai = instance("检测", "AI", verdict, metrics=dict(
+            score=score, score_kind="probability", threshold=.5, comparison="ge",
+            model_name="测试模型", model_version="1", inference_ms=2, preprocess_ms=1,
+        ))
+        spl = instance(judgement=spl_verdict, metrics={"overall_spl": 54, "unit": "dB(A)"})
+        result = state.receive("round-1", "station-a", direction, payload(direction, [ai, spl]))
+    assert result.rows[0] == ["检测", ">50.00%", "<50.00%"]
+    assert result.ok_ranges[0, 1] == ((0, 7),)
+    assert (0, 2) not in result.ok_ranges
+    assert (0, 1) not in result.ng_ranges and result.ng_ranges[0, 2] == ((0, 7),)
+    assert (result.forward, result.reverse, result.result) == (spl_verdict, "NG", "NG")
+    assert "测试模型" in result.tooltips[0, 1] and "In1" in result.tooltips[0, 1]
+    assert "OK 概率 >50.00%，通过条件 ≥ 50.00%" in result.tooltips[0, 1]
+    assert "NG" in result.tooltips[0, 2] and "OK 概率 <50.00%" in result.tooltips[0, 2]
 
 
 def test_mixed_scalar_channels_mark_only_the_failed_reading():
@@ -108,6 +143,7 @@ def test_mixed_scalar_channels_mark_only_the_failed_reading():
     result = state.receive("round-1", "station-a", "forward", payload(items=items))
     cell = result.rows[0][1]
     assert cell == "CH1: 54.00 dB(A)\nCH2: 62.00 dB(A)"
+    assert [cell[a:b] for a, b in result.ok_ranges[0, 1]] == ["54.00 dB(A)"]
     assert [cell[start:end] for start, end in result.ng_ranges[0, 1]] == ["62.00 dB(A)"]
 
 
@@ -137,6 +173,23 @@ def test_configured_order_missing_channel_and_conflict_stay_local():
     assert cell == "CH3: 62.00 dB(A)（判定冲突）\nCH1: 54.00 dB(A)\nCH2: 缺少结果"
     assert [cell[start:end] for start, end in result.ng_ranges[0, 1]] == ["62.00 dB(A)"]
     assert result.tooltips[0, 1] == "CH3: 提前判定：OK，最终判定：NG"
+
+
+@pytest.mark.parametrize("kind,metric,unit", [
+    ("SPL", "overall_spl", "dB(A)"), ("LOUD", "max_transient", "phon"),
+    ("SHRP", "s_mean_acum", "acum"), ("ROUGH", "r_max_asper", "asper"),
+    ("FLUC", "f90_vacil_hms", "vacil"),
+])
+def test_scalar_verdict_colors_are_independent_of_rounded_values(kind, metric, unit):
+    state = WorkbenchResultState()
+    open_round(state, stations=(("station-a", 1, ("item",)),))
+    for direction, verdict, value in (("forward", "OK", 1.0), ("reverse", "NG", 1.000001)):
+        item = instance("item", kind, verdict, metric=metric, metrics={metric: value, "unit": unit})
+        result = state.receive("round-1", "station-a", direction, payload(direction, [item]))
+    _, first, second = result.rows[0]
+    assert first == second and first.endswith(unit)
+    assert result.ok_ranges == {(0, 1): ((0, len(first)),)}
+    assert result.ng_ranges == {(0, 2): ((0, len(second)),)}
 
 
 def test_scalar_uses_actual_measurement_and_judgement_unit():
@@ -221,6 +274,7 @@ def test_failed_judgement_uses_only_the_selected_scalar(kind, metric, metrics, e
     result = state.receive("round-1", "station-a", "forward", payload(items=[failed]), selected_scalars=selected)
     assert result.rows == [["item", expected, "--"]]
     assert result.tooltips == {(0, 1): "无有效阈值"}
+    assert not result.ng_ranges and not result.ok_ranges
 
 
 def test_config_keys_keep_same_type_items_separate_in_frozen_order():

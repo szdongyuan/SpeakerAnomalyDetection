@@ -1,5 +1,7 @@
 """Execution requirements shared by analysis configuration and submission."""
 
+import re
+
 from consts.acoustic_analysis.common_consts import SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS
 
 
@@ -7,7 +9,7 @@ ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP"
 
 
 def acoustic_channel_mismatch(analysis_type, signal_type):
-    return analysis_type in ACOUSTIC_ANALYSIS_TYPES and signal_type != "sound_pressure"
+    return (analysis_type == "AI" or analysis_type in ACOUSTIC_ANALYSIS_TYPES) and signal_type != "sound_pressure"
 
 
 def sharpness_execution_issue(config):
@@ -22,10 +24,16 @@ def sharpness_execution_issue(config):
 
 
 def ai_execution_issue(config):
-    """Until the input contract/runtime is implemented, never emit a judgement."""
+    """Only a pinned managed model may participate in an automatic verdict."""
     if not str(config.get("analyse_model_name") or "").strip():
         return "MissingAiModel", "AI分析尚未选择模型；请先配置可用模型。"
-    return "AiInferenceUnavailable", "模型检测功能尚未开放，当前配置仅供编辑和保存。"
+    if not all(isinstance(config.get(key), str) and config[key].strip()
+               for key in ("model_id", "model_digest", "model_version")):
+        return "UnboundAiModel", "请打开 AI 分析项，确认模型版本和通道并保存。"
+    if not (re.fullmatch(r"[0-9a-f]{32}", config["model_id"])
+            and re.fullmatch(r"[0-9a-f]{64}", config["model_digest"])):
+        return "InvalidAiModel", "模型标识或摘要无效，请重新选择模型。"
+    return None
 
 
 def validate_analysis_config(analysis_config, *, for_execution=False):
@@ -36,8 +44,8 @@ def validate_analysis_config(analysis_config, *, for_execution=False):
             model_name = item.get("analyse_model_name", "")
             if not isinstance(model_name, str):
                 raise ValueError(f"分析项“{name}”的模型名称必须为字符串。")
-            if for_execution:
-                _, message = ai_execution_issue(item)
+            if for_execution and (issue := ai_execution_issue(item)):
+                _, message = issue
                 raise ValueError(f"分析项“{name}”：{message}")
 
 

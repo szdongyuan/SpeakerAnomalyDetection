@@ -6,7 +6,7 @@ from base.analysis.input_adapter import build_analysis_batch
 from base.analysis.executor import execute_task
 
 
-@pytest.mark.parametrize("name, kind", [("", "MissingAiModel"), ("future", "AiInferenceUnavailable")])
+@pytest.mark.parametrize("name, kind", [("", "MissingAiModel"), ("future", "UnboundAiModel")])
 def test_ai_failure_never_produces_a_judgement(batch_payload, name, kind):
     batch_payload["tasks"] = batch_payload["tasks"][:1]
     raw = batch_payload["tasks"][0]

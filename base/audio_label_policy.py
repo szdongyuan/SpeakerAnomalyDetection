@@ -8,10 +8,19 @@ def _identity(item):
     return item.get("config_key"), item.get("analysis_type"), item.get("channel_index")
 
 
+def judgement_enabled(analysis_type, parameters):
+    """AI supplies its own verdict. Acoustic rules require an enabled limit."""
+    return analysis_type == "AI" or bool(parameters.get("limit_checked", False))
+
+
+def requires_judgement(instance):
+    return judgement_enabled(instance.analysis_type, instance.parameters)
+
+
 def required_judgements(instances):
     """Freeze the identities required for a verdict; imports no algorithms or UI."""
     return [dict(config_key=i.config_key, analysis_type=i.analysis_type, channel_index=i.channel_index)
-            for i in instances if i.parameters.get("limit_checked", False)]
+            for i in instances if requires_judgement(i)]
 
 
 def judgement_summary(items, expected=None):

@@ -171,6 +171,8 @@ def _loudness_panels(item, instance, channel_name, payload):
 
 
 def _panels(item, instance, name):
+    if item.analysis_type == "AI":
+        return (), (), ""
     payload = instance.get('display_payload')
     if not isinstance(payload, dict):
         raise ValueError('display_payload 必须是字典')

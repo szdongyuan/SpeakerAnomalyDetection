@@ -15,7 +15,7 @@ from threading import Thread
 from time import monotonic, sleep
 
 from .contracts import AnalysisTask
-from .runtime_protocol import RunTask, StopWorker, WorkerEvent, failed_task, runtime_error
+from .runtime_protocol import PrepareModels, RunTask, StopWorker, WorkerEvent, failed_task, runtime_error
 from .worker import analysis_worker_main
 
 
@@ -170,10 +170,10 @@ class AnalysisProcessManager:
                 child.close()
         return self.pid
 
-    def submit(self, task: AnalysisTask):
+    def submit(self, task: AnalysisTask | PrepareModels):
         if self.state != "ready" or self._task is not None or self._result_pending or self._stop_requested:
             raise RuntimeError("Worker is not ready for another task")
-        if not isinstance(task, AnalysisTask) or task.station_id != self.station_id:
+        if not isinstance(task, (AnalysisTask, PrepareModels)) or task.station_id != self.station_id:
             raise ValueError("Task station does not match this manager")
         # Serialize before acceptance: caller changes cannot alter the IPC snapshot.
         serialized = pickle.dumps(RunTask(task), protocol=pickle.HIGHEST_PROTOCOL)

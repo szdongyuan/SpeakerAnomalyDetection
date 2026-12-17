@@ -116,16 +116,20 @@ class RecordingMoveNotice(QDialog):
 
 
 def recording_error_dialog(parent, error):
+    if isinstance(error, WorkbenchRecordingRequestError):
+        return workbench_warning_dialog(parent, "工作台录制", "无法开始录制", error.user_message)
+    message = str(error) if len(str(error)) <= 240 else "录制发生错误，请检查录制设备及设置后重试。"
+    return workbench_warning_dialog(parent, "工作台录制", "录制未完成", message)
+
+
+def workbench_warning_dialog(parent, title, summary, message):
     dialog = QMessageBox(parent)
-    dialog.setWindowTitle("工作台录制")
+    dialog.setWindowTitle(title)
     dialog.setIcon(QMessageBox.Warning)
     dialog.setTextFormat(Qt.PlainText)
     dialog.setTextInteractionFlags(Qt.TextSelectableByMouse)
-    dialog.setText("无法开始录制" if isinstance(error, WorkbenchRecordingRequestError) else "录制未完成")
-    if isinstance(error, WorkbenchRecordingRequestError):
-        dialog.setInformativeText(error.user_message)
-    else:
-        dialog.setInformativeText(str(error) if len(str(error)) <= 240 else "录制发生错误，请检查录制设备及设置后重试。")
+    dialog.setText(summary)
+    dialog.setInformativeText(message)
     dialog.setStandardButtons(QMessageBox.Ok)
     confirm = dialog.button(QMessageBox.Ok)
     confirm.setText("确定")

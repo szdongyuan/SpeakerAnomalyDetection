@@ -3,7 +3,7 @@ import os
 import math
 from pathlib import Path
 from base.load_config import LoadUiConfig
-from base.analysis_config_validation import validate_analysis_config
+from base.analysis_config_validation import ai_execution_issue, validate_analysis_config
 from base.recording_preview_config import resolve_recording_preview_time_mode
 from consts import error_code
 from consts.product_test_project_consts import LIMIT_RULE_ANALYSIS_TYPES
@@ -114,13 +114,15 @@ def queue_info_from_data(file_path, queue_data):
     ):
         info["can_auto_judge"] = True
     else:
-        info["judgment_reason"] = "未配置可输出 OK/NG 的规则阈值"
+        info["judgment_reason"] = "请配置判定阈值或确认 AI 分析模型"
     return info
 
 def has_automatic_judgment(analysis_list, display_sequence):
     for item_name in display_sequence:
         item_config = analysis_list.get(item_name, {})
         normalized_type = str(item_config.get("type", "") or "").upper()
+        if normalized_type == "AI" and ai_execution_issue(item_config) is None:
+            return True
         if normalized_type == "RSC":
             has_reference = bool(
                 str(item_config.get("reference_source_path", "") or "").strip()

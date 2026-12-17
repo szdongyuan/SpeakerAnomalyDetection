@@ -157,13 +157,24 @@ def test_import_failure_and_cancel_leave_no_models(service, source):
 def test_registry_conflict_rolls_back_only_new_copy(service, source, tmp_path):
     first = service.import_package(source)["model_id"]
     other = make_package(tmp_path / "other", package_id="different")
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(AiModelError, match="已存在同名模型，请修改模型名称后重新导入。"):
         service.import_package(other)
     assert [r.model_id for r in service.catalog.list_records()] == [first]
     assert {p.name for p in service.managed_root.iterdir()} == {first}
     update_manifest(source, lambda m: m["output"].update(threshold=0.6))
     with pytest.raises(AiModelError, match="版本"):
         service.import_package(source)
+
+
+def test_reimport_damaged_model_explains_which_queue_to_update(service, source, tmp_path):
+    model_id = service.import_package(source)["model_id"]
+    queue = tmp_path / "queue.json"
+    write_json(queue, [{"seq1": {"analysis_list": {"AI 1": {"type": "AI", "model_id": model_id}}}}])
+    write_json(service.queue_registry_path, {"Q1": str(queue)})
+    (service.managed_directory(model_id) / "model.onnx").rename(tmp_path / "missing.onnx")
+    with pytest.raises(AiModelError, match="Q1.*取消引用.*删除模型.*重新导入"):
+        service.import_package(source)
+    assert service.get_record(model_id).model_id == model_id
 
 
 def test_delete_checks_saved_queue_and_scan_errors(service, source, tmp_path):
@@ -417,6 +428,11 @@ def test_audio_mixdown_resample_matches_training_loader(source, tmp_path):
     runtime.close()
     selected, _ = read_sample(sample(wav, channel=1), {"unit": "wav"})
     np.testing.assert_array_equal(selected, sf.read(wav, dtype="float32")[0][:, 1])
+    explicit = dict(sample(wav, channel=1), channel_policy="selected")
+    actual, _ = read_sample(explicit, runtime.package.manifest["audio"])
+    np.testing.assert_array_equal(actual, selected)
+    with pytest.raises(AiModelError, match="通道不存在"):
+        read_sample(dict(explicit, channel=2), runtime.package.manifest["audio"])
     with pytest.raises(AiModelError, match="通道"):
         read_sample(sample(wav, channel=123), {"unit": "wav"})
 

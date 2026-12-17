@@ -436,6 +436,9 @@ class AiModelManagerDialog(AiModelDialogBase):
         elif kind == "cancelled":
             self.error_label.setText(tr('操作已取消'))
             self.error_label.show()
+        elif kind == "finished" and value.get("duplicate") and not self.error_label.text():
+            self.error_label.setText(tr('该模型已导入，无需重复导入。'))
+            self.error_label.show()
         if self._closing:
             self._closing = False
             super().reject()

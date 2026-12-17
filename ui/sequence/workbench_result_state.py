@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from base.ai.result_summary import prediction_detail, score_text
 from base.audio_label_policy import aggregate_judgements, result_status
 from base.analysis_display_format import format_analysis_measurement
 from ui.sequence.workbench_units import format_workbench_spl_unit
@@ -73,6 +74,9 @@ def _instance_cell(item, scalar):
         return "分析完成", ""
     if status != "completed":
         return "未判定", ""
+    if item.get("analysis_type") == "AI":
+        detail = prediction_detail(metrics, item["channel_index"])
+        return score_text(metrics), f"判定 {item['judgement']}\n{detail}"
     basis = item.get("judgement_basis") or {}
     if basis and basis["metric"] != "curve_y":
         value = _metric_text(basis.get("measured"), item, metrics.get("limit_unit"))
@@ -100,16 +104,24 @@ def _verdict_text(item):
 
 def _channel_cell(matches, scalar, early, multiple):
     if not matches:
-        return ("缺少结果" if multiple else "--"), "", "", False
+        return ("缺少结果" if multiple else "--"), "", "", None
     if len(matches) != 1:
-        return "结果重复", "", "同一分析项的同一通道返回了多个结果", False
+        return "结果重复", "", "同一分析项的同一通道返回了多个结果", None
     item = matches[0]
     text, reason = _instance_cell(item, scalar)
     final = _verdict_text(item)
     conflict = early is not None and early != final
     if conflict:
         reason = "\n".join(filter(None, (f"提前判定：{early}，最终判定：{final}", reason)))
-    return text, "（判定冲突）" if conflict else "", reason, final == "NG"
+    return text, "（判定冲突）" if conflict else "", reason, final
+
+
+@dataclass(frozen=True)
+class _MetricCell:
+    text: str = "--"
+    tooltip: str = ""
+    ng_ranges: tuple[tuple[int, int], ...] = ()
+    ok_ranges: tuple[tuple[int, int], ...] = ()
 
 
 def _station_cells(payload, configured_instances, selected_scalars, early_evidence):
@@ -130,23 +142,27 @@ def _station_cells(payload, configured_instances, selected_scalars, early_eviden
         offset = 0
         multiple = len(group) > 1
         all_complete = True
+        ok_ranges = []
         for identity in group:
-            text, suffix, reason, ng = _channel_cell(
+            text, suffix, reason, verdict = _channel_cell(
                 received.get(identity), selected_scalars.get(identity), early.get(identity), multiple)
             prefix = f"CH{identity[2] + 1}: " if multiple else ""
             texts.append(prefix + text + suffix)
-            all_complete = all_complete and text == "分析完成" and not (reason or suffix or ng)
+            all_complete = all_complete and text == "分析完成" and not (reason or suffix or verdict == "NG")
             start = offset + len(prefix)
             end = start + len(text)
-            if ng:
-                ranges.append((start, end))
+            if text not in ("无有效数值", "未判定"):
+                if verdict == "NG":
+                    ranges.append((start, end))
+                elif verdict == "OK" and not suffix:
+                    ok_ranges.append((start, end))
             offset = end + len(suffix) + 1  # newline before the next channel
             if reason:
                 tips.append(prefix + reason)
         if multiple and all_complete:
-            values[key] = ("分析完成", "\n".join(texts), ())
+            values[key] = _MetricCell("分析完成", "\n".join(texts))
         else:
-            values[key] = ("\n".join(texts), "\n".join(tips), tuple(ranges))
+            values[key] = _MetricCell("\n".join(texts), "\n".join(tips), tuple(ranges), tuple(ok_ranges))
     return values
 
 
@@ -161,6 +177,7 @@ class WorkbenchStationResult:
     judgement_complete: bool = False
     tooltips: dict[tuple[int, int], str] = field(default_factory=dict)
     ng_ranges: dict[tuple[int, int], tuple[tuple[int, int], ...]] = field(default_factory=dict)
+    ok_ranges: dict[tuple[int, int], tuple[tuple[int, int], ...]] = field(default_factory=dict)
 
     @property
     def forward(self):
@@ -176,7 +193,7 @@ class _Station:
     ordinal: int
     metric_keys: tuple[str, ...]
     expected_conditions: tuple[str, ...]
-    received: dict[str, dict[str, tuple[str, str, tuple[tuple[int, int], ...]]]] = field(default_factory=dict)
+    received: dict[str, dict[str, _MetricCell]] = field(default_factory=dict)
     judgements: dict[str, str] = field(default_factory=dict)
     cancelled: bool = False
 
@@ -191,22 +208,24 @@ class _Station:
             key in self.received for key in self.expected_conditions)
         judgement_complete = bool(self.expected_conditions) and all(
             key in self.judgements for key in self.expected_conditions)
-        rows, tooltips, ng_ranges = [], {}, {}
+        rows, tooltips, ng_ranges, ok_ranges = [], {}, {}, {}
         for row, key in enumerate(self.metric_keys):
             cells = [key]
             for column, condition in enumerate(condition_ids, 1):
-                text, tip, ranges = self.received.get(condition, {}).get(key, ("--", "", ()))
-                cells.append(text)
-                if tip:
-                    tooltips[row, column] = tip
-                if ranges:
-                    ng_ranges[row, column] = ranges
+                cell = self.received.get(condition, {}).get(key, _MetricCell())
+                cells.append(cell.text)
+                if cell.tooltip:
+                    tooltips[row, column] = cell.tooltip
+                if cell.ng_ranges:
+                    ng_ranges[row, column] = cell.ng_ranges
+                if cell.ok_ranges:
+                    ok_ranges[row, column] = cell.ok_ranges
             rows.append(cells)
         return WorkbenchStationResult(
             statuses,
             aggregate_judgements(self.judgements[key] for key in self.expected_conditions)
             if judgement_complete else "--",
-            rows, complete, judgement_complete, tooltips, ng_ranges,
+            rows, complete, judgement_complete, tooltips, ng_ranges, ok_ranges,
         )
 
 

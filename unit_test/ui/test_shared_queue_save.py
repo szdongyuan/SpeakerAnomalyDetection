@@ -864,6 +864,8 @@ def test_malformed_recording_rate_cannot_be_saved(editor, rate):
 
 def test_registry_failure_retains_draft_and_retry_finishes_registration(editor, monkeypatch):
     window, target, registry, _, errors = editor
+    commits = []
+    window.queue_committed.connect(lambda: commits.append(True))
     new_target = target.with_name("new.json")
     change(window)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(new_target), ""))
@@ -873,9 +875,11 @@ def test_registry_failure_retains_draft_and_retry_finishes_registration(editor, 
     monkeypatch.setattr(LoadUiConfig, "save_data_to_json", fail_registry)
     window.save_btn_clicked()
     assert window.dirty and errors and new_target.exists()
+    assert commits == []
     monkeypatch.setattr(LoadUiConfig, "save_data_to_json", real_save)
     window.save_btn_clicked()
     assert json.loads(registry.read_text(encoding="utf-8"))["new"] == str(new_target)
+    assert commits == [True]
     assert not window.dirty
 
 
@@ -956,6 +960,11 @@ def test_main_window_passes_parent_context_to_real_queue_editor(editor, monkeypa
     assert [r.sources for r in observed[0].references] == [{"saved", "draft"}, {"saved"}]
     assert refreshes == []
     assert host._configuration_editor_open is True
+    window.confirm_shared_save = lambda *_: True
+    window.ok_btn_clicked()
+    assert refreshes == [True]
+    window.ok_btn_clicked()
+    assert refreshes == [True]
 
 
 def test_import_restores_auto_analysis_without_creating_a_change(editor, monkeypatch):

@@ -3,7 +3,7 @@
 import math
 
 import numpy as np
-from base.audio_label_policy import judgement_summary, required_judgements
+from base.audio_label_policy import judgement_summary, required_judgements, requires_judgement
 
 from base.pre_processing.spl_runtime_config import resolve_spl_unit
 
@@ -17,7 +17,7 @@ def instance_result(instance):
         "config_key": instance.config_key, "analysis_type": instance.analysis_type,
         "channel_index": instance.channel_index, "execution_status": "分析失败",
         "judgement_status": "not_executed", "judgement": None,
-        "judgement_required": bool(instance.parameters.get("limit_checked", False)),
+        "judgement_required": requires_judgement(instance),
         "metrics": {}, "display_payload": None, "violations": None,
         "artifacts": [], "error": None,
     }

@@ -57,6 +57,8 @@ class AnalysisTask:
     instances: tuple[AnalysisInstance, ...]
     persist_artifacts: bool = True
     stream_item_results: bool = False
+    # Only the service may supply a managed model root, never a queue or payload.
+    model_root: str | None = None
 
 
 @dataclass(frozen=True)

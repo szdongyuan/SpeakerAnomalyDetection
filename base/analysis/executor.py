@@ -9,6 +9,7 @@ import numpy as np
 from base.analysis_algorithm_adapters import calculate_analysis_instance
 from base.analysis_config_validation import ACOUSTIC_ANALYSIS_TYPES, acoustic_channel_mismatch, ai_execution_issue
 from base.analysis_compute_context import TaskComputeContext
+from base.audio_label_policy import requires_judgement
 from base.loudness_analysis_adapter import loudness_limit_data
 
 from .contracts import AnalysisTask
@@ -25,7 +26,7 @@ _SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES
 
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
-                 on_judgement_ready=None, on_item_result=None, save_executor=None) -> dict:
+                 on_judgement_ready=None, on_item_result=None, save_executor=None, ai_models=None) -> dict:
     """Return a fixed result, without UI, current-config queries or processes.
 
     The caller must publish/close the WAV before calling. Preparation issues do
@@ -43,12 +44,16 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
     pending = []
     summary_groups = {}
     last_required = max((i for i, item in enumerate(task.instances)
-                         if item.parameters.get("limit_checked", False)), default=-1)
+                         if requires_judgement(item)), default=-1)
+    own_models = ai_models is None
     try:
         results = []
         item_start = 0
         for index, instance in enumerate(task.instances):
-            result = _execute_instance(task, instance, samples, sample_rate, metadata, context)
+            if instance.analysis_type == "AI" and ai_models is None:
+                from base.ai.workbench_inference import StationModels
+                ai_models = StationModels()
+            result = _execute_instance(task, instance, samples, sample_rate, metadata, context, ai_models)
             results.append(result)
             # The input adapter groups all WAV channels of each configured item.
             # The last item travels in the normal terminal result.
@@ -69,7 +74,9 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                     "instance_results": [{key: deepcopy(item[key]) for key in fields}
                                          for item in results if item["judgement_required"]],
                 })
-            if result["execution_status"] != "分析完成" or not task.persist_artifacts:
+            if not task.persist_artifacts or (
+                instance.analysis_type != "AI" and result["execution_status"] != "分析完成"
+            ):
                 continue
             if instance.analysis_type in SUMMARY_ARTIFACTS:
                 summary_groups.setdefault(instance.config_key, []).append((instance, result))
@@ -96,6 +103,8 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
         if pending:
             wait([future for _, future in pending])
             pending.clear()
+        if own_models and ai_models is not None:
+            ai_models.close()
         if context is not None:
             context.clear()
             _LOGGER.debug(
@@ -105,11 +114,23 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
             )
 
 
-def _execute_instance(task, instance, samples, sample_rate, metadata, compute_context=None):
+def _execute_instance(task, instance, samples, sample_rate, metadata, compute_context=None, ai_models=None):
     result = instance_result(instance)
     if instance.analysis_type == "AI":
-        kind, message = ai_execution_issue(instance.parameters)
-        result["error"] = error_record("validation", message, error_type=kind)
+        issue = ai_execution_issue(instance.parameters)
+        if issue:
+            result["error"] = error_record("validation", issue[1], error_type=issue[0])
+            return result
+        try:
+            from base.ai.workbench_inference import predict_item
+            metrics = predict_item(task, instance, samples, sample_rate, metadata, ai_models)
+        except Exception as error:
+            # Isolate model, codec and runtime failures from sibling rules.
+            _LOGGER.exception("AI analysis failed: %s/%s", task.task_id, instance.config_key)
+            result["error"] = error_record(getattr(error, "stage", "model_load"), error)
+            return result
+        result.update(execution_status="分析完成", judgement_status="completed",
+                      judgement=metrics["label"], metrics=metrics)
         return result
     if instance.analysis_type not in _SUPPORTED_TYPES:
         result["error"] = error_record(

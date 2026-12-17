@@ -4,6 +4,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import QApplication, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
+from base.ai.result_summary import score_text as workbench_score_text
 from ui.ai import tr
 
 
@@ -57,6 +58,8 @@ def report_summary(report):
 
 
 def score_text(prediction):
+    if 'threshold' in prediction:
+        return workbench_score_text(prediction)
     score = prediction['score']
     kind = prediction['score_kind']
     if kind in ('probability', 'vote_ratio'):

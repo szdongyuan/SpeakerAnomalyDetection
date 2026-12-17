@@ -32,9 +32,14 @@ def read_sample(sample, audio_contract):
     path = Path(sample["path"])
     info = sf.info(path)
     channel = sample["channel"]
-    mixdown = audio_contract.get("channel_policy", "selected") == "mixdown"
+    # Existing requests use the model default. An explicit single-channel
+    # selection must also work for packages trained with a mono mixdown.
+    mixdown = (
+        audio_contract.get("channel_policy") == "mixdown"
+        and sample.get("channel_policy", "mixdown") == "mixdown"
+    )
     if not mixdown and (type(channel) is not int or not 0 <= channel < info.channels):
-        raise AiModelError("audio_read", "选定音频通道不存在")
+        raise AiModelError("audio_read", f"选定音频通道不存在，该 WAV 只有 {info.channels} 个通道。")
     # Preserve the shared WAV/metadata reader and apply the model's channel policy.
     task = SimpleNamespace(wav_path=str(path), channels=range(info.channels), persist_artifacts=False)
     signal, rate, metadata = load_task_wav(task)
@@ -73,7 +78,10 @@ def evaluate(service, model_id, samples, cancel, progress):
                 if digest != file_digest(sample["path"]):
                     raise AiModelError(stage, "音频文件在读取期间发生变化")
                 stage = "inference"
-                result["prediction"] = runtime.predict(values, rate)
+                prediction = runtime.predict(values, rate)
+                if prediction["score_kind"] == "vote_count":
+                    prediction["n_models"] = package.manifest["output"]["n_models"]
+                result["prediction"] = prediction
             except Exception as error:
                 # Per-file/library boundary; keep diagnostics and other completed rows.
                 result["error"] = {"stage": getattr(error, "stage", stage), "type": type(error).__name__, "message": str(error)}

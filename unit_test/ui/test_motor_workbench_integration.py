@@ -59,6 +59,7 @@ def capture_recording_dialog(monkeypatch):
 
 class _CommitDialog(QObject):
     projects_changed = pyqtSignal()
+    queue_committed = pyqtSignal()
 
     def __init__(self, execute):
         super().__init__()
@@ -1076,6 +1077,64 @@ def test_committed_notification_refreshes_already_saved_configuration_while_busy
     assert controller.get_recording_config() is not recording
     assert controller.get_recording_config().context.project_name == "已提交的新名称"
     assert window.sequence_window.using_file_combobox.currentText() == "已提交的新名称"
+
+
+def test_ai_warning_waits_for_editor_and_discards_resolved_errors(workbench, monkeypatch):
+    view = workbench.window.sequence_window
+    shown = []
+    monkeypatch.setattr(QMessageBox, "show", lambda box: shown.append(box.informativeText()))
+    monkeypatch.setattr(sequence_widget.QApplication, "activeModalWidget", lambda: workbench.window)
+    view.show_ai_error("模型不存在")
+    assert not shown
+    view.show_ai_error("")
+    assert not view._ai_notice_timer.isActive()
+    view.show_ai_error("模型包已变化")
+    monkeypatch.setattr(sequence_widget.QApplication, "activeModalWidget", lambda: None)
+    QTest.qWait(300)
+    assert shown == ["模型包已变化"]
+    view.show_ai_error("输入通道不可用")
+    view.show_ai_error("")
+    view.show_ai_error("输入通道不可用")
+    assert shown == ["模型包已变化", "输入通道不可用", "输入通道不可用"]
+
+
+def test_queue_commit_alone_clears_partial_ai_binding_notice(workbench, monkeypatch):
+    window, path = workbench.window, workbench.files["shared"]
+    shown = []
+    monkeypatch.setattr(QMessageBox, "show", lambda box: shown.append(box))
+    original = path.read_bytes()
+    queue = json.loads(original)
+    queue[0]["seq1"]["analysis_list"] = {
+        "display_sequence": ["AI 1"],
+        "AI 1": {"type": "AI", "analysis_channel": 0, "analyse_model_name": "existing", "model_version": "1"},
+    }
+    write_json(path, queue)
+    window.on_workbench_configuration_committed()
+    controller = window.workbench_controller
+    with pytest.raises(ValueError, match="确认模型版本"):
+        controller._ai_check.result(timeout=10)
+    controller._poll_ai_check()
+    notice, = shown
+    assert notice.windowTitle() == "无法启动录音"
+    assert notice.textFormat() == Qt.PlainText
+    assert notice.button(QMessageBox.Ok).text() == "确定"
+    assert "Shared" in notice.text() and "AI 1" in notice.text()
+    assert notice.informativeText() == "模型信息不全，请确认模型版本后保存。"
+    controller.refresh_ai_models()
+    with pytest.raises(ValueError, match="确认模型版本"):
+        controller._ai_check.result(timeout=10)
+    controller._poll_ai_check()
+    assert shown == [notice]
+
+    def save_queue():
+        path.write_bytes(original)
+        editor.queue_committed.emit()
+
+    editor = _CommitDialog(save_queue)
+    monkeypatch.setattr(main_module, "AnalysisModelSelect", lambda *a, **kw: editor)
+    window._open_analysis_model_select(str(path), lambda: ())
+    assert not controller._ai_issue
+    assert window.sequence_window._ai_error_dialog is None
 
 
 def test_refresh_reads_committed_files_and_keeps_last_display_on_error(workbench, monkeypatch):

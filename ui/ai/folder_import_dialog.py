@@ -1,12 +1,14 @@
 """Explicit folder-to-label mapping for offline evaluation samples."""
 
+from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import (
     QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QSpinBox, QWidget,
+    QLineEdit, QMessageBox, QWidget,
 )
 
 from base.ai.sample_import import collect_labeled_folders, labeled_subfolders
 from ui.ai.model_dialog_base import AiModelDialogBase, model_button
+from ui.ai.sample_dialog import EvaluationChannelBox
 from ui.ai import tr
 
 
@@ -38,14 +40,9 @@ class AiFolderImportDialog(AiModelDialogBase):
             form.addRow(label, row)
             self.paths[key] = edit
             self.path_rows[key] = (form.labelForField(row), row)
-        self.channel = QSpinBox(panel)
-        self.channel.setRange(1, 256)
-        self.channel.setEnabled(not mixdown)
-        self.channel.setVisible(not mixdown)
-        form.addRow(tr('WAV 通道'), QLabel(tr('按模型配置混合全部通道')) if mixdown else self.channel)
+        self.channel = EvaluationChannelBox(panel, mixdown=mixdown)
+        form.addRow(tr('评估通道'), self.channel)
         self.root_layout.addWidget(panel)
-        self.mode.currentIndexChanged.connect(self._switch_mode)
-        self._switch_mode()
         footer = self.add_footer()
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
         buttons.button(QDialogButtonBox.Ok).setText(tr('确认导入'))
@@ -54,11 +51,39 @@ class AiFolderImportDialog(AiModelDialogBase):
         buttons.rejected.connect(self.reject)
         footer.addStretch()
         footer.addWidget(buttons)
+        self.channel.ready.connect(buttons.button(QDialogButtonBox.Ok).setEnabled)
+        self._delay = QTimer(self)
+        self._delay.setSingleShot(True)
+        self._delay.timeout.connect(self._scan)
+        self.finished.connect(self._delay.stop)
+        for edit in self.paths.values():
+            edit.textChanged.connect(self._paths_changed)
+        self.mode.currentIndexChanged.connect(self._switch_mode)
+        self._switch_mode()
 
     def _switch_mode(self):
         for key, widgets in self.path_rows.items():
             for widget in widgets:
                 widget.setVisible((key == "root") == (self.mode.currentIndex() == 0))
+        self._paths_changed()
+
+    def _paths_changed(self):
+        self._delay.stop()
+        self.channel.reset_scan()
+        keys = ['root'] if self.mode.currentIndex() == 0 else ['OK', 'NG']
+        self._folders = {key: self.paths[key].text().strip() for key in keys}
+        if all(self._folders.values()):
+            self._delay.start(150)
+
+    def _scan(self):
+        paths = self._folders
+
+        def load_entries():
+            folders = (labeled_subfolders(paths['root']) if 'root' in paths else
+                       [(path, label) for label, path in paths.items()])
+            return collect_labeled_folders(folders)
+
+        self.channel.scan(load_entries)
 
     def _choose(self, field):
         path = QFileDialog.getExistingDirectory(self, tr('选择音频文件夹'), field.text())
@@ -67,15 +92,8 @@ class AiFolderImportDialog(AiModelDialogBase):
             field.setToolTip(path)
 
     def _import(self):
-        try:
-            keys = ["root"] if self.mode.currentIndex() == 0 else ["OK", "NG"]
-            if any(not self.paths[key].text().strip() for key in keys):
-                raise ValueError(tr('请先选择文件夹'))
-            folders = (labeled_subfolders(self.paths["root"].text()) if keys == ["root"] else
-                       [(self.paths[key].text(), key) for key in keys])
-            entries = collect_labeled_folders(folders)
-        except (OSError, ValueError) as error:
-            QMessageBox.warning(self, tr('文件夹无法导入'), str(error))
+        entries = self.channel.entries
+        if not entries:
             return
         ok = sum(label == "OK" for _, label in entries)
         message = tr('将添加 OK {ok} 条、NG {ng} 条。\n请确认文件夹分类正确，这些标签将用于评估准确率。').format(ok=ok, ng=len(entries) - ok)
