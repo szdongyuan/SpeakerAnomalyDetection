@@ -1,9 +1,39 @@
-import librosa.core.spectrum as spectrum
-import librosa.feature.spectral as spectral
-import librosa.util
-
 import numpy as np
 from scipy.fftpack import fft
+
+
+def _spectrogram_magnitude(signal, params):
+    """Avoid librosa's cold JIT only for the verified centered AI spectrogram."""
+    n_fft = 2048
+    hop = 1024
+    if not (
+        isinstance(params, dict)
+        and len(params) == 3
+        and params.get("center") is True
+        and type(params.get("n_fft")) is int and params["n_fft"] == n_fft
+        and type(params.get("hop_length")) is int and params["hop_length"] == hop
+        and type(signal) is np.ndarray
+        and signal.ndim == 1 and signal.dtype == np.float32
+        and signal.size >= n_fft and np.isfinite(signal).all()
+    ):
+        from librosa.core.spectrum import stft
+
+        return np.abs(stft(y=signal, **params))
+
+    from scipy.signal import get_window
+
+    padded = np.pad(signal, n_fft // 2)
+    frames = np.lib.stride_tricks.sliding_window_view(padded, n_fft)[::hop]
+    window = get_window("hann", n_fft, fftbins=True)
+    magnitude = np.empty((len(frames), n_fft // 2 + 1), dtype=np.float32)
+    # Bound the windowed frames and FFT temporaries for longer recordings.
+    block_size = 32
+    for start in range(0, len(frames), block_size):
+        block = slice(start, start + block_size)
+        spectrum = np.fft.rfft(frames[block] * window, axis=-1)
+        # librosa stores the complex STFT at input precision before taking abs.
+        magnitude[block] = np.abs(spectrum.astype(np.complex64))
+    return magnitude.T
 
 
 class AudioFeatureExtraction(object):
@@ -31,7 +61,7 @@ class AudioFeatureExtraction(object):
                 The spectrogram of the signal.
         """
         extraction_kwargs = kwargs.get("extraction_kwargs", {})
-        spec = np.abs(spectrum.stft(y=signal, **extraction_kwargs))  # The short-time Fourier transform(STFT)
+        spec = _spectrogram_magnitude(signal, extraction_kwargs)
 
         if kwargs.get("time_series_first", True):
             spec = spec.T
@@ -60,6 +90,8 @@ class AudioFeatureExtraction(object):
             - mfcc: array
                 The MFCCs of the original audio signal.
         """
+        import librosa.feature.spectral as spectral
+
         extraction_kwargs = kwargs.get("extraction_kwargs", {})
         mfcc = spectral.mfcc(y=signal, sr=sr, **extraction_kwargs)
         if kwargs.get("time_series_first", True):
@@ -90,6 +122,8 @@ class AudioFeatureExtraction(object):
             - mel_spec: array
                 The Mel-spectrogram of the original audio signal.
         """
+        import librosa.feature.spectral as spectral
+
         extraction_kwargs = kwargs.get("extraction_kwargs", {})
         mel_spec = spectral.melspectrogram(y=signal, sr=sr, **extraction_kwargs)
         if kwargs.get("time_series_first", True):
@@ -120,6 +154,8 @@ class AudioFeatureExtraction(object):
             - zcr: array
                 The zero-crossing rate of the original audio signal.
         """
+        import librosa.feature.spectral as spectral
+
         extraction_kwargs = kwargs.get("extraction_kwargs", {})
         zcr = spectral.zero_crossing_rate(y=signal, **extraction_kwargs)
         if kwargs.get("time_series_first", True):
@@ -150,6 +186,8 @@ class AudioFeatureExtraction(object):
             - spectral_flatness: array
                 The spectral flatness of the original audio signal.
         """
+        import librosa.feature.spectral as spectral
+
         extraction_kwargs = kwargs.get("extraction_kwargs", {})
         spectral_flatness = spectral.spectral_flatness(y=signal, **extraction_kwargs)
         if kwargs.get("time_series_first", True):
@@ -162,6 +200,8 @@ class AudioFeatureExtraction(object):
     @staticmethod
     def data_normalize(signal, sr, **kwargs):
         """To normalize audio raw data to [-1, 1] """
+        import librosa.util
+
         signal_normalized = librosa.util.normalize(signal)
         return signal_normalized
 
