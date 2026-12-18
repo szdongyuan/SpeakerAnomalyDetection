@@ -450,11 +450,11 @@ def test_unjudged_station_keeps_internal_label_and_does_not_cancel_round(plc, ro
     c.poll_analysis_events()
     assert not c._result_state.records_for(day)
     rounds.assert_number(1)
-    assert [e['type'] for e in w.events] == ['forward_complete']
+    assert [e['type'] for e in w.events] == ['forward_complete', 'reverse_complete']
     assert not any(daily)
     rounds.service.events.append(last)
     c.poll_analysis_events()
-    assert [e['type'] for e in w.events] == ['forward_complete', 'plc_results']
+    assert [e['type'] for e in w.events] == ['forward_complete', 'reverse_complete', 'plc_error']
     results = w.events[-1]
     assert results['request_id'] == 'r1'
     assert [s['result'] for s in results['stations']] == ['OK', 'NG']
@@ -473,7 +473,7 @@ def test_unjudged_station_keeps_internal_label_and_does_not_cancel_round(plc, ro
     assert len(daily[-1]) == 4
     assert [record['result'] for record in daily[-1][-2:]] == ['OK', 'NG']
     assert [e['type'] for e in w.events] == [
-        'forward_complete', 'plc_results', 'forward_complete', 'plc_results']
+        'forward_complete', 'reverse_complete', 'plc_error', 'forward_complete', 'reverse_complete', 'plc_results']
     rounds.assert_number(3)
 
 
@@ -501,9 +501,10 @@ def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, fail
     if failure in ('abort', 'disconnect'):
         assert c._station_panel.get_station_data(1)['result'] != 'OK'
         assert not records
-        assert [e['type'] for e in w.events] == ['forward_complete']
+        assert [e['type'] for e in w.events] == ['forward_complete', 'reverse_complete']
         rounds.assert_number(1)
     else:
+        assert w.events[-1]['type'] == ('plc_error' if failure == 'missing_spl' else 'plc_results')
         station, = w.events[-1]['stations']
         assert station['result'] == station['reverse'] == ('NG' if failure == 'conflict' else 'OK')
         assert station['reverse_spl'] == (60. if failure == 'conflict' else None)
@@ -634,6 +635,8 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
         ack = receive(owner)
         assert ack['command'] == 'start_reverse' and ack['success']
         capture(w, 1)
+        done = receive(owner)
+        assert done['type'] == 'reverse_complete' and done['request_id'] == 'r1'
         w.complete(1)
         w.complete(0)
         send(owner, 'start_reverse')
@@ -656,7 +659,8 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
             rounds.service.events[-1] = result_event(task, failed=True)
         c.poll_analysis_events()
         results = receive(owner)
-        assert results['type'] == 'plc_results' and len(results['stations']) == count
+        assert results['type'] == ('plc_error' if failed_forward else 'plc_results')
+        assert results['round_id'] == done['round_id'] and len(results['stations']) == count
         assert results['stations'][-1]['result'] == ('NG' if failed_forward else 'OK')
         assert results['stations'][-1]['forward_spl'] == (None if failed_forward else 60.)
         assert results['stations'][-1]['reverse_spl'] == 60.

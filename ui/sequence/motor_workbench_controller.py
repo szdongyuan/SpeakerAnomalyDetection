@@ -367,6 +367,13 @@ class MotorWorkbenchController:
         self._condition_index = (attempt.condition_index + 1) % len(run.config.recording.context.conditions)
         if self._condition_index == 0:
             run.capture_done = True
+            # 采集完成立即通知上位机，存档和分析仍在进行。
+            if (self._plc_phase == 'reverse_running'
+                    and attempt.round_context.round_id == self._plc_round_id):
+                self._plc_phase = 'waiting_results'
+                if self.tcp_result_callback:
+                    self.tcp_result_callback({'type': 'reverse_complete', 'request_id': self._plc_request_id,
+                                              'round_id': attempt.round_context.round_id})
         elif self._plc_phase == 'forward_running':
             self._plc_phase = 'waiting_reverse'
             if self.tcp_result_callback:
@@ -845,8 +852,14 @@ class MotorWorkbenchController:
                 self._result_state.commit_round(context['round_id'])
                 self._plc_phase = 'idle'
                 self._plc_round_id = None
-                self.tcp_result_callback({'type': 'plc_results', 'request_id': self._plc_request_id,
-                                          'round_id': context['round_id'], 'stations': messages})
+                reply = {'type': 'plc_results', 'request_id': self._plc_request_id,
+                         'round_id': context['round_id'], 'stations': messages}
+                # 沿用分拣判定。缺少声压时保留有效方向，通知上位机标记缺项。
+                for item in messages:
+                    if item['forward_spl'] is None or item['reverse_spl'] is None:
+                        reply.update(type='plc_error', message=f"工位 {item['station']} 分析失败或结果不完整")
+                        break
+                self.tcp_result_callback(reply)
             return
         if error:
             self.tcp_result_callback({'type': 'analysis_failed', 'success': False,
@@ -1392,6 +1405,16 @@ class MotorWorkbenchController:
         return True, ''
 
     def plc_disconnected(self):
+        self.clear_plc_round()
+
+    @property
+    def plc_finishing(self):
+        """重新初始化时等待上一轮录音释放资源。"""
+        return (self._recording is not None and
+                (bool(self._recording_requests) or not self._recording.bridge.service.can_start_recording))
+
+    def clear_plc_round(self):
+        """断开或重新初始化时取消本轮，丢弃旧配置。"""
         if self._plc_phase not in ('idle', 'needs_init'):
             self._end_plc_round()
         self._plc_config = None
@@ -1723,9 +1746,6 @@ class MotorWorkbenchController:
         if attempt.plc and attempt.round_context.round_id != self._plc_round_id:
             return
         item = WorkbenchAnalysisInput(attempt.analysis_context, result)
-        if (self._plc_phase == 'reverse_running' and attempt.condition_index == 1
-                and attempt.round_context.round_id == self._plc_round_id):
-            self._plc_phase = 'waiting_results'
         if self._analysis_service is not None and not self._analysis_closing:
             # Submit before outward completion callbacks can start another round.
             self._submit_saved_recording(item, attempt.round_context)
