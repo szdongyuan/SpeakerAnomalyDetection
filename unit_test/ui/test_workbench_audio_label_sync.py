@@ -135,7 +135,7 @@ def persisted_recording(paired_recording_workbench, workbench, monkeypatch, tmp_
     assert bridge.pending == 0 and bridge._service.closed
 
 
-def test_plc_abort_keeps_saved_wavs_unlabelled_without_changing_previous_round(persisted_recording):
+def test_plc_disconnect_keeps_saved_wavs_unlabelled_without_changing_previous_round(persisted_recording):
     from unit_test.ui.test_plc_handoff import capture, spl_queue
 
     chain = persisted_recording
@@ -178,13 +178,13 @@ def test_plc_abort_keeps_saved_wavs_unlabelled_without_changing_previous_round(p
     assert sorted(row[5] for row in completed.values()) == ["NG"] * 2 + ["OK"] * 4
 
     w.identity.sample = "008"
-    record_pair(b"aborted")
+    record_pair(b"disconnected")
     before = chain.rows()
     saved = before.keys() - completed.keys()
     assert len(saved) == 6 and all(before[path][5] == "not_labeled" for path in saved)
     late = service.events.pop()
     controller.poll_analysis_events()
-    assert controller.plc_abort("same-id")[0]
+    controller.clear_plc_round()
     service.events.extend([late, late])
     controller.poll_analysis_events()
     wait_until(lambda: not chain.bridge.pending)
@@ -195,7 +195,7 @@ def test_plc_abort_keeps_saved_wavs_unlabelled_without_changing_previous_round(p
     for batch in service.submissions[-2:]:
         for task in batch["tasks"]:
             wav = Path(task["wav_path"])
-            assert wav.parent.name == "not_labeled" and wav.read_bytes() == b"aborted"
+            assert wav.parent.name == "not_labeled" and wav.read_bytes() == b"disconnected"
 
 
 def assert_committed_labels(chain, before, expected):

@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+import pytest
 from PyQt5.QtNetwork import QTcpSocket
 
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
@@ -48,6 +49,7 @@ def test_invalid_unicode_does_not_interrupt_following_commands(qt_app):
     client = Client()
     dialog._clients[client] = bytearray()
     dialog.set_plc_controller(SimpleNamespace(
+        set_plc_initializing=lambda active: None,
         plc_initialize=lambda: (True, ''), plc_station_count=lambda: 1,
         plc_requires_initialization=lambda: False,
     ))
@@ -66,6 +68,7 @@ def test_plc_commands_preserve_sn_and_owner(qt_app):
     dialog = TcpServiceDialog()
     calls = []
     controller = SimpleNamespace(
+        set_plc_initializing=lambda active: None,
         plc_initialize=lambda: (True, ''),
         plc_requires_initialization=lambda: False,
         plc_station_count=lambda: 4,
@@ -83,7 +86,7 @@ def test_plc_commands_preserve_sn_and_owner(qt_app):
     assert send({'type': 'start_forward', 'request_id': 'r', 'sn_codes': ['1', '2', '3', '4']})['success']
     assert calls[-1] == ('forward', 'r', ('1', '2', '3', '4'))
     assert send({'type': 'start_reverse', 'request_id': 'r'})['success']
-    assert not send({'type': 'abort', 'request_id': 'r'})['success']
+    assert not send({'type': 'unknown', 'request_id': 'r'})['success']
     assert calls[-1][0] == 'reverse'
     client.deleteLater = lambda: None
     dialog._disconnect(client)
@@ -109,6 +112,7 @@ def test_reinitialize_replaces_pending_request(qt_app):
     dialog._plc_owner = client
     calls = []
     ctrl = SimpleNamespace(plc_finishing=True, plc_station_count=lambda: 1,
+                           set_plc_initializing=lambda active: None,
                            clear_plc_round=lambda: calls.append('clear'),
                            plc_initialize=lambda: (calls.append('init') or (True, '')))
     dialog.set_plc_controller(ctrl)
@@ -120,3 +124,41 @@ def test_reinitialize_replaces_pending_request(qt_app):
     assert calls == ['clear', 'clear', 'init']
     assert client.flushed == [1]
     assert client.output[-1]['request_id'] == 'new'
+
+
+@pytest.mark.parametrize("released_late", [False, True])
+def test_owner_reinitialization_wait_is_exclusive_and_bounded(qt_app, monkeypatch, released_late):
+    from ui.sequence import tcp_service_dialog
+
+    now = 10.0
+    monkeypatch.setattr(tcp_service_dialog, 'time', SimpleNamespace(monotonic=lambda: now))
+    dialog = TcpServiceDialog()
+    first, other = Client(), Client()
+    dialog._clients = {first: bytearray(), other: bytearray()}
+    dialog._plc_owner = first
+    locks = []
+    ctrl = SimpleNamespace(plc_finishing=True, set_plc_initializing=locks.append, clear_plc_round=lambda: None,
+                           plc_initialize=lambda: (True, ''), plc_station_count=lambda: 2)
+    dialog.set_plc_controller(ctrl)
+    dialog._handle_plc_command(first, dict(type='initialize', request_id='first'))
+    dialog._handle_plc_command(other, dict(type='initialize', request_id='other'))
+    assert not other.output[-1]['success'] and dialog._plc_owner is first
+    now += 4.99
+    dialog._handle_plc_command(first, dict(type='initialize', request_id='first'))
+    dialog._resume_plc_command()
+    assert not first.output and locks == [True]
+    now = 15.0
+    if released_late:
+        # A delayed Qt timer sees an available device after the deadline.
+        now += 0.012
+        ctrl.plc_finishing = False
+    dialog._resume_plc_command()
+    assert locks == [True, False] and not dialog._plc_timer.isActive()
+    reply, = first.output
+    assert not reply['success'] and '超时' in reply['message']
+    assert reply['request_id'] == 'first' and 'station_count' not in reply
+    ctrl.plc_finishing = False
+    dialog._resume_plc_command()
+    assert len(first.output) == 1 and dialog._plc_owner is first
+    dialog._handle_plc_command(first, dict(type='initialize', request_id='retry'))
+    assert first.output[-1]['success'] and dialog._plc_owner is first

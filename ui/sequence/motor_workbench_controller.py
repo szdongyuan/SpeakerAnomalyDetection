@@ -235,6 +235,7 @@ class MotorWorkbenchController:
         self.tcp_result_callback = None
         self._pending_reverse_ack = False
         self._plc_config: WorkbenchConfiguration | None = None
+        self._plc_initializing = False
         self._plc_phase = 'idle'
         self._plc_request_id = None
         self._plc_round_id = None
@@ -1245,7 +1246,9 @@ class MotorWorkbenchController:
             snapshot, detail = self._recording_admission(for_display=True)
             if not round_ready:
                 snapshot, detail = None, self._round_error
-            if self._plc_config is not None:
+            if self._plc_initializing:
+                snapshot, detail = None, tr("PLC 控制中，手动启动已禁用。")
+            elif self._plc_config is not None:
                 snapshot = None
                 detail = tr("PLC 控制中，手动启动已禁用。")
                 if self.plc_requires_initialization():
@@ -1283,10 +1286,10 @@ class MotorWorkbenchController:
     def start_recording(self) -> None:
         """Handle operator starts, including the plot warning and timed full cycle."""
         if (self._recording is None or self.recording_busy or self._confirming_plot_warning
-                or self._plc_config is not None):
+                or self._plc_initializing or self._plc_config is not None):
             return
         self._poll_ai_check()
-        if not self._confirm_plot_start() or self._plc_config is not None:
+        if not self._confirm_plot_start() or self._plc_initializing or self._plc_config is not None:
             return
         config = self._applied_config
         if config is not None and config.recording.context.execution.mode == "full_cycle":
@@ -1509,14 +1512,10 @@ class MotorWorkbenchController:
         self._plc_request_id = None
         self.refresh_recording_state()
 
-    def plc_abort(self, request_id):
-        if self._plc_phase in ('idle', 'needs_init') or self._plc_request_id != request_id:
-            return False, '没有匹配的 PLC 测试轮次'
-        self._end_plc_round()
-        return True, ''
-
-    def plc_disconnected(self):
-        self.clear_plc_round()
+    def set_plc_initializing(self, initializing: bool) -> None:
+        """Keep manual starts locked while the TCP service waits for the previous recording."""
+        self._plc_initializing = initializing
+        self.refresh_recording_state()
 
     @property
     def plc_finishing(self):
@@ -1699,7 +1698,7 @@ class MotorWorkbenchController:
             )
 
     def _can_update_recording_plot(self, attempt: _InFlightRecording) -> bool:
-        # PLC abort keeps the request for cleanup while Qt may still deliver started.
+        # Cancelled PLC requests remain until cleanup, even if Qt delivers started late.
         run = self._full_cycle
         return not attempt.plc or (run is not None and attempt.execution_token == run.token)
 

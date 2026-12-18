@@ -1716,6 +1716,77 @@ def _cancel_test_capture(window, requests):
     _wait_for_qt(window.sequence_window.player_btn.isEnabled)
 
 
+@pytest.mark.parametrize("connection", ["same", "reconnect", "disconnect_while_waiting"])
+def test_plc_initialize_locks_manual_start_until_reply(daily_round_window, config_files, connection):
+    _configure_plc_product(config_files)
+    window = daily_round_window.window
+    window.on_workbench_configuration_committed()
+    controller = window.workbench_controller
+    service = controller._recording.bridge.service
+    service.cancel = Mock()
+    button = window.sequence_window.player_btn
+    _wait_for_qt(button.isEnabled)
+    tcp = window.sequence_window.toolsbar.tcp_dialog
+    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+
+    def connect():
+        client = QTcpSocket()
+        client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
+        assert client.waitForConnected(2000)
+        return client
+
+    client = connect()
+    try:
+        assert _start_plc_forward(client)["success"]
+        request, callbacks = daily_round_window.requests[0]
+        if connection == "reconnect":
+            client.abort()
+            _wait_for_qt(lambda: tcp._plc_owner is None)
+            client = connect()
+            reply = plc_command(client, _wait_for_qt, "initialize", "new")
+            assert not reply["success"] and reply["message"] == "测试或收尾尚未完成"
+            assert not tcp._plc_timer.isActive() and tcp._plc_owner is None
+            callbacks.cancelled(SimpleNamespace(request=request), RecordingCancelled(
+                request.request_id, request.path, 0, 0))
+            _wait_for_qt(button.isEnabled)
+            assert plc_command(client, _wait_for_qt, "initialize", "retry")["success"]
+            return
+        client.write(b'{"type":"initialize","request_id":"reset"}\n')
+        client.flush()
+        _wait_for_qt(tcp._plc_timer.isActive)
+        service.cancel.assert_called_once_with(request.request_id)
+        assert not client.canReadLine()
+        if connection == "disconnect_while_waiting":
+            client.abort()
+            _wait_for_qt(lambda: not tcp._plc_timer.isActive())
+        # Deliver the old terminal while the service still owns the device.
+        service.can_start_recording = False
+        callbacks.cancelled(SimpleNamespace(request=request), RecordingCancelled(
+            request.request_id, request.path, 0, 0))
+        assert not button.isEnabled()
+        service.can_start_recording = True
+        controller.refresh_recording_state()
+        if connection == "disconnect_while_waiting":
+            tcp._resume_plc_command()
+            assert button.isEnabled() and tcp._plc_owner is None
+            return
+        # The next timer tick has not yet acknowledged initialization.
+        assert not button.isEnabled()
+        button.click()
+        controller.start_recording()
+        assert len(daily_round_window.requests) == 1
+        _wait_for_qt(client.canReadLine)
+        assert json.loads(bytes(client.readLine())) == dict(
+            type="plc_ack", command="initialize", request_id="reset",
+            success=True, message="", station_count=2)
+        tcp._resume_plc_command()
+        assert not client.canReadLine() and not button.isEnabled()
+        assert tcp._plc_owner is not None and not tcp._plc_timer.isActive()
+    finally:
+        client.abort()
+        tcp.stop_service()
+
+
 @pytest.mark.parametrize("start_during_confirm", [False, True])
 def test_audio_manager_respects_plc_start_before_and_after_confirmation(
         daily_round_window, config_files, monkeypatch, start_during_confirm):
