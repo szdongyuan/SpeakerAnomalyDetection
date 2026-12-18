@@ -277,7 +277,10 @@ class CurveRenderer:
                 curve.record_role = role
                 content.curves.append(curve)
                 owned.append(curve)
-                _legend_entry(entries, seen, raw, curve.opts['pen'])
+                if panel.key == 'specific_loudness_profile' and role == 'upper':
+                    entries.append((f"CH{raw['wav_channel']} " + tr("参考限值"), curve.opts['pen']))
+                else:
+                    _legend_entry(entries, seen, raw, curve.opts['pen'])
         legend.set_entries(entries)
 
         if (panel.metadata or {}).get('zero_based'):
@@ -410,6 +413,8 @@ class HeatmapRenderer:
         plot.setRange(xRange=(x_edges[0], x_edges[-1]), yRange=(y_edges[0], y_edges[-1]), padding=0)
         bar = pg.ColorBarItem(values=levels, colorMap=settings['colormap'], interactive=False, width=12)
         bar.axis.setLabel(tr(panel.value_label or panel.value_unit))
+        if panel.key == 'Spec':
+            bar.setToolTip(tr('变换幅度（dB re 20 µPa）。颜色范围仅用于显示，不代表判定限值。'))
         bar.axis.setTextPen('#64748b')
         bar.setImageItem([], insert_in=plot)
         content.colorbars.append(bar)

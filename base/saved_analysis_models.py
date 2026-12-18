@@ -26,6 +26,13 @@ class SavedArtifactDescriptor:
 
 
 @dataclass(frozen=True)
+class SavedLoudnessProfile:
+    mode: str
+    reference_curve: str = ""
+    fixed_limit: str = ""
+
+
+@dataclass(frozen=True)
 class SavedMetric:
     channel_id: str
     channel_label: str
@@ -40,6 +47,7 @@ class SavedMetric:
     judgement_scope: str = ""
     source_path: str = ""
     limit_metric: str = ""
+    loudness_profile: SavedLoudnessProfile | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -58,6 +66,7 @@ class SavedCurve:
     upper: np.ndarray | None = None
     limit_unit: str = ""
     source_path: str = ""
+    contributions_csones: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -70,7 +79,7 @@ class SavedFileResult:
     @property
     def array_bytes(self):
         arrays = {id(a): a for curve in self.curves
-                  for a in (curve.x, curve.y, curve.lower, curve.upper) if a is not None}
+                  for a in (curve.x, curve.y, curve.lower, curve.upper, curve.contributions_csones) if a is not None}
         return sum(a.nbytes for a in arrays.values())
 
 
