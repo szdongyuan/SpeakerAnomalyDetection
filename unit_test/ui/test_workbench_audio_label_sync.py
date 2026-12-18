@@ -27,7 +27,7 @@ from base.workbench_recording_archive import WorkbenchRecordingArchive
 from base.workbench_recording_protocol import (
     StationWav, StationWavChannel, WorkbenchRecordingCompletion,
 )
-from base.workbench_recording_relocation import WorkbenchRecordingRelocation
+from base.workbench_recording_relocation import WavRelocation, WorkbenchRecordingRelocation
 from base.workbench_summary_store import WorkbenchSummaryStateError, WorkbenchSummaryStore
 from base.workbench_wav_details_store import WorkbenchWavDetailsStore
 from ui.audio_label_sync_bridge import AudioLabelSyncBridge
@@ -133,6 +133,69 @@ def persisted_recording(paired_recording_workbench, workbench, monkeypatch, tmp_
     bridge.begin_shutdown()
     wait_until(lambda: bridge.is_closed)
     assert bridge.pending == 0 and bridge._service.closed
+
+
+def test_plc_abort_keeps_saved_wavs_unlabelled_without_changing_previous_round(persisted_recording):
+    from unit_test.ui.test_plc_handoff import capture, spl_queue
+
+    chain = persisted_recording
+    w, controller = chain.w, chain.controller
+    w.repository.result = configuration_with(w.config, test_queues={"queue-a": spl_queue()})
+    controller.refresh_configuration()
+    controller.bind_recording(replace(controller._recording, read_station_sn_codes=lambda: ("A", "B", "C", "")))
+    service = AnalysisServiceStub()
+    chain.activate(service)
+    replies, moves = [], []
+    controller.tcp_result_callback = replies.append
+    chain.bridge.relocation_ready.connect(
+        lambda update, job: moves.append(WavRelocation.from_label(update, job.record_key))
+    )
+    assert controller.plc_initialize()[0]
+
+    def record_pair(content):
+        for direction in ("forward", "reverse"):
+            assert controller.plc_start(direction, "same-id")[0]
+            capture(w, -1)
+            group = w.requests[-1].station_group
+            folder = Path(group.final_path)
+            assert folder.name == "not_labeled"
+            folder.mkdir(parents=True, exist_ok=True)
+            for station in group.stations:
+                (folder / station.filename).write_bytes(content)
+            w.complete()
+            for task, label in zip(service.submissions[-1]["tasks"], ("OK", "NG", "OK"), strict=True):
+                service.events.append(result_event(task, [instance(judgement=label, metrics={"overall_spl": 70.0})]))
+
+    record_pair(b"completed")
+    controller.poll_analysis_events()
+    assert replies[-1]["type"] == "plc_results"
+    wait_until(lambda: not chain.bridge.pending)
+    assert len(moves) == 6
+    repository = WorkbenchRecordingRelocation(model_consts.DATABASE_PATH)
+    for job in moves:
+        controller.apply_wav_relocation(repository.relocate(job))
+    completed = chain.rows()
+    assert sorted(row[5] for row in completed.values()) == ["NG"] * 2 + ["OK"] * 4
+
+    w.identity.sample = "008"
+    record_pair(b"aborted")
+    before = chain.rows()
+    saved = before.keys() - completed.keys()
+    assert len(saved) == 6 and all(before[path][5] == "not_labeled" for path in saved)
+    late = service.events.pop()
+    controller.poll_analysis_events()
+    assert controller.plc_abort("same-id")[0]
+    service.events.extend([late, late])
+    controller.poll_analysis_events()
+    wait_until(lambda: not chain.bridge.pending)
+    assert not chain.failed and len(moves) == 6
+    assert chain.rows() == before
+    assert {path: before[path] for path in completed} == completed
+    assert all(job.target.read_bytes() == b"completed" for job in moves)
+    for batch in service.submissions[-2:]:
+        for task in batch["tasks"]:
+            wav = Path(task["wav_path"])
+            assert wav.parent.name == "not_labeled" and wav.read_bytes() == b"aborted"
 
 
 def assert_committed_labels(chain, before, expected):

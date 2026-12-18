@@ -46,6 +46,7 @@ from ui.video_controller import VideoController
 from unit_test.base.recording_process_fakes import generated_audio
 from unit_test.base.test_motor_workbench_config import acquisition, config_files, write_json
 from unit_test.base.vkinging_fakes import device_info
+from unit_test.ui.test_plc_tcp_service import plc_command
 from unit_test.ui.test_workbench_recording_startup import startup
 
 
@@ -1690,9 +1691,36 @@ def daily_round_window(startup, config_files, tmp_path, monkeypatch):
                            start=start, finish=finish, record=record, deliver=deliver)
 
 
+def _configure_plc_product(files):
+    product = json.loads(files["product"].read_text(encoding="utf-8"))
+    product["conditions"][1]["applicable_station_ids"] = ["s1", "s2"]
+    write_json(files["product"], product)
+    for key in ("shared", "empty"):
+        queue = json.loads(files[key].read_text(encoding="utf-8"))
+        queue[0]["seq1"]["analysis_list"]["声压级"].update(limit_checked=True, limit_metric="overall_spl")
+        write_json(files[key], queue)
+
+
+def _start_plc_forward(client):
+    reply = plc_command(client, _wait_for_qt, 'initialize', 'init')
+    if not reply['success']:
+        return reply
+    return plc_command(client, _wait_for_qt, 'start_forward', 'r1', sn_codes=['111', '222', '', ''])
+
+
+def _cancel_test_capture(window, requests):
+    request, callbacks = requests[-1]
+    callbacks.cancelled(SimpleNamespace(request=request), RecordingCancelled(
+        request.request_id, request.path, 0, 0))
+    window.sequence_window.toolsbar.tcp_dialog.stop_service()
+    _wait_for_qt(window.sequence_window.player_btn.isEnabled)
+
+
 @pytest.mark.parametrize("start_during_confirm", [False, True])
 def test_audio_manager_respects_plc_start_before_and_after_confirmation(
-        daily_round_window, monkeypatch, start_during_confirm):
+        daily_round_window, config_files, monkeypatch, start_during_confirm):
+    _configure_plc_product(config_files)
+    daily_round_window.window.on_workbench_configuration_committed()
     r, window = daily_round_window, daily_round_window.window
     button = window.sequence_window.player_btn
     _wait_for_qt(lambda: button.isEnabled() and window.function_audio_manager.isEnabled())
@@ -1702,18 +1730,12 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
     client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
     assert client.waitForConnected(2000)
 
-    def send_start():
-        client.write(b'true\n')
-        client.flush()
-        _wait_for_qt(client.canReadLine)
-        return json.loads(bytes(client.readLine()))
-
     def execute():
         window._update_hardware_busy_state()
         assert not button.isEnabled()
         assert not window.function_audio_manager.isEnabled()
         window.workbench_controller.start_recording()
-        assert send_start()["success"] is False
+        assert _start_plc_forward(client)["success"] is False
         assert not r.requests
 
     def create(*args, **kwargs):
@@ -1723,7 +1745,7 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
     def confirm(parent, incomplete):
         assert button.isEnabled()
         if start_during_confirm:
-            assert send_start()["success"] is True
+            assert _start_plc_forward(client)["success"] is True
         return True
 
     factory = Mock(side_effect=create)
@@ -1736,14 +1758,14 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
         else:
             factory.assert_called_once()
             assert button.isEnabled() and window.function_audio_manager.isEnabled()
-            assert send_start()["success"] is True
+            assert _start_plc_forward(client)["success"] is True
         assert len(r.requests) == 1
         assert not window.function_audio_manager.isEnabled()
     finally:
+        if r.requests:
+            _cancel_test_capture(window, r.requests)
         client.abort()
         tcp.stop_service()
-        if r.requests:
-            r.deliver(window, r.finish(window))
 
 
 def test_audio_manager_failure_releases_admission(daily_round_window, monkeypatch):
@@ -1783,9 +1805,9 @@ def test_audio_manager_waits_for_analysis_then_warns_between_conditions(
     assert dialog.call_count == 2
 
 
-@pytest.mark.parametrize('with_codes', [False, True])
 def test_plc_skips_plot_prompt_without_acknowledging_for_operator(
-        daily_round_window, config_files, monkeypatch, with_codes):
+        daily_round_window, config_files, monkeypatch):
+    _configure_plc_product(config_files)
     from unit_test.base.workbench_plot_fixtures import template_layout
 
     r, window = daily_round_window, daily_round_window.window
@@ -1812,13 +1834,12 @@ def test_plc_skips_plot_prompt_without_acknowledging_for_operator(
     client = QTcpSocket()
     client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
     assert client.waitForConnected(2000)
-    if with_codes:
-        client.write(b'{"type":"station_sn_codes","sn_codes":["A","B","",""]}\n')
-    client.write(b'true\n')
-    client.flush()
-    _wait_for_qt(lambda: r.requests or prompts)
+    sequence.lineedit_s_or_n.setText("previous")
+    reply = _start_plc_forward(client)
+    assert reply['success'], reply
+    assert not sequence.lineedit_s_or_n.text()
     assert not prompts and len(r.requests) == 1
-    r.finish(window)
+    _cancel_test_capture(window, r.requests)
     sequence.player_btn.click()
     assert len(prompts) == 1 and '请统一频谱显示模式' in prompts[0]
     assert len(r.requests) == 1
@@ -2655,11 +2676,13 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
     monkeypatch.setattr(running_consts, "DEFAULT_DIR", str(tmp_path / "application"))
     old_root, new_root = tmp_path / "external" / "old", tmp_path / "external" / "new"
     product = _recording_program(startup, config_files, old_root, monkeypatch, device_name="fake recording device")
+    _configure_plc_product(config_files)
     from ui.sequence import motor_workbench_controller as controller_module
     now = datetime(2026, 11, 9, 23, 59, 59)
     monkeypatch.setattr(controller_module, "datetime", SimpleNamespace(now=lambda: now))
 
     archive_entered, release_archive = Event(), Event()
+    saved = []
     save_archive = WorkbenchRecordingArchive.save
 
     def save(archive, *args):
@@ -2667,6 +2690,7 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         if not release_archive.wait(12):
             raise TimeoutError("test did not release the archive writer")
         save_archive(archive, *args)
+        saved.append(args[0])
 
     monkeypatch.setattr(WorkbenchRecordingArchive, "save", save)
     service = RecordingService(
@@ -2704,13 +2728,19 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         client = QTcpSocket()
         client.connectToHost(QHostAddress.LocalHost, server.serverPort())
         assert client.waitForConnected(2000), client.errorString()
-        client.write(b'{"type":"station_sn_codes","sn_codes":["111","222","",""]}\ntrue\n')
-        client.flush()
+        reply = _start_plc_forward(client)
+        assert reply['success'], reply
         _wait_for_qt(finalizer_is_waiting)
         assert not button.isEnabled() and _icon_color(button, QIcon.Disabled) == pause_color
         assert not completions and _archive_row_count(startup.database_path) == 0
 
         now = datetime(2026, 11, 10, 0, 0, 1)
+        # A product change cancels active PLC acquisition. Hold the archive
+        # after publication to verify the saved identity across that change.
+        release_finalize.touch()
+        _wait_for_qt(archive_entered.is_set)
+        client.abort()
+        _wait_for_qt(lambda: sequence.toolsbar.tcp_dialog._plc_owner is None)
         _set_recording_identity(window, "M-03", "009")
         sequence.lineedit_s_or_n.clear()
         manager = ProductTestProjectConfigManager(
@@ -2727,9 +2757,6 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         window.on_workbench_configuration_committed()
         assert window.sequence_window.using_file_combobox.currentText() == "第二产品"
         assert not button.isEnabled() and _icon_color(button, QIcon.Disabled) == pause_color
-        release_finalize.touch()
-
-        _wait_for_qt(archive_entered.is_set)
         old_dir = old_root / "电机" / "audio" / "not_labeled"
         barcodes = {
             old_dir / f"2026-11-09_23-59-59-000_{station}_工况1_M-02_1_SN-{sn}.wav": sn
@@ -2741,9 +2768,11 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         assert not completions and _archive_row_count(startup.database_path) == 0
         release_archive.set()
 
-        _wait_for_qt(lambda: len(completions) == 1 and button.isEnabled())
+        _wait_for_qt(lambda: len(saved) == 1 and button.isEnabled())
+        # Disconnect cancels the PLC round, but the published WAVs remain archived.
+        assert not completions
         assert _icon_color(button) == play_color
-        first = completions[0]
+        first = saved[0]
         assert (first.project_id, first.condition_id) == ("motor", "c1")
         assert {Path(station.path) for station in first.stations} == old_paths
         expected_rows = {path.as_posix(): ("电机", sf.info(path).samplerate, "2026-11-09", "not_labeled", sn, None)
@@ -2751,8 +2780,8 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         assert _archive_rows(startup.database_path) == expected_rows
 
         QTest.mouseClick(button, Qt.LeftButton)
-        _wait_for_qt(lambda: len(completions) == 2 and button.isEnabled())
-        second = completions[1]
+        _wait_for_qt(lambda: len(completions) == 1 and button.isEnabled())
+        second = completions[0]
         assert (second.project_id, second.condition_id) == ("second", "c2")
         assert sequence.barcode_scanner_box.isChecked()
         new_path = new_root / "第二产品" / "audio" / "not_labeled" / "2026-11-10_00-00-01-000_工位2_工况2_M-03_1.wav"

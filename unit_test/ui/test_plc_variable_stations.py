@@ -28,7 +28,8 @@ def test_plc_result_uses_only_configured_stations(count):
                      condition_ids=conditions, stations=stations, product_code='', expected_analysis_keys=expected)
     controller = MotorWorkbenchController.__new__(MotorWorkbenchController)
     controller._result_state = state
-    controller._tcp_spl_values, controller._tcp_result_sent = {}, False
+    controller._tcp_spl_values = {}
+    controller._pending_plc_labels = []
     controller._plc_phase, controller._plc_request_id, controller._plc_round_id = 'waiting_results', 'cmd1', 'r1'
     sent = []
     controller.tcp_result_callback = sent.append

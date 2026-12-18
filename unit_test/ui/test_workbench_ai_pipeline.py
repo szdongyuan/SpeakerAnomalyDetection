@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PyQt5.QtGui import QColor
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QPushButton, QTableWidget
+from PyQt5.QtWidgets import QTableWidget
 from PyQt5.QtNetwork import QHostAddress, QTcpSocket
 import soundfile as sf
 
@@ -34,6 +34,8 @@ from ui.sequence.record_analysis_results import build_record_analysis_results
 from ui.ui_analysis_config.ai_config_dialog import AIConfigWindow
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
 from unit_test.ai_model_cases import make_package
+from unit_test.ui.test_plc_handoff import capture
+from unit_test.ui.test_plc_tcp_service import plc_command
 from unit_test.ui.test_motor_workbench_controller import (
     config, configuration_with, recording_workbench, workbench,
 )
@@ -224,14 +226,14 @@ def test_ai_and_spl_four_station_round(recording_workbench, workbench, tmp_path,
 
     w.controller.refresh_configuration()
     service = AnalysisService(model_root=tmp_path)
-    events, messages = [], []
+    events = []
     w.controller.bind_analysis_service(service, events.append)
     tcp, client = TcpServiceDialog(), QTcpSocket()
     assert tcp.server.listen(QHostAddress.LocalHost, 0)
     client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
-    start = QPushButton(tcp)
-    start.clicked.connect(lambda: w.controller.start_recording(from_plc=tcp.triggering_start))
-    tcp.set_start_button(start)
+    tcp.set_plc_controller(w.controller)
+    w.controller.bind_recording(replace(
+        w.controller._recording, read_station_sn_codes=lambda: tcp.active_station_sn_codes))
     w.controller.tcp_result_callback = tcp.publish_result
     labels = []
     w.controller.bind_audio_label_sync(labels.append)
@@ -243,12 +245,6 @@ def test_ai_and_spl_four_station_round(recording_workbench, workbench, tmp_path,
             w.controller.poll_analysis_events()
             QTest.qWait(20)
         assert predicate(), (service.station_states, w.states[-1], w.problems)
-
-    def plc_start():
-        client.write(b"true\n")
-        client.flush()
-        wait(client.canReadLine)
-        return json.loads(bytes(client.readLine()))
 
     try:
         wait(lambda: w.controller._ai_check is None and not w.controller._ai_issue and
@@ -268,15 +264,14 @@ def test_ai_and_spl_four_station_round(recording_workbench, workbench, tmp_path,
         assert not w.requests
         w.device.snapshot = original_device
         wait(lambda: not w.controller._ai_issue)
-        assert w.controller.plc_initialize()[0]
-        w.controller.plc_disconnected()
         assert not labels and not any(e["event_type"] == "task_result" for e in events)
+        assert plc_command(client, wait, 'initialize', 'init')['success']
         for index in range(2):
-            if legacy and index == 0:
-                assert w.states[-1][0]
-                w.controller.start_recording()
+            if index == 0:
+                reply = plc_command(client, wait, 'start_forward', 'r1', sn_codes=list('ABCD'))
             else:
-                assert plc_start()["success"] is True
+                reply = plc_command(client, wait, 'start_reverse', 'r1')
+            assert reply['success'], reply
             assert len(w.requests) == index + 1
             group = w.requests[-1].station_group
             Path(group.final_path).mkdir(parents=True, exist_ok=True)
@@ -290,16 +285,20 @@ def test_ai_and_spl_four_station_round(recording_workbench, workbench, tmp_path,
                 assert append_wav_calibration_metadata(wav, {"recorded_channels": [
                     {"wav_channel_index": j, "physical_input_channel": j, "calibrated": True,
                      "v2pa_factor": 1.0, "standard_spl": 94.0} for j in range(len(plan.channels))]})
+            capture(w, index)
+            wait(client.canReadLine)
+            done = json.loads(bytes(client.readLine()))
+            assert done['type'] == ('forward_complete' if index == 0 else 'reverse_complete')
+            assert done['request_id'] == 'r1'
             w.complete()
             receipt = [e["payload"] for e in events if e["event_type"] == "submission_result"][-1]
             assert receipt["accepted"], [i["message"] for i in receipt["issues"]]
 
-        def received():
-            while client.canReadLine():
-                messages.append(json.loads(bytes(client.readLine())))
-            return len(messages) == 4 or (messages and messages[-1]["type"] == "analysis_failed")
-
-        wait(received)
+        wait(client.canReadLine)
+        packet = json.loads(bytes(client.readLine()))
+        assert packet['type'] == 'plc_results' and packet['request_id'] == 'r1'
+        messages = packet['stations']
+        assert len(messages) == 4
         terminals = [e["payload"] for e in events if e["event_type"] == "task_result"]
         assert len(terminals) == len(labels) == 8
         assert sum(e["event_type"] == "judgement_ready" for e in events) == 8

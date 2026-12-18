@@ -44,6 +44,14 @@ class WorkbenchInputOpsMixin:
         self.bind_hw_signals()
         self.restore_scanner_checkbox_state()
 
+    def clear_displayed_sn(self):
+        """Discard pending scanner input along with the visible S/N, preserving scanner settings."""
+        self._barcode_debounce_timer.stop()
+        self._clear_barcode_capture()
+        self._last_committed_barcode = None
+        with QSignalBlocker(self.lineedit_s_or_n):
+            self.lineedit_s_or_n.clear()
+
     def _clear_barcode_capture(self):
         self._barcode_first_char_ts = None
         self._barcode_last_char_ts = None

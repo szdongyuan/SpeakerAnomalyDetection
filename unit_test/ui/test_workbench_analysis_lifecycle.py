@@ -20,7 +20,7 @@ from base.workbench_wav_details_store import (
     WorkbenchWavDetailsSnapshot, WorkbenchWavDetailsStateError, WorkbenchWavDetailsStore,
 )
 from unit_test.ui.test_motor_workbench_controller import (
-    config, workbench, configuration_with,
+    config, workbench, configuration_with, paired_recording_workbench, recording_workbench,
 )
 from unit_test.ui.test_workbench_recording_startup import startup, AnalysisServiceStub
 
@@ -53,6 +53,37 @@ def test_controller_syncs_only_after_activation_and_valid_load(workbench, config
     w.repository.result = None
     w.controller.refresh_configuration()
     assert service.sync_calls[-1] == ()
+
+
+def test_shutdown_drains_cancelled_plc_terminals_without_labelling(paired_recording_workbench):
+    from unit_test.ui.test_plc_handoff import capture, spl_queue
+    from unit_test.ui.test_workbench_result_state import instance
+    from unit_test.ui.test_workbench_result_sync import result_event
+
+    w = paired_recording_workbench
+    w.repository.result = configuration_with(w.config, test_queues={"queue-a": spl_queue()})
+    controller = w.controller
+    controller.refresh_configuration()
+    controller.bind_recording(replace(controller._recording, read_station_sn_codes=lambda: ("A", "B", "C", "")))
+    service = AnalysisServiceStub()
+    jobs = []
+    controller.bind_analysis_service(service, lambda _: None)
+    controller.activate_analysis()
+    controller.tcp_result_callback = Mock()
+    controller.bind_audio_label_sync(jobs.append)
+    assert controller.plc_initialize()[0]
+    assert controller.plc_start("forward", "r1")[0]
+    capture(w, -1)
+    w.complete()
+    first, *remaining = service.submissions[-1]["tasks"]
+    service.events.append(result_event(first, [instance()]))
+    controller.poll_analysis_events()
+    controller.stop_automatic_execution(finish_recording=True)
+    controller.begin_analysis_shutdown()
+    service.events.extend(result_event(task, [instance(judgement="NG")]) for task in remaining)
+    controller.poll_analysis_events()
+    assert not controller._analysis_tasks
+    assert not jobs
 
 
 def test_shutdown_prevents_late_activation_and_config_sync(workbench, config):

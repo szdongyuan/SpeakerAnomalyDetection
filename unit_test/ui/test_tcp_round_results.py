@@ -16,7 +16,10 @@ def run_round(*, failed=None, missing_spl=None, invalid_value=None):
     controller = MotorWorkbenchController.__new__(MotorWorkbenchController)
     controller._result_state = state
     controller._tcp_spl_values = {}
-    controller._tcp_result_sent = False
+    controller._pending_plc_labels = []
+    controller._plc_phase = 'waiting_results'
+    controller._plc_request_id = 'cmd1'
+    controller._plc_round_id = 'r1'
     sent = []
     controller.tcp_result_callback = sent.append
     for condition in ('reverse', 'forward'):
@@ -37,7 +40,10 @@ def run_round(*, failed=None, missing_spl=None, invalid_value=None):
             if (condition, station) != ('forward', '3'):
                 assert sent == []
     controller._publish_completed_tcp_round(context, payload)
-    return sent
+    result, = sent
+    expected_type = 'plc_error' if failed or missing_spl else 'plc_results'
+    assert (result['type'], result['request_id'], result['round_id']) == (expected_type, 'cmd1', 'r1')
+    return result['stations']
 
 
 def test_all_four_stations_finish_before_one_set_is_sent():
