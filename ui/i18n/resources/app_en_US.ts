@@ -2094,6 +2094,11 @@ Incomplete records were retained. Some files may already have been deleted; reso
       <location filename="../../product_test_project_config_dialog.py" line="305" />
     </message>
     <message>
+      <source>变换幅度（dB re 20 µPa）。颜色范围仅用于显示，不代表判定限值。</source>
+      <translation>Transform magnitude (dB re 20 µPa). The color range is for display only and does not indicate judgment limits.</translation>
+      <location filename="../../sequence/record_analysis_renderers.py" line="417" />
+    </message>
+    <message>
       <source>dB re 20 µPa，变换幅度；各工况使用相同颜色范围，不表示判定限值</source>
       <translation>dB re 20 µPa, transform magnitude. All conditions share the same color range; it does not indicate judgment limits.</translation>
       <location filename="../../sequence/condition_heatmap_cell.py" line="107" />
@@ -2478,6 +2483,11 @@ Scan again before recording.</translation>
       <location filename="../../ui_analysis_config/common_widgets.py" line="1498" />
     </message>
     <message>
+      <source>多通道:</source>
+      <translation>Channels:</translation>
+      <location filename="../../ui_analysis_config/common_widgets.py" line="973" />
+    </message>
+    <message>
       <source>通道:</source>
       <translation>Channel:</translation>
       <location filename="../../ui_analysis_config/common_widgets.py" line="910" />
@@ -2821,18 +2831,27 @@ Maximum instantaneous loudness: peak loudness must be within limits.</translatio
       <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="815" />
     </message>
     <message>
-      <source>算法参数</source>
+      <source>算法</source>
       <translation>Algorithm</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="907" />
+      <location filename="../../ui_analysis_config/sound_quality_config_dialog.py" line="111" />
+    </message>
+    <message>
+      <source>算法参数</source>
+      <translation>Algorithm Parameters</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="907" />
       <location filename="../../ui_analysis_config/sound_quality_config_dialog.py" line="111" />
     </message>
     <message>
       <source>显示设置</source>
-      <translation>Display</translation>
+      <translation>Display Settings</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="909" />
       <location filename="../../ui_analysis_config/sound_quality_config_dialog.py" line="167" />
     </message>
     <message>
       <source>判定阈值</source>
-      <translation>Limits</translation>
+      <translation>Judgment Thresholds</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="916" />
       <location filename="../../ui_analysis_config/sound_quality_config_dialog.py" line="170" />
     </message>
     <message>
@@ -6108,6 +6127,11 @@ lower={value2}, upper={value3}</translation>
       <location filename="../../product_test_project_config_dialog.py" line="265" />
     </message>
     <message>
+      <source>新端口{number}</source>
+      <translation>Station {number}</translation>
+      <location filename="../../product_test/station_selector.py" line="146" />
+    </message>
+    <message>
       <source>工位{value0}</source>
       <translation>Station {value0}</translation>
       <location filename="../../product_test/station_editor.py" line="106" />
@@ -7474,6 +7498,16 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <location filename="../../product_test/station_editor.py" line="217" />
     </message>
     <message>
+      <source>设备名称未提供</source>
+      <translation>Unnamed device</translation>
+      <location filename="../../product_test/station_editor.py" line="264" />
+    </message>
+    <message>
+      <source>设备不可用，请检查连接。</source>
+      <translation>Device unavailable. Check the connection.</translation>
+      <location filename="../../../base/recording_device_state.py" line="67" />
+    </message>
+    <message>
       <source>设备名称未保存</source>
       <translation>Device name not saved</translation>
       <location filename="../../product_test/station_editor.py" line="265" />
@@ -7506,6 +7540,11 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <source>请检查录音文件和数据库：{error}</source>
       <translation>Check the recordings and database. {error}</translation>
       <location filename="../../archive_audio_data_dialog.py" line="222" />
+    </message>
+    <message>
+      <source>WAV 第 {row} 通道</source>
+      <translation>WAV channel {row}</translation>
+      <location filename="../../product_test/station_editor.py" line="228" />
     </message>
     <message>
       <source>请选择硬件通道</source>
@@ -7795,6 +7834,41 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <source>曲线</source>
       <translation>Curve</translation>
       <location filename="../../../base/analysis/storage.py" line="146" />
+    </message>
+    <message>
+      <source>曲线口径未记录</source>
+      <translation>Profile mode not recorded</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="29" />
+    </message>
+    <message>
+      <source>参考曲线 {name}</source>
+      <translation>Reference curve {name}</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="32" />
+    </message>
+    <message>
+      <source>固定限值 {value} sone/Bark</source>
+      <translation>Fixed limit {value} sone/Bark</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="34" />
+    </message>
+    <message>
+      <source>参考限值未记录</source>
+      <translation>Reference limit not recorded</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="36" />
+    </message>
+    <message>
+      <source>超限计算未启用</source>
+      <translation>Exceedance calculation disabled</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="38" />
+    </message>
+    <message>
+      <source>超限总量未记录</source>
+      <translation>Total exceedance not recorded</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="41" />
+    </message>
+    <message>
+      <source>超限总量 {value} cSones</source>
+      <translation>Total exceedance {value} cSones</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="44" />
     </message>
     <message>
       <source>特征响度超限总量</source>
@@ -8094,6 +8168,21 @@ Eval: mixdown (default) or 1 ch</translation>
       <source>表头通道与文件名不一致</source>
       <translation>Channel in header does not match the file name</translation>
       <location filename="../../../base/saved_analysis_csv_reader.py" line="163" />
+    </message>
+    <message>
+      <source>特征响度曲线表头不匹配</source>
+      <translation>Specific loudness profile header mismatch</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="166" />
+    </message>
+    <message>
+      <source>参考限值与超限贡献量不匹配</source>
+      <translation>Reference limits and exceedance contributions do not match</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="212" />
+    </message>
+    <message>
+      <source>缺少测量列和判定信息</source>
+      <translation>Measurement columns and judgment information are missing</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="253" />
     </message>
     <message>
       <source>曲线缺少通道列</source>
@@ -9184,6 +9273,66 @@ Recording path not synced. Current WAV location: {path}</translation>
       <source>任务和 WAV 均未提供该通道的有效声压标定系数</source>
       <translation>No valid sound pressure calibration factor for this channel in the task or WAV file</translation>
       <location filename="../../../base/analysis/wav_input.py" line="72" />
+    </message>
+    <message>
+      <source>临界带率(Bark)</source>
+      <translation>Critical-band rate (Bark)</translation>
+    </message>
+    <message>
+      <source>参考限值</source>
+      <translation>Reference limit</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="132" />
+      <location filename="../../sequence/record_analysis_renderers.py" line="281" />
+    </message>
+    <message>
+      <source>超限部分</source>
+      <translation>Excess</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="137" />
+    </message>
+    <message>
+      <source>计算并保存超限总量（cSones），不参与 OK/NG 判定。</source>
+      <translation>Calculate and save total excess (cSones) without affecting OK/NG.</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="327" />
+    </message>
+    <message>
+      <source>限值方式</source>
+      <translation>Limit type</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="351" />
+    </message>
+    <message>
+      <source>参考曲线</source>
+      <translation>Reference curve</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="349" />
+    </message>
+    <message>
+      <source>参考曲线 (SSTS)</source>
+      <translation>Reference curve (SSTS)</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="336" />
+    </message>
+    <message>
+      <source>固定限值 T</source>
+      <translation>Fixed limit T</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="337" />
+    </message>
+    <message>
+      <source>特征响度固定限值必须大于 0。</source>
+      <translation>The fixed specific loudness limit must be greater than 0.</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="555" />
+    </message>
+    <message>
+      <source>在录音明细中显示此指标，并保存到波动度汇总 CSV。</source>
+      <translation>Show this metric in recording details and save it in the fluctuation summary CSV.</translation>
+      <location filename="../../ui_analysis_config/sound_quality_config_dialog.py" line="163" />
+    </message>
+    <message>
+      <source>固定限值 (sone/Bark)</source>
+      <translation>Fixed limit (sone/Bark)</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="350" />
+    </message>
+    <message>
+      <source>显示并保存 Bark 轴特征响度曲线，单位 sone/Bark。</source>
+      <translation>Show and save the specific loudness profile in sone/Bark along the Bark axis.</translation>
+      <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="267" />
     </message>
   </context>
 </TS>

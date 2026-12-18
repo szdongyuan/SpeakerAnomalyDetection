@@ -88,6 +88,11 @@ def _curve_panel(item, instance, channel_name, payload, *, key, kind='curve', me
         raise ValueError(mapped.detail or '没有有效曲线数值')
     series = tuple(dict(value, x=np.array(value['x'], dtype=float, copy=True),
                         y=np.array(value['y'], dtype=float, copy=True)) for value in mapped.series)
+    if key == 'specific_loudness_profile' and 'contributions_csones' in payload:
+        positive = np.asarray(payload['contributions_csones']) > 0
+        if positive.any():
+            main = series[0]
+            series += (dict(main, role='exceedance', y=np.where(positive, main['y'], np.nan)),)
     labels = payload.get('band_labels', ()) if kind == 'bands' else ()
     if not isinstance(labels, (list, tuple)) or (kind == 'bands' and len(labels) != series[0]['x'].size):
         raise ValueError('band_labels 必须与频段中心数量一致')
@@ -135,7 +140,10 @@ def _loudness_panels(item, instance, channel_name, payload):
             current = instance
         else:
             current = dict(instance, judgement_status=None)
-        metadata = {key: deepcopy(entry) for key, entry in value.items() if key not in ('x', 'y')}
+        if key == "specific_loudness_profile" and "reference" in value:
+            data["upper"] = value["reference"]
+        metadata = {name: deepcopy(entry) for name, entry in value.items()
+                    if name not in ('x', 'y', 'reference', 'contributions_csones')}
         panel, detail = _curve_panel(item, current, channel_name, data, key=key, metadata=metadata)
         panels.append(panel)
         if detail:
@@ -183,7 +191,7 @@ def _panels(item, instance, name):
         matrix = validate_spectrogram(payload)
         unit = _text(instance['metrics'].get('unit'), 'metrics.unit')
         panel = RecordAnalysisPanel(
-            'Spec', 'heatmap', 's', 'Hz', value_unit=unit,
+            'Spec', 'heatmap', 's', 'Hz', value_unit=unit, value_label='dB',
             heatmap=dict(x=matrix['time_s'], y=matrix['frequency_hz'], z=matrix['values_db']),
         )
         return (panel,), (), ''

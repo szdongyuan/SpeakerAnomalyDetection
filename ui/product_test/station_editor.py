@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
 )
 from ui.i18n import tr
 from ui.i18n.display import hardware_channel_label
+from ui.i18n.recording import recording_message
 from base.product_test.config_model import new_channel, resize_stations, SIGNAL_TYPES
 from consts.running_consts import DEFAULT_DIR
 from ui.product_test.station_selector import _PortSelectorBar, _PortTabScrollArea
@@ -145,7 +146,9 @@ class StationEditor(QWidget):
             self._set_cell_control(row, 2, signal)
             hardware = QComboBox()
             hardware.setView(QListView())
-            hardware.setStyleSheet(SELECTOR_STYLE + "QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }")
+            hardware.setStyleSheet(stylesheet(
+                SELECTOR_STYLE + "QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }"
+            ))
             self._populate_hardware(hardware, channel)
             hardware.activated[int].connect(
                 lambda _, c=channel, combo=hardware: self._set(c, "hardware_channel", combo.currentData().copy())
@@ -217,13 +220,13 @@ class StationEditor(QWidget):
         status = {"ready": tr("就绪"), "preparing": tr("正在准备"), "unavailable": tr("设备不可用"),
                   "unselected": tr("未选择输入设备"), "closed": tr("应用正在退出")}[state.status]
         self.current_device_label.setText(tr('当前录制设备：{device}（{status}）').format(device=state.device_name or '—', status=status))
-        self.current_device_label.setToolTip(state.detail)
+        self.current_device_label.setToolTip(recording_message(state.detail))
         affected = []
         reasons = set()
         for row, channel in enumerate(station["channels"], 1):
             reason = state.binding_status(channel["hardware_channel"])
             if reason:
-                affected.append(channel["channel_name"].strip() or f"WAV 第 {row} 通道")
+                affected.append(channel["channel_name"].strip() or tr("WAV 第 {row} 通道").format(row=row))
                 reasons.add(reason)
         self.hardware_hint.setVisible(bool(affected))
         if not affected:
@@ -253,7 +256,12 @@ class StationEditor(QWidget):
             combo.clear()
             combo.addItem(tr("请选择硬件通道"), {"device_ref": "", "physical_channel_index": 0})
             for entry in self._hardware_state.hardware_channels():
-                label = hardware_channel_label(entry["label"], entry["physical_channel_index"])
+                index = entry["physical_channel_index"]
+                if entry.get("device_name"):
+                    label = hardware_channel_label(entry["label"], index)
+                else:
+                    label = tr("{device} / 输入通道 {number}").format(
+                        device=tr("设备名称未提供"), number=index + 1)
                 combo.addItem(label, {key: value for key, value in entry.items() if key != "label"})
                 combo.setItemData(combo.count() - 1, label, Qt.ToolTipRole)
             hw = channel["hardware_channel"]

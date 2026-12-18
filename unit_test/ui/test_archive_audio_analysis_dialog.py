@@ -9,12 +9,13 @@ import pytest
 from PyQt5.QtCore import QPoint, QPointF, QTimer, Qt
 from PyQt5.QtGui import QColor, QImage, QWheelEvent
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QWidget
+from PyQt5.QtWidgets import QApplication, QLabel, QWidget
 
 from ui.archive_audio_analysis_dialog import ArchiveAudioAnalysisDialog
 from base.audio_analysis_result_source import SavedScalar
 from ui import audio_analysis_result_loader as loading
 from unit_test.base.test_audio_analysis_result_source import recording, write_csv
+from unit_test.ui.test_language_switching import language
 
 
 @pytest.fixture(scope="module")
@@ -385,3 +386,126 @@ def test_parent_destroyed_during_read_does_not_destroy_running_thread(qapp, tmp_
     finally:
         release.set()
         wait_until(lambda: bool(released))
+
+
+@pytest.mark.parametrize("include_mean", [False, True])
+def test_fluctuation_verdict_separate_from_selected_metrics(qapp, tmp_path, include_mean):
+    wav, _, data = recording(tmp_path)
+    header, values = (["平均波动度vacil"], ["0.1"]) if include_mean else ([], [])
+    write_csv(data / "波动度_波动度汇总.csv", [
+        ["通道", *header, "判定指标", "下限vacil", "上限vacil", "判定结果"],
+        ["CH1", *values, "f_max_vacil_hms", "", "0.2", "NG"],
+    ])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        wait_until(lambda: dialog.scalar_area.isVisible() and "NG" in dialog.scalar_label.text())
+        text = dialog.scalar_label.text()
+        assert "最大波动度" in text and ("平均波动度" in text) == include_mean
+        assert "数值不可用" not in text
+    finally:
+        close_view(dialog)
+
+
+def test_saved_loudness_profile_reference_and_time_curve(qapp, tmp_path):
+    wav, _, data = recording(tmp_path)
+    write_csv(data / "响度_CH1_曲线.csv", [["时间(s)", "响度sone"], [0, 2], [1, 3]])
+    write_csv(data / "响度_CH1_特征响度曲线.csv", [
+        ["临界带率(Bark)", "特征响度(sone/Bark)", "参考限值(sone/Bark)", "超限贡献量(cSones)"],
+        [.1, .3, .4, 0], [.2, .6, .4, 2],
+    ])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        wait_until(lambda: len(dialog.plot_view.plots) == 2)
+        saved = dialog.plot_view.result
+        assert not saved.issues and len(dialog.plot_view.limit_items) == 1
+        profile, = [curve for curve in saved.curves if curve.x_unit == "Bark"]
+        assert list(profile.contributions_csones) == [0, 2]
+        assert list(profile.upper) == [.4, .4]
+        assert not dialog.plot_view.findChildren(QLabel, "loudnessProfileSummary")
+    finally:
+        close_view(dialog)
+
+
+@pytest.mark.parametrize("locale,expected", [
+    ("zh_CN", ["稳态平均  |  参考曲线 Ref3  |  超限总量 182.56 cSones",
+               "最大响度时刻  |  固定限值 0.025 sone/Bark  |  超限总量 0.00 cSones"]),
+    ("en_US", ["Steady average  |  Reference curve Ref3  |  Total exceedance 182.56 cSones",
+               "Peak loudness instant  |  Fixed limit 0.025 sone/Bark  |  Total exceedance 0.00 cSones"]),
+])
+def test_saved_profile_summary_follows_channel(language, tmp_path, locale, expected):
+    language(locale)
+    wav, _, data = recording(tmp_path)
+    for channel in ("CH1", "CH2"):
+        write_csv(data / f"响度_{channel}_曲线.csv", [["时间(s)", "响度sone"], [0, 1], [1, 2]])
+        write_csv(data / f"响度_{channel}_特征响度曲线.csv", [
+            ["临界带率(Bark)", "特征响度(sone/Bark)", "参考限值(sone/Bark)", "超限贡献量(cSones)"],
+            [.1, .01, .025, 0], [.2, .02, .025, 0],
+        ])
+    write_csv(data / "响度_响度汇总.csv", [
+        ["通道", "稳态平均响度sone", "最大瞬态响度sone", "特征响度超限总量(cSones)",
+         "特征响度曲线口径", "参考限值类型", "参考曲线/固定限值"],
+        ["CH2", 1, 2, 0, "最大响度时刻", "固定限值(sone/Bark)", .025],
+        ["CH1", 1, 2, 182.55765, "稳态平均", "参考曲线", "ref3"],
+    ])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        view = dialog.plot_view
+        wait_until(lambda: dialog.channel_combo.count() == 2)
+        for channel, text in zip(("CH1", "CH2"), expected):
+            dialog.channel_combo.setCurrentIndex(dialog.channel_combo.findData(channel))
+            wait_until(lambda: view.result and view.result.channel_id == channel and len(view.plots) == 2)
+            label, = [w for w in view.findChildren(QLabel, "loudnessProfileSummary") if w.isVisible()]
+            assert label.text() == text
+            assert label.toolTip() == text
+            assert view.plots[0].geometry().bottom() < label.mapTo(view.widget(), QPoint()).y()
+            assert label.mapTo(view.widget(), QPoint()).y() < view.plots[1].y()
+    finally:
+        close_view(dialog)
+
+
+@pytest.mark.parametrize("locale,extra_header,values,expected", [
+    ("zh_CN", [], [], "稳态平均  |  超限计算未启用"),
+    ("en_US", [], [], "Steady average  |  Exceedance calculation disabled"),
+    ("en_US", ["特征响度超限总量(cSones)", "参考限值类型", "参考曲线/固定限值"],
+     ["", "参考曲线", "ref9"], "Steady average  |  Reference limit not recorded  |  Total exceedance not recorded"),
+])
+def test_saved_profile_only_summary(language, tmp_path, locale, extra_header, values, expected):
+    language(locale)
+    wav, _, data = recording(tmp_path)
+    write_csv(data / "响度_CH1_特征响度曲线.csv", [
+        ["临界带率(Bark)", "特征响度(sone/Bark)", "参考限值(sone/Bark)", "超限贡献量(cSones)"],
+        [.1, .01, "", ""], [.2, .02, "", ""],
+    ])
+    write_csv(data / "响度_响度汇总.csv", [
+        ["通道", "稳态平均响度sone", "最大瞬态响度sone", "特征响度曲线口径", *extra_header],
+        ["CH1", 1, 2, "稳态平均", *values],
+    ])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        view = dialog.plot_view
+        wait_until(lambda: len(view.plots) == 1)
+        label = view.findChild(QLabel, "loudnessProfileSummary")
+        assert label.isVisible() and label.text() == expected
+        view.clear_result()
+        assert not label.isVisible()
+        assert view.limits_check.isVisible()
+    finally:
+        close_view(dialog)
+
+
+@pytest.mark.parametrize("columns", [["平均波动度vacil"], ["平均波动度vacil", "最大波动度vacil"]])
+def test_compact_fluctuation_summary_without_judgement(qapp, tmp_path, columns):
+    wav, _, data = recording(tmp_path)
+    write_csv(data / "波动度_波动度汇总.csv", [["通道", *columns], ["CH1", *(["0.2"] * len(columns))]])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        wait_until(lambda: len(dialog.scalars) == len(columns))
+        text = table_text(dialog) if len(columns) == 1 else dialog.scalar_label.text()
+        assert "平均波动度" in text and "判定" not in text and "未记录" not in text
+    finally:
+        close_view(dialog)

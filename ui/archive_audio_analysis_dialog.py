@@ -500,7 +500,8 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             len(values) > 1 and any(value.segment_label for value in values)
             and len({(value.metric, value.unit) for value in values}) == 1
         )
-        single = len(values) == 1 and not values[0].segment_label
+        single = (len(values) == 1 and not values[0].segment_label and bool(values[0].metric)
+                  and not (values[0].unit == "vacil" and values[0].limit_metric))
         self.scalar_area.setVisible(bool(values) and not (segmented or single))
         self.scalar_table.setVisible(segmented or single)
         if segmented or single:
@@ -524,6 +525,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         lines = []
         summaries = {}
         for value in values:
+            if not value.metric:
+                summaries.setdefault((value.source_path, value.segment_label), value)
+                continue
             title = tr(value.metric)
             if value.segment_label:
                 title = f"{saved_segment(value.segment_label)} · {title}"

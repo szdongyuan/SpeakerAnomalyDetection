@@ -108,7 +108,7 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             self.field_combo.setToolTip(tr("声场影响计算结果，切换后应复核产品阈值。"))
             advanced_form.addRow(tr("声场："), self.field_combo)
             compute.setToolTip(tr('波动度区间至少需 {seconds:g} 秒。曲线与 F90 跳过前 {skip} 个输出点，短录音可能尚未达到稳态。').format(seconds=MIN_ANALYSIS_DURATION_S, skip=TRANSIENT_SKIP_SAMPLES))
-        self.add_semantic_section("compute", title=tr("算法参数"), widget=compute)
+        self.add_semantic_section("compute", title=tr("算法参数"), nav_title=tr("算法"), widget=compute)
         if self.analysis_type == "FLUC":
             self.add_semantic_section("advanced", title=tr("高级设置"), widget=advanced_settings)
             self.set_semantic_section_collapsed("advanced", True)
@@ -160,14 +160,15 @@ class SoundQualityConfigWindow(SemanticAnalysisConfigDialogBase):
             for key, label in self.spec["metrics"]:
                 checkbox = CheckBox(tr(label))
                 checkbox.setChecked(key in config["display_metrics"])
-                checkbox.setToolTip(tr("在单条录音的查看明细中显示此指标。"))
+                checkbox.setToolTip(tr("在录音明细中显示此指标，并保存到波动度汇总 CSV。"))
                 statistics_layout.addWidget(checkbox)
                 self.display_metric_checks[key] = checkbox
             container_layout.addWidget(statistics)
-            self.add_or_append_semantic_widget("display", statistics_container, title=tr("显示设置"))
+            self.add_semantic_section("display", title=tr("显示设置"), nav_title=tr("显示参数"),
+                                      widget=statistics_container)
         self.enable_curve_color_config(config, self.threshold_widget, per_channel=True)
         self.enable_plot_view_config(config, x_unit="s", y_unit=self.spec["unit"])
-        self.add_semantic_section("judgment", title=tr('判定阈值'), widget=judgment)
+        self.add_semantic_section("judgment", title=tr("判定阈值"), nav_title=tr("阈值"), widget=judgment)
         self.metric_combo.currentIndexChanged.connect(self._update_limits)
         self.limit_enabled.toggled.connect(self._update_limits)
         self._update_limits()
