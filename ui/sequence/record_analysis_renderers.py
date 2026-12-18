@@ -1,6 +1,7 @@
 """Native curve, frequency-band and matrix strategies; no computation or I/O."""
 
 from ui.i18n import tr
+from ui.i18n.analysis_results import analysis_detail
 from ui.appearance.typography import font_family, font_pixels
 from numbers import Real
 import re
@@ -69,7 +70,7 @@ class RecordAnalysisContent(QWidget):
         grid = QGridLayout(table)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(0)
-        headings = [tr('通道'), *(f'{tr(label)}（{unit}）' if unit else tr(label)
+        headings = [tr('通道'), *(tr(label) + tr('（{unit}）').format(unit=unit) if unit else tr(label)
                                   for label, unit in columns), tr('判定结果')]
         lines = [headings]
         for channel, values in rows:
@@ -374,7 +375,8 @@ class HeatmapRenderer:
             # Color interpretation requires Qt. Numeric/style settings can be
             # malformed independently of the mapped matrix. Preserve summaries
             # and other panels while exposing the bad display setting.
-            content.diagnostics.append(content.label(f'{panel.key} 内容不可用：{error}'))
+            content.diagnostics.append(content.label(
+                tr('{key} 内容不可用：{error}').format(key=panel.key, error=tr(str(error)))))
             return
         if levels is None:
             low, high = float(finite.min()), float(finite.max())
@@ -457,6 +459,11 @@ def _threshold_values(kind, basis, unit):
     return parts
 
 
+def _measurement_text(label, value, unit):
+    measurement = f'{value} {unit}'.rstrip()
+    return tr('{label}：{value}').format(label=tr(label), value=measurement)
+
+
 class RecordAnalysisRenderer:
     def __init__(self):
         self.strategies = {'curve': CurveRenderer(), 'bands': BandRenderer(), 'heatmap': HeatmapRenderer()}
@@ -475,7 +482,7 @@ class RecordAnalysisRenderer:
             metrics = channel.metrics or {}
             if result.analysis_type == "AI" and channel.judgement_status == "completed":
                 detail = prediction_detail(metrics, channel.channel_index)
-                content.summary_labels.append(content.label(detail))
+                content.summary_labels.append(content.label(analysis_detail(detail)))
             fallback_unit = channel.panels[0].y_unit if channel.panels else ''
             unit = _display_unit(result.analysis_type, metrics, metrics.get('unit') or fallback_unit, parameters)
             values = []
@@ -507,12 +514,12 @@ class RecordAnalysisRenderer:
                     (label, unit): value for label, value, unit in (*cards, *values)}))
             else:
                 if values:
-                    text = '  ·  '.join(f'{label}：{value} {unit}'.rstrip() for label, value, unit in values)
+                    text = '  ·  '.join(_measurement_text(*value) for value in values)
                     content.summary_labels.append(content.label(text))
                 for label, value, unit in cards:
-                    content.card_labels.append(content.label(f'{label}：{value} {unit}'.rstrip()))
+                    content.card_labels.append(content.label(_measurement_text(label, value, unit)))
             if channel.diagnostic:
-                content.diagnostics.append(content.label(channel.diagnostic))
+                content.diagnostics.append(content.label(analysis_detail(channel.diagnostic)))
         if channel_rows:
             content.show_channel_summary(channel_rows)
         grouped = {}
@@ -537,7 +544,7 @@ class RecordAnalysisRenderer:
             for widget in content.plots:
                 widget.setMinimumHeight(360)
         if not grouped and not content.card_labels and not content.summary_labels and not content.diagnostics:
-            content.diagnostics.append(content.label(result.diagnostic or result.status or '结果不可用'))
+            content.diagnostics.append(content.label(analysis_detail(result.diagnostic or result.status or '结果不可用')))
         if not content.plots:
             content.content_layout.addStretch(1)
         return content

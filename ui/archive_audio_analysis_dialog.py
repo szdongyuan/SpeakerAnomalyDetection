@@ -1,6 +1,7 @@
 """Read-only view of saved CSV curves, summaries and historical images."""
 
 from ui.i18n import tr
+from ui.i18n.saved_analysis import saved_condition, saved_item_name, saved_message, saved_segment
 from ui.appearance.typography import stylesheet
 from pathlib import Path
 
@@ -338,7 +339,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.limits_check.hide()
 
     def _show_issues(self, issues):
-        issues = tuple(dict.fromkeys(issues))
+        issues = tuple(saved_message(issue) for issue in dict.fromkeys(issues))
         self.issue_label.setText(issues[0] + (tr('（共{value0}项，悬停查看）').format(value0=len(issues)) if len(issues) > 1 else "") if issues else "")
         self.issue_label.setToolTip("\n".join(issues))
         self.issue_label.setVisible(bool(issues))
@@ -348,19 +349,20 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             return
         if kind == "discover":
             if error:
-                self._show_status(tr('结果读取失败：{value0}').format(value0=error))
+                self._show_status(tr('结果读取失败：{value0}').format(value0=saved_message(error)))
                 return
             self.results = result
             self.folder_button.setEnabled(bool(result.directories))
             if not result.items:
                 self._show_issues(())
-                self._show_status(result.issues[0] if result.issues else tr('暂无已保存的分析结果'))
-                self.status_label.setToolTip("\n".join(result.issues))
+                issues = [saved_message(issue) for issue in result.issues]
+                self._show_status(issues[0] if issues else tr('暂无已保存的分析结果'))
+                self.status_label.setToolTip("\n".join(issues))
                 return
             self._show_issues(result.issues)
             self.item_combo.blockSignals(True)
             for item in result.items:
-                self.item_combo.addItem(item.name, item)
+                self.item_combo.addItem(saved_item_name(item.name, item.analysis_type), item)
             self.item_combo.blockSignals(False)
             self.item_combo.setEnabled(len(result.items) > 1)
             self._item_changed()
@@ -375,7 +377,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self._show_selected_source()
         elif kind == "image":
             if error:
-                self._show_status(error)
+                self._show_status(saved_message(error))
             else:
                 self.stack.setCurrentWidget(self.image_view)
                 self.image_view.set_image(result)
@@ -391,7 +393,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.channel_combo.blockSignals(True)
         self.channel_combo.clear()
         for channel, label in channels or (("", "未记录通道"),):
-            self.channel_combo.addItem(label, channel)
+            self.channel_combo.addItem(tr("未记录通道") if label == "未记录通道" else label, channel)
         preferred = self.channel_combo.findData(self._preferred_channel)
         if preferred >= 0:
             self.channel_combo.setCurrentIndex(preferred)
@@ -412,7 +414,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.plot_view.set_limits_visible(visible)
         self._style_context, self._plot_style = context, style
         note = item.style_note if style is not None or item.plot_style is None else '当前配置未匹配此 WAV 通道，使用默认绘图样式'
-        self.limits_check.setToolTip(note)
+        self.limits_check.setToolTip(saved_message(note))
         self.images = tuple(image for image in item.images if image.channel_id == channel)
         self.image_index = 0
         self._selection = None
@@ -475,12 +477,13 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.limits_check.show()
             self.limits_check.setEnabled(bool(self.plot_view.limit_items))
         else:
-            self._show_status(self._selection_error or (tr("未保存可用曲线，请查看读取提示") if self.scalar_issues else tr("未保存曲线")))
+            fallback = tr("未保存可用曲线，请查看读取提示") if self.scalar_issues else tr("未保存曲线")
+            self._show_status(saved_message(self._selection_error) or fallback)
 
     @staticmethod
     def _display_scalar_value(value):
         if value.value == "数值不可用":
-            return value.value
+            return tr("数值不可用")
         analysis_type = "FLUC" if value.unit == "vacil" else ""
         return format_analysis_measurement(float(value.value), analysis_type)
 
@@ -488,9 +491,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         if values and getattr(values[0], "judgement_scope", "") == "AI 判定":
             self.scalar_area.hide()
             self.scalar_table.hide()
-            self.ai_table.set_summary([AI_HEADER, self._ai_summary_row(values)], horizontal=True)
+            self.ai_table.set_summary([tuple(map(tr, AI_HEADER)), self._ai_summary_row(values)], horizontal=True)
             reason = next((v.value for v in values if v.metric == "错误原因"), "")
-            self.ai_error.setText(reason)
+            self.ai_error.setText(saved_message(reason))
             self.ai_error.setVisible(bool(reason))
             return
         segmented = (
@@ -514,21 +517,24 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         score, condition = "—", "—"
         if "分数" in fields:
             score, condition = archived_score_and_condition(fields["分数"], fields["通过条件"])
-        return (values[0].channel_id, values[0].judgement or "未判定",
-                fields.get("模型名称", "—"), score, condition)
+        return (values[0].channel_id, values[0].judgement or tr("未判定"),
+                fields.get("模型名称", "—"), score, saved_condition(condition))
 
     def _scalar_lines(self, values):
         lines = []
         summaries = {}
         for value in values:
-            title = f"{value.segment_label} · {value.metric}" if value.segment_label else value.metric
+            title = tr(value.metric)
+            if value.segment_label:
+                title = f"{saved_segment(value.segment_label)} · {title}"
             display_value = self._display_scalar_value(value)
-            text = f"{title}：{display_value} {value.unit or '单位未记录'}"
+            text = tr("{label}：{value}").format(label=title, value=display_value)
+            text += " " + (value.unit or tr("单位未记录"))
             scope = getattr(value, 'judgement_scope', '')
             if scope:
                 summaries.setdefault((value.source_path, value.segment_label), value)
             elif value.judgement != '未启用':
-                text += f"  {value.judgement or '未记录'}"
+                text += "  " + tr(value.judgement or "未记录")
             lines.append(text)
         metric_names = {'curve_y': '曲线', 'overall_spl': '总体声压级',
                         'steady_state_average': '稳态平均响度', 'max_transient': '最大瞬态响度',
@@ -538,48 +544,51 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         for value in summaries.values():
             if value.judgement == '未启用':
                 continue
-            prefix = f"{value.segment_label} · " if value.segment_label else ""
-            text = f"{prefix}{value.judgement_scope}：{value.judgement or '未记录'}"
+            prefix = f"{saved_segment(value.segment_label)} · " if value.segment_label else ""
+            text = prefix + tr("{label}：{value}").format(
+                label=tr(value.judgement_scope), value=tr(value.judgement or "未记录"))
             limit_metric = value.limit_metric
             if limit_metric:
-                text += f"  判定指标：{metric_names.get(limit_metric, limit_metric)}"
+                text += "  " + tr("判定指标：{metric}").format(metric=tr(metric_names.get(limit_metric, limit_metric)))
             bounds = [(name, getattr(value, field, None)) for name, field in (("下限", "lower"), ("上限", "upper"))]
             for name, bound in bounds:
                 if bound is not None:
-                    text += f"  {name}：{bound:g} {value.limit_unit or '单位未记录'}"
+                    text += "  " + tr("{label}：{value}").format(label=tr(name), value=f"{bound:g}")
+                    text += " " + (value.limit_unit or tr("单位未记录"))
             lines.append(text)
         return "\n".join(lines)
 
     def _segment_summary_rows(self, values):
         prefix = next((name for name in ("输出负载", "时间")
                        if all(value.segment_label.startswith(name) for value in values)), "")
-        heading = tr('时间范围') if prefix == "时间" else prefix or tr('分段')
+        heading = tr('时间范围') if prefix == "时间" else tr(prefix or '分段')
         first = values[0]
-        title = first.metric + (f"（{first.unit}）" if first.unit else "")
+        title = tr(first.metric) + (tr("（{unit}）").format(unit=first.unit) if first.unit else "")
         scope = getattr(first, 'judgement_scope', '') or "判定"
         has_bounds = any(getattr(value, 'lower', None) is not None or getattr(value, 'upper', None) is not None for value in values)
         rows = [[heading], [title]]
         if has_bounds:
-            limit_units = {value.limit_unit or '单位未记录' for value in values
+            limit_units = {value.limit_unit or tr('单位未记录') for value in values
                            if value.lower is not None or value.upper is not None}
             common_limit_unit = next(iter(limit_units)) if len(limit_units) == 1 else None
-            rows.extend([[name + (f"（{common_limit_unit}）" if common_limit_unit else "")]
+            rows.extend([[tr(name) + (tr("（{unit}）").format(unit=common_limit_unit) if common_limit_unit else "")]
                          for name in ("上限", "下限")])
         show_judgement = any(value.judgement != '未启用' for value in values)
         if show_judgement:
-            rows.append([scope])
+            rows.append([tr(scope)])
         for value in values:
             segment = value.segment_label[len(prefix):] if prefix else value.segment_label
             if prefix == "输出负载" and segment.endswith("A"):
                 segment = segment[:-1].strip() + " A"
-            cells = [segment or "整条录音", self._display_scalar_value(value)]
+            cells = [segment or tr("整条录音"), self._display_scalar_value(value)]
             if has_bounds:
                 # Mixed-unit historical segments retain units beside each value.
-                suffix = "" if common_limit_unit else f" {value.limit_unit or '单位未记录'}"
+                suffix = "" if common_limit_unit else " " + (value.limit_unit or tr("单位未记录"))
                 cells.extend(f"{bound:g}{suffix}" if bound is not None else "—"
                              for bound in (value.upper, value.lower))
             if show_judgement:
-                cells.append(value.judgement or ("未记录" if getattr(value, 'judgement_scope', '') else "—"))
+                missing = tr("未记录") if getattr(value, 'judgement_scope', '') else "—"
+                cells.append(tr(value.judgement) if value.judgement else missing)
             for row, text in zip(rows, cells):
                 row.append(text)
         return rows

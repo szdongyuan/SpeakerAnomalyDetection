@@ -188,7 +188,7 @@ class VideoController(VideoServiceBridge):
                 if not self._saving:
                     self._finish_settings()
             elif now - self._preview_wait_since > PREVIEW_ACK_TIMEOUT:
-                self._preview_error = "预览未生效，请重试。"
+                self._preview_error = tr("预览未生效，请重试。")
         self._reconcile_capture()
         self._update_dialog_access()
 
@@ -255,10 +255,10 @@ class VideoController(VideoServiceBridge):
 
     def _probe(self):
         process = parent = child = log_drain = None
-        result = ((), "摄像头枚举超时")
+        result = ((), tr("摄像头枚举超时"))
         try:
             if not self._reap_probe():
-                result = ((), "上次摄像头探测进程尚未退出")
+                result = ((), tr("上次摄像头探测进程尚未退出"))
                 return
             context = multiprocessing.get_context("spawn")
             parent, child = context.Pipe(duplex=False)
@@ -288,7 +288,7 @@ class VideoController(VideoServiceBridge):
                     log_drain.close()
                 else:
                     self._unreaped_probe = (process, log_drain)
-                    result = ((), "摄像头探测进程尚未退出")
+                    result = ((), tr("摄像头探测进程尚未退出"))
             elif log_drain is not None:
                 log_drain.close()
             if parent is not None:
@@ -359,7 +359,7 @@ class VideoController(VideoServiceBridge):
             save_config(self.config_path, config)
         except PermissionError:
             self._video_logger.warning("Video settings save denied", exc_info=True)
-            error = "无法更新配置文件，请检查文件占用或写入权限。"
+            error = tr("无法更新配置文件，请检查文件占用或写入权限。")
         except (OSError, ValueError) as exc:
             error = str(exc)
         self.configuration_saved.emit(config, error)
@@ -393,7 +393,7 @@ class VideoController(VideoServiceBridge):
                 self._preview_revision = self.service.preview_revision
                 self._preview_wait_since = time.monotonic()
             else:
-                self._preview_error = "预览切换失败，请重试。"
+                self._preview_error = tr("预览切换失败，请重试。")
         self._restart_requested = self.preview_requested
         self._reconcile_capture()
         if self.preview_requested and self._preview_wait_since is None and not self._preview_error:

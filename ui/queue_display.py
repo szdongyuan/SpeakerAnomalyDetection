@@ -4,6 +4,7 @@ import os
 
 from base.sequence_queue_references import queue_path_key
 from consts.running_consts import DEFAULT_DIR
+from ui.appearance.typography import english_ui
 from ui.i18n import tr
 
 
@@ -13,7 +14,8 @@ def is_default_queue_path(path):
 
 
 def queue_display_name(name, path):
-    return tr("默认配置") if is_default_queue_path(path) else name
+    # A saved default alias can point to a user queue. Keep its original key.
+    return tr("默认配置") if name == "默认配置" or is_default_queue_path(path) else name
 
 
 def queue_display_options(catalog, names, current_queue):
@@ -29,8 +31,13 @@ def queue_display_options(catalog, names, current_queue):
             selected_default = "默认配置"
         else:
             selected_default = default_names[0]
-    return sorted(
-        (queue_display_name(name, catalog[name].get("path")), name)
-        for name in names
-        if name not in default_names or name == selected_default
-    )
+    options = []
+    for name in names:
+        if name in default_names and name != selected_default:
+            continue
+        path = catalog[name].get("path")
+        label = queue_display_name(name, path)
+        if selected_default and name == "默认配置" and name not in default_names and english_ui():
+            label = tr("默认配置（{file}）").format(file=os.path.basename(path or name))
+        options.append((label, name))
+    return sorted(options)

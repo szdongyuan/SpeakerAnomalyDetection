@@ -1,5 +1,6 @@
 """Local item/channel selection and rendering of detached result models."""
 
+from ui.i18n import tr
 from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer, render_waveform
 from ui.sequence.record_analysis_results import build_record_analysis_results
@@ -123,7 +124,7 @@ class RecordAnalysisPresenter:
         if not judgements:
             judgements = ((None, '未判定'),)
         self.dialog.show_judgements(() if content.judgement_cells else judgements)
-        self.dialog.status.setText(result.status)
+        self.dialog.status.setText(tr(result.status))
         # Channel diagnostics belong with their graphics/summary in the scroll area.
         self.dialog.status_detail.clear()
         self.dialog.status_detail.hide()

@@ -28,6 +28,19 @@ from ui.ai.model_dialog_base import AiModelDialogBase, model_button, model_table
 from ui.ai.model_evaluation_dialog import AiModelEvaluationDialog
 from base.ai.ai_model_contract import AiModelError, package_files, read_model_config
 from ui.ai.job_controller import AiJobController
+from ui.appearance.typography import english_ui
+
+
+def _input_summary(summary):
+    """Localize the catalog's generated channel policy, keeping rate and units."""
+    if not summary or not english_ui():
+        return summary
+    parts = summary.split(" · ", 2)
+    if len(parts) != 3:
+        return summary
+    rate, duration, policy = parts
+    unit = " (Pa)" if policy.endswith("（Pa）") else ""
+    return f"{rate} · {duration} · {tr(policy.removesuffix('（Pa）'))}{unit}"
 
 
 class ModelNameDelegate(QStyledItemDelegate):
@@ -71,7 +84,7 @@ class AiModelDetailsDialog(AiModelDialogBase):
         fields.setVerticalSpacing(18)
         fields.setColumnStretch(1, 1)
         fields.setAlignment(Qt.AlignTop)
-        status = record.technical_status or tr('未校验')
+        status = tr(record.technical_status) if record.technical_status else tr('未校验')
         if not record.model_file_exists:
             status = tr('模型文件缺失')
         elif not record.config_file_exists:
@@ -79,7 +92,7 @@ class AiModelDetailsDialog(AiModelDialogBase):
         pairs = (
             (tr('模型名称'), record.model_name),
             (tr('模型版本'), record.version),
-            (tr('输入要求'), record.input_summary or tr('未提供音频要求')),
+            (tr('输入要求'), _input_summary(record.input_summary) or tr('未提供音频要求')),
             (tr('模型文件'), tr('存在') if record.model_file_exists else tr('缺失')),
             (tr('配套配置'), tr('存在') if record.config_file_exists else tr('缺失')),
             (tr('模型状态'), status),
@@ -188,6 +201,9 @@ class AiModelManagerDialog(AiModelDialogBase):
             self.table.horizontalHeaderItem(column).setTextAlignment(Qt.AlignCenter)
         header.setSectionResizeMode(4, QHeaderView.Fixed)
         header.resizeSection(4, 168)
+        if english_ui():
+            header.resizeSection(2, 248)
+            header.resizeSection(3, 160)
         self.table.horizontalHeaderItem(4).setTextAlignment(Qt.AlignCenter)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
@@ -256,6 +272,11 @@ class AiModelManagerDialog(AiModelDialogBase):
             buttons.append(button)
         self.row_actions.append(tuple(buttons))
         self.table.setCellWidget(row, 4, panel)
+        if english_ui() and row == 0:
+            for button in buttons:
+                button.ensurePolished()
+            # Reserve both the button padding and the table cell's horizontal insets.
+            self.table.setColumnWidth(4, layout.sizeHint().width() + 24)
 
     def _filter_records(self):
         query = self.search_edit.text().strip().casefold()
@@ -286,7 +307,8 @@ class AiModelManagerDialog(AiModelDialogBase):
             self.records = tuple(records)
             self.error_label.clear()
             self.error_label.hide()
-            self.count_label.setText(tr('{value0} 个模型').format(value0=len(self.records)))
+            count = len(self.records)
+            self.count_label.setText(tr('1 个模型') if count == 1 else tr('{value0} 个模型').format(value0=count))
         self.row_actions.clear()
         self.table.clearContents()
         self.table.setRowCount(len(self.records))
@@ -294,7 +316,7 @@ class AiModelManagerDialog(AiModelDialogBase):
             values = (
                 record.model_name,
                 record.version or "—",
-                record.input_summary or tr('未提供'),
+                _input_summary(record.input_summary) or tr('未提供'),
                 (record.update_date or "—").replace("T", " "),
             )
             for column, value in enumerate(values):

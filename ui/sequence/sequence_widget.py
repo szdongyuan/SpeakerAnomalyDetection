@@ -8,6 +8,7 @@ from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from ui.i18n import tr
+from ui.i18n.recording import recording_message
 from base.log_manager import LogManager
 from base.unified_hid_device_manager import UnifiedHardwareManager
 from consts import ui_style_const
@@ -53,10 +54,12 @@ class SequenceWindow(WorkbenchInputOpsMixin, QWidget):
     def set_workbench_recording_state(self, enabled, detail, busy=False):
         self.toolsbar.set_recording_busy(busy)
         self.player_btn.setEnabled(enabled)
+        detail = recording_message(detail)
         self.player_btn.setToolTip(detail)
         self.player_btn.setAccessibleDescription(detail)
 
     def show_ai_error(self, message):
+        message = recording_message(message)
         heading, separator, detail = message.partition("\n")
         if not separator:
             heading, detail = tr("AI 配置异常"), message

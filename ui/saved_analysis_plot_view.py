@@ -9,6 +9,7 @@ from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ui.i18n import tr
+from ui.i18n.saved_analysis import saved_segment
 from base.analysis_curve_style import resolve_curve_colors
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting import renderers
@@ -85,7 +86,7 @@ class SavedAnalysisPlotView(QScrollArea):
             channel_style = styles.get(int(curve.channel_id[2:])) if curve.channel_id else None
             colors = dict(style.colors) if channel_style is not None else resolve_curve_colors({})
             if curve.segment_label:
-                title = QLabel(curve.segment_label)
+                title = QLabel(saved_segment(curve.segment_label))
                 title.setTextFormat(Qt.PlainText)
                 self._layout.addWidget(title)
             widget = pg.PlotWidget(background='w')
@@ -96,8 +97,8 @@ class SavedAnalysisPlotView(QScrollArea):
             for side in ('left', 'bottom'):
                 plot.getAxis(side).setTickFont(font)
             plot.showGrid(x=True, y=True, alpha=.15)
-            plot.setLabel('bottom', escape(curve.x_label))
-            plot.setLabel('left', escape(curve.y_unit or '单位未记录'))
+            plot.setLabel('bottom', escape(tr(curve.x_label)))
+            plot.setLabel('left', escape(curve.y_unit or tr('单位未记录')))
             legend = StationPlotLegend(self._body)
             legend.align_right = True
             if not self._legends:
@@ -112,22 +113,22 @@ class SavedAnalysisPlotView(QScrollArea):
                 finite = np.isfinite(curve.y)
                 bars = renderers.draw_bars(plot, x=x[finite], height=curve.y[finite], width=.7,
                                            brush=channel_style.color if channel_style else colors['main_curve_color'], pen=None)
-                entries.append((bars, '频段值', False))
+                entries.append((bars, tr('频段值'), False))
                 plot.getAxis('bottom').setTicks([[(i, f'{v:g}') for i, v in enumerate(curve.x)]])
                 for i in np.flatnonzero(~finite):
-                    renderers.draw_text(plot, '缺失', (float(i), 0), anchor=(.5, 1), color='#596b82')
+                    renderers.draw_text(plot, tr('缺失'), (float(i), 0), anchor=(.5, 1), color='#596b82')
             else:
                 x = curve.x
                 item = self._draw_curve(plot, x, curve.y, colors, 'curve', curve.analysis_type, channel_style)
                 sampled.append(item)
-                entries.append((item, '分析曲线', False))
+                entries.append((item, tr('分析曲线'), False))
             if curve.y_unit and curve.y_unit == curve.limit_unit:
                 for role, values in (('lower', curve.lower), ('upper', curve.upper)):
                     if values is not None and np.isfinite(values).any():
                         item = self._draw_curve(plot, x, values, colors, role, curve.analysis_type)
                         sampled.append(item)
                         self.limit_items.append(item)
-                        entries.append((item, '下限' if role == 'lower' else '上限', True))
+                        entries.append((item, tr('下限') if role == 'lower' else tr('上限'), True))
             self._scalar_limits(plot, curve, result.metrics, colors, entries)
             self._legends.append((legend, entries))
             self.curves.extend(sampled)
@@ -167,9 +168,9 @@ class SavedAnalysisPlotView(QScrollArea):
             self.limit_items.extend(items)
             labels = []
             if metric.upper is not None:
-                labels.append('总体上限（参考）')
+                labels.append(tr('总体上限（参考）'))
             if metric.lower is not None:
-                labels.append('总体下限（参考）')
+                labels.append(tr('总体下限（参考）'))
             entries.extend((item, label, True) for item, label in zip(items, labels))
 
     def _toggle_limits(self, visible):
