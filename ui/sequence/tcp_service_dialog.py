@@ -10,6 +10,9 @@ from ui.appearance.typography import stylesheet
 from ui.i18n import tr
 from ui.config_dialog_theme import build_config_dialog_stylesheet
 
+_INITIALIZE_TIMEOUT_SECONDS = 5
+_INITIALIZE_POLL_MS = 50
+
 
 def _valid_text(value):
     # JSON escapes can introduce lone surrogates even on a UTF-8 connection.
@@ -97,25 +100,42 @@ class TcpServiceDialog(QDialog):
         client.flush()
 
     def _clear_pending_plc(self):
-        """断开或重新初始化时撤销还没启动的任务。"""
         self._plc_timer.stop()
         self._pending_plc = None
+        self._plc_controller.set_plc_initializing(False)
 
     def _resume_plc_command(self):
-        """资源释放后仅执行一次，超时交给原有准入检查返回错误。"""
-        if self._pending_plc is None:
+        pending = self._pending_plc
+        if pending is None:
             return
-        client, message, deadline = self._pending_plc
-        if client is not self._plc_owner or client not in self._clients:
+        client, request_id, deadline = pending
+        if client not in self._clients or client.state() != QTcpSocket.ConnectedState:
             self._clear_pending_plc()
             return
-        if time.monotonic() < deadline and self._plc_controller.plc_finishing:
-            self._plc_timer.start(50)
+        remaining = deadline - time.monotonic()
+        # Only an existing owner may wait for the round it just cancelled.
+        # A new connection gets the normal admission result immediately.
+        if client is self._plc_owner and remaining > 0 and self._plc_controller.plc_finishing:
+            self._plc_timer.start(max(1, min(_INITIALIZE_POLL_MS, int(remaining * 1000))))
             return
-        self._clear_pending_plc()
-        self._handle_plc_command(client, message, resumed=True)
+        try:
+            # A delayed Qt tick must not grant control after the wait expired.
+            if remaining <= 0:
+                ok, detail = False, '等待上一轮 PLC 录音资源释放超时，请重新初始化'
+            else:
+                ok, detail = self._plc_controller.plc_initialize()
+            if self._pending_plc is not pending:
+                return
+            if ok:
+                self._plc_owner = client
+                if detail:
+                    self.status.setText(detail)
+            self._reply(client, 'initialize', request_id, ok, detail)
+        finally:
+            if self._pending_plc is pending:
+                self._clear_pending_plc()
 
-    def _handle_plc_command(self, client, message, resumed=False):
+    def _handle_plc_command(self, client, message):
         kind = message.get('type')
         request_id = message.get('request_id')
         if not _valid_text(kind):
@@ -124,21 +144,21 @@ class TcpServiceDialog(QDialog):
             request_id = None
         if kind not in ('initialize', 'start_forward', 'start_reverse'):
             ok, detail = False, '未知指令'
-        elif not request_id or self._plc_controller is None or self._plc_owner not in (None, client):
+        elif (not request_id or self._plc_controller is None or self._plc_owner not in (None, client)
+              or (self._pending_plc is not None and self._pending_plc[0] is not client)):
             ok, detail = False, 'PLC 接口未就绪或请求无效'
         elif kind == 'initialize':
-            if client is self._plc_owner and not resumed:
-                self._clear_pending_plc()
+            if self._pending_plc is not None and self._pending_plc[1] == request_id:
+                return
+            self._plc_timer.stop()
+            self._pending_plc = (client, request_id, time.monotonic() + _INITIALIZE_TIMEOUT_SECONDS)
+            self._plc_controller.set_plc_initializing(True)
+            if client is self._plc_owner:
                 self._plc_controller.clear_plc_round()
-                if getattr(self._plc_controller, 'plc_finishing', False):
-                    self._pending_plc = (client, message, time.monotonic() + 5)
-                    self._plc_timer.start(50)
-                    return
-            ok, detail = self._plc_controller.plc_initialize()
-            if ok:
-                self._plc_owner = client
-                if detail:
-                    self.status.setText(detail)
+            self._resume_plc_command()
+            return
+        elif self._pending_plc is not None:
+            ok, detail = False, 'PLC 正在初始化'
         elif client is not self._plc_owner:
             ok, detail = False, '请先初始化 PLC'
         elif kind == 'start_reverse':
@@ -148,6 +168,9 @@ class TcpServiceDialog(QDialog):
         if ok is None:
             # A pending reverse gets one deferred response, even if repeated.
             return
+        self._reply(client, kind, request_id, ok, detail)
+
+    def _reply(self, client, kind, request_id, ok, detail):
         reply = {'type': 'plc_ack', 'command': kind, 'request_id': request_id,
                  'success': ok, 'message': detail}
         if kind == 'initialize' and ok:
@@ -177,9 +200,10 @@ class TcpServiceDialog(QDialog):
             client.disconnected.connect(lambda c=client: self._disconnect(c))
 
     def _disconnect(self, client):
+        if self._pending_plc is not None and self._pending_plc[0] is client:
+            self._clear_pending_plc()
         if client is self._plc_owner:
             self._plc_owner = None
-            self._clear_pending_plc()
             self._plc_controller.clear_plc_round()
         self._clients.pop(client, None)
         client.deleteLater()

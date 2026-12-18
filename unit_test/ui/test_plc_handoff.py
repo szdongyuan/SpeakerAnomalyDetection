@@ -121,21 +121,38 @@ def test_change_direction_before_archive(plc, rounds, early, archive_order):
     assert c.plc_start('forward', 'r2')[0]
 
 
-def test_abort_clears_pending_reverse(plc):
+def test_new_connection_does_not_cancel_or_wait_for_manual_recording(plc):
+    w, c = plc, plc.controller
+    c.start_recording()
+    dialog, client = TcpServiceDialog(), Client()
+    dialog.set_plc_controller(c)
+    dialog._clients[client] = bytearray()
+    dialog._handle_plc_command(client, dict(type="initialize", request_id="init"))
+    reply, = client.output
+    assert not reply["success"] and reply["message"] == "测试或收尾尚未完成"
+    assert not dialog._plc_timer.isActive() and dialog._plc_owner is None
+    assert not w.cancelled and len(w.requests) == 1
+    w.complete(0, outcome="cancelled")
+    assert w.states[-1][0]
+
+
+def test_disconnect_clears_pending_reverse(plc):
     w = plc
     start(w)
     capture(w, 0, release=False)
-    w.controller.plc_start('reverse', 'r1')
-    assert not w.controller.plc_abort('old')[0]
-    assert w.controller.plc_abort('r1')[0]
+    assert w.controller.plc_start('reverse', 'r1')[0] is None
+    w.controller.clear_plc_round()
+    assert w.cancelled == [w.requests[0].request_id]
     capture(w, 0)
     w.complete(0, outcome='cancelled')
     assert len(w.requests) == 1
+    assert not w.controller.plc_start('forward', 'r2')[0]
+    assert w.controller.plc_initialize()[0]
     assert w.controller.plc_start('forward', 'r2')[0]
 
 
 @pytest.mark.parametrize("outcome", ["success", "cancelled", "failure"])
-def test_abort_before_queued_start_keeps_plots_stopped(plc, rounds, qt_app, outcome):
+def test_disconnect_before_queued_start_keeps_plots_stopped(plc, rounds, qt_app, outcome):
     w, c = plc, plc.controller
     layout = template_layout()
     layout["plot_templates"]["spl"]["analysis_item_name"] = "SPL"
@@ -150,8 +167,8 @@ def test_abort_before_queued_start_keeps_plots_stopped(plc, rounds, qt_app, outc
     session = SimpleNamespace(request=w.requests[0])
     w.callbacks[0].started(session)
     if outcome == "success":
-        w.complete(0)  # Already saved when the PLC aborts, still awaiting GUI delivery.
-    assert c.plc_abort("r1")[0]
+        w.complete(0)  # Already saved at disconnect, still awaiting GUI delivery.
+    c.clear_plc_round()
     qt_app.processEvents()
     assert cell.empty_labels["warm"].text() == "本轮已终止"
     if outcome != "success":
@@ -161,6 +178,7 @@ def test_abort_before_queued_start_keeps_plots_stopped(plc, rounds, qt_app, outc
     assert cell.empty_labels["warm"].text() == cell.empty_labels["cold"].text() == "本轮已终止"
     assert not c.recording_busy and not w.events and not rounds.service.submissions
     assert len(w.archive_submissions) == int(outcome == "success")
+    assert c.plc_initialize()[0]
     assert c.plc_start("forward", "r2")[0]
     w.callbacks[1].started(SimpleNamespace(request=w.requests[1]))
     qt_app.processEvents()
@@ -669,15 +687,17 @@ def test_reinitialize_during_archive_keeps_wav_and_does_not_resume_analysis(plc,
     rounds.assert_number(1)
 
 
-def test_abort_during_archive_never_restarts_analysis(plc, rounds):
+def test_disconnect_during_archive_never_restarts_analysis(plc, rounds):
     plc.outcome.on_archive = lambda *_: None
     start(plc)
     capture(plc, 0)
     plc.complete()
-    assert plc.controller.plc_abort('r1')[0]
+    plc.controller.clear_plc_round()
     result, _, _, callback = plc.archive_submissions[0]
     callback(result.request_id, None)
     assert not rounds.service.submissions
+    assert not plc.controller.plc_start('forward', 'r2')[0]
+    assert plc.controller.plc_initialize()[0]
     assert plc.controller.plc_start('forward', 'r2')[0]
 
 
@@ -692,7 +712,7 @@ def finish_recordings(w, rounds, rid):
         deliver_results(rounds, batch)
 
 
-def test_aborted_plc_labels_cannot_follow_a_reused_request_id(plc, rounds):
+def test_reinitialize_discards_pending_plc_labels_for_reused_request_id(plc, rounds):
     w, c = plc, plc.controller
     configure_stations(w, 1)
     jobs = []
@@ -704,9 +724,10 @@ def test_aborted_plc_labels_cannot_follow_a_reused_request_id(plc, rounds):
     c.poll_analysis_events()
     forward = Path(rounds.service.submissions[0]["tasks"][0]["wav_path"])
     assert c.is_saving_recording(forward)
-    assert c.plc_abort("same")[0]
+    c.clear_plc_round()
     assert not c.is_saving_recording(forward)
 
+    assert c.plc_initialize()[0]
     finish_recordings(w, rounds, "same")
     rounds.service.events.insert(1, late)
     c.poll_analysis_events()
@@ -766,7 +787,7 @@ def test_unjudged_station_keeps_internal_label_and_does_not_cancel_round(plc, ro
     rounds.assert_number(3)
 
 
-@pytest.mark.parametrize('failure', ['conflict', 'missing_spl', 'abort', 'disconnect'])
+@pytest.mark.parametrize('failure', ['conflict', 'missing_spl', 'reinitialize', 'disconnect'])
 def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, failure):
     w, c = plc, plc.controller
     configure_stations(w, 1)
@@ -778,10 +799,10 @@ def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, fail
     rounds.service.events.append({**deepcopy(last), 'event_type': 'judgement_ready'})
     c.poll_analysis_events()
     assert c._station_panel.get_station_data(1)['result'] == 'OK'
-    if failure == 'abort':
-        assert c.plc_abort('r1')[0]
-    elif failure == 'disconnect':
-        c.plc_disconnected()
+    if failure in ('reinitialize', 'disconnect'):
+        c.clear_plc_round()
+        if failure == 'reinitialize':
+            assert c.plc_initialize()[0]
     elif failure == 'conflict':
         last['payload']['instance_results'][0]['judgement'] = 'NG'
     else:
@@ -789,7 +810,7 @@ def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, fail
     rounds.service.events.append(last)
     c.poll_analysis_events()
     records = c._result_state.records_for(rounds.clock.value.date())
-    if failure in ('abort', 'disconnect'):
+    if failure in ('reinitialize', 'disconnect'):
         assert c._station_panel.get_station_data(1)['result'] != 'OK'
         assert not jobs
         assert [r["result"] for r in c._wav_state.records_for(rounds.clock.value.date())] == ["未标记"] * 2
@@ -917,7 +938,7 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
         assert receive(owner)['success']
         capture(w, 0, release=False)
         assert receive(owner)['type'] == 'forward_complete'
-        send(observer, 'abort')
+        send(observer, 'initialize', 'takeover')
         assert not receive(observer)['success']
         send(owner, 'start_reverse')
         wait_until(lambda: c._plc_phase == 'reverse_pending')
