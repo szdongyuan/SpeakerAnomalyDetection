@@ -46,7 +46,6 @@ class SequenceToolsBar(QWidget):
         self.tcp_btn.setToolTip(tr('TCP 服务设置'))
         self.tcp_btn.setStyleSheet(ui_style_const.main_window_toolbar_button_style)
         self.tcp_dialog = TcpServiceDialog(self)
-        self.tcp_dialog.set_start_button(self.player_btn)
         self.tcp_btn.clicked.connect(self.tcp_dialog.show)
         self.using_file_combobox = RefreshBeforePopupComboBox()
         self.sample_number_lineedit = ElidingLineEdit()

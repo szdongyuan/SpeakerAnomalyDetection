@@ -6,6 +6,16 @@ from PyQt5.QtNetwork import QTcpSocket
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
 
 
+def plc_command(client, wait, command, request_id, **fields):
+    data = json.dumps(dict(type=command, request_id=request_id, **fields))
+    client.write((data + '\n').encode())
+    client.flush()
+    wait(client.canReadLine)
+    reply = json.loads(bytes(client.readLine()))
+    assert (reply['type'], reply['command'], reply['request_id']) == ('plc_ack', command, request_id)
+    return reply
+
+
 class Client:
     def __init__(self):
         self.input = b''
@@ -20,16 +30,36 @@ class Client:
     def abort(self): pass
 
 
-def test_legacy_station_sn_ack_flushes_immediately(qt_app):
+def test_removed_commands_and_invalid_json_only_get_negative_ack(qt_app):
     dialog = TcpServiceDialog()
     client = Client()
     dialog._clients[client] = bytearray()
-    client.input = b'{"type":"station_sn_codes","sn_codes":["A","B","",""]}\n'
+    client.input = b'{"type":"station_sn_codes","sn_codes":["A","B","",""]}\ntrue\n{bad}\n'
 
     dialog._read(client)
 
-    assert client.output == [{'type': 'station_sn_codes_received'}]
-    assert client.flushed == [1]
+    assert [item['command'] for item in client.output] == ['station_sn_codes', '', '']
+    assert all(item['type'] == 'plc_ack' and not item['success'] for item in client.output)
+    assert client.flushed == [1, 2, 3]
+
+
+def test_invalid_unicode_does_not_interrupt_following_commands(qt_app):
+    dialog = TcpServiceDialog()
+    client = Client()
+    dialog._clients[client] = bytearray()
+    dialog.set_plc_controller(SimpleNamespace(
+        plc_initialize=lambda: (True, ''), plc_station_count=lambda: 1,
+        plc_requires_initialization=lambda: False,
+    ))
+    client.input = (
+        b'{"type":"\\ud800"}\n'
+        b'{"type":"initialize","request_id":"\\udfff"}\n'
+        b'{"type":"initialize","request_id":"init"}\n'
+        b'{"type":"start_forward","request_id":"1","sn_codes":["\\ud800","","",""]}\n'
+    )
+    dialog._read(client)
+    assert [reply['success'] for reply in client.output] == [False, False, True, False]
+    assert dialog.active_station_sn_codes is None
 
 
 def test_plc_commands_preserve_sn_and_owner(qt_app):

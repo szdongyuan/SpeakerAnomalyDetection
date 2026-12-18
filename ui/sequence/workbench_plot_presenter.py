@@ -23,9 +23,7 @@ class WorkbenchPlotPresenter:
         self._demo_targets = []
         self.waveforms.configure()
         if invalidate_requests:
-            self._request_ids.clear()
-            self._started_request = None
-            self._batches.clear()
+            self._invalidate_requests()
         if projection is None:
             return
         for row, cells in enumerate(projection.cells):
@@ -46,6 +44,16 @@ class WorkbenchPlotPresenter:
                 for binding, segment in zip(projection.bindings[row][column], cell.condition_plot.conditions):
                     if binding is not None:
                         self._targets.append((row, column, binding, segment))
+
+    def _invalidate_requests(self):
+        self._request_ids.clear()
+        self._started_request = None
+        self._batches.clear()
+
+    def reset_display(self):
+        """Keep plot bindings and pending WAV readers, but discard their display ownership."""
+        self._invalidate_requests()
+        self._grid.clear_plots()
 
     def matches_request(self, context):
         key = context['station_id'], context['condition_id']

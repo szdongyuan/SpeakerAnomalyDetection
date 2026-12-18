@@ -22,6 +22,8 @@ from ui import workbench_relocation_bridge as relocation_module
 from ui.audio_label_sync_bridge import AudioLabelSyncBridge
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
+from unit_test.ui.test_plc_handoff import capture, spl_queue
+from unit_test.ui.test_plc_tcp_service import plc_command
 from unit_test.ui.test_motor_workbench_controller import (
     config, configuration_with, paired_recording_workbench, recording_workbench, workbench,
 )
@@ -183,7 +185,10 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
     conditions = tuple(replace(c, applicable_station_ids=tuple(s.station_id for s in stations))
                        for c in w.config.recording.context.conditions)
     layout = replace(w.config.ui.layout, column_source="product_stations")
-    w.repository.result = configuration_with(w.config, stations=stations, conditions=conditions, plot_layout=layout)
+    w.repository.result = configuration_with(
+        w.config, stations=stations, conditions=conditions, plot_layout=layout,
+        test_queues={'queue-a': spl_queue()},
+    )
     w.controller.refresh_configuration()
     db = tmp_path / "test.db"
     with closing(sqlite3.connect(db)) as conn:
@@ -225,6 +230,9 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
     relocation.moved.connect(moved.append)
     relocation.failed.connect(errors.append)
     tcp = TcpServiceDialog()
+    tcp.set_plc_controller(w.controller)
+    w.controller.bind_recording(replace(
+        w.controller._recording, read_station_sn_codes=lambda: tcp.active_station_sn_codes))
     client = QTcpSocket()
     writer = sqlite3.connect(db)
     try:
@@ -233,8 +241,18 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
         wait_until(lambda: bool(tcp._clients))
         w.controller.tcp_result_callback = tcp.publish_result
         tasks = []
-        for _ in range(2):
-            w.controller.start_recording()
+        assert plc_command(client, wait_until, 'initialize', 'init')['success']
+        for index in range(2):
+            if index == 0:
+                reply = plc_command(client, wait_until, 'start_forward', 'r1', sn_codes=list('ABCD'))
+            else:
+                reply = plc_command(client, wait_until, 'start_reverse', 'r1')
+            assert reply['success'], reply
+            capture(w, index)
+            wait_until(client.canReadLine)
+            done = json.loads(bytes(client.readLine()))
+            assert done['type'] == ('forward_complete' if index == 0 else 'reverse_complete')
+            assert done['request_id'] == 'r1'
             group = w.requests[-1].station_group
             Path(group.final_path).mkdir(parents=True, exist_ok=True)
             for station in group.stations:
@@ -250,17 +268,17 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
             (csv_dir / "SPL_总体声压级.csv").write_text("70.0", encoding="utf-8")
             service.events.append(result_event(task, [instance(judgement="NG", metrics={"overall_spl": 70.0})]))
             w.controller.poll_analysis_events()
-        lines = []
-        def received():
-            while client.canReadLine():
-                lines.append(json.loads(bytes(client.readLine())))
-            return len(lines) == 4
-        wait_until(received)
+        wait_until(client.canReadLine)
+        packet = json.loads(bytes(client.readLine()))
+        assert packet['type'] == 'plc_results' and packet['request_id'] == 'r1'
+        lines = packet['stations']
+        assert len(lines) == 4
         assert all(row["type"] == "station_result" and row["result"] == "NG" for row in lines)
         assert workbench.panel.get_station_data(1)["result"] == "NG"
         wait_until(busy.is_set)
         assert labels.pending == 8 and not moved and not errors
-        w.controller.start_recording()
+        assert plc_command(client, wait_until, 'start_forward', 'r2', sn_codes=list('EFGH'))['success']
+        capture(w, 2)
         assert len(w.requests) == 3 and w.controller.recording_busy
         writer.rollback()
         wait_until(lambda: not labels.pending)

@@ -471,12 +471,11 @@ class MainWindow(QMainWindow):
             is_closing=lambda: getattr(self, "_closing", False),
             ve_calibration_store=self.ve_calibration_store,
             read_station_sn_codes=lambda: sequence.toolsbar.tcp_dialog.active_station_sn_codes,
+            clear_displayed_sn=sequence.clear_displayed_sn,
             confirm_plot_warning=lambda message: confirm_plot_warning(self, message),
         ))
         controller.bind_analysis_input(self.workbench_analysis_input_ready.emit)
-        sequence.player_btn.clicked.connect(
-            lambda: controller.start_recording(from_plc=sequence.toolsbar.tcp_dialog.triggering_start)
-        )
+        sequence.player_btn.clicked.connect(controller.start_recording)
         device.changed.connect(controller.refresh_recording_state)
 
     def _schedule_execution(self, seconds, callback):

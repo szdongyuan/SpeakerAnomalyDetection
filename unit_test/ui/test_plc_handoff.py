@@ -2,6 +2,7 @@
 import json
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ from base.recording_process_protocol import RecordingCaptureTiming
 from base.workbench_analysis_config import AnalysisTestQueue
 from base.workbench_config_values import WorkbenchExecution
 from base.workbench_plot_config import parse_plot_templates
+from base.workbench_recording_request import WorkbenchRecordingRequestError
 from ui.recording_service_bridge import RecordingServiceBridge
 from ui.sequence.tcp_service_dialog import TcpServiceDialog
 from unit_test.base.workbench_plot_fixtures import template_layout
@@ -59,6 +61,16 @@ def deliver_results(rounds, batch):
                     judgement_status='completed', judgement='OK', metrics={'overall_spl': 60.},
                     error=None, artifacts=[])
         rounds.service.events.append(result_event(task, [item]))
+
+
+def test_manual_round_has_no_plc_messages(plc, rounds):
+    for _ in range(2):
+        plc.controller.start_recording()
+        plc.complete()
+        deliver_results(rounds, rounds.service.submissions[-1])
+        plc.controller.poll_analysis_events()
+    assert not plc.events
+    rounds.assert_number(2)
 
 
 def start(w):
@@ -166,15 +178,128 @@ def test_service_capacity_and_explicit_direction(plc):
     assert w.timer.callback is None and len(w.requests) == 1
     w.service.can_start_recording = False
     assert w.controller.plc_start('reverse', 'r1')[0] is None
-    w.timer.fire(120)
+    w.timer.fire(101.5)
     retry_check = w.timer.callback
     assert w.controller.plc_start('reverse', 'r1')[0] is None
     assert w.timer.callback is retry_check
     assert len(w.requests) == 1
     w.service.can_start_recording = True
-    w.timer.fire(121)
+    w.timer.fire(102.999)
     assert len(w.requests) == 2
+    assert w.events[-1] == dict(type='plc_ack', command='start_reverse', request_id='r1',
+                                success=True, message='')
     assert w.repository.result.recording.context.execution.mode == "full_cycle"
+
+
+@pytest.mark.parametrize("release_after", [3.0, 120.0])
+def test_reverse_wait_warns_without_expiring(plc, caplog, release_after):
+    w, c = plc, plc.controller
+    configure_stations(w, 1)
+    start(w)
+    capture(w, 0, release=False)
+    completed, = w.events
+    w.timer.now = 115.0  # Motor direction change time is outside the reverse wait.
+    assert c.plc_start("reverse", "r1")[0] is None
+    w.timer.fire(115.999)
+    assert not any("PLC reverse" in m for m in caplog.messages)
+    w.timer.fire(116.0)
+    assert c.plc_start("reverse", "r1")[0] is None
+    w.timer.fire(117.999)
+    assert sum("PLC reverse" in m for m in caplog.messages) == 1
+    w.timer.fire(118.0)
+    w.timer.fire(115.0 + release_after)
+    warnings = [r for r in caplog.records if "PLC reverse" in r.message]
+    assert [r.levelname for r in warnings] == ["WARNING", "WARNING"]
+    assert all("r1" in r.message and completed["round_id"] in r.message for r in warnings)
+    assert "wait_s=1.000" in warnings[0].message and "wait_s=3.000" in warnings[1].message
+    assert c._plc_phase == "reverse_pending" and w.events == [completed]
+    assert not c.plc_requires_initialization() and not w.cancelled
+    assert not c.plc_start("forward", "r2")[0]
+    stale_check = w.timer.callback
+    capture(w, 0)
+    stale_check()
+    assert len(w.requests) == 2
+    assert w.events == [completed, dict(type="plc_ack", command="start_reverse", request_id="r1",
+                                      success=True, message="")]
+
+
+@pytest.mark.parametrize("wait", [2.999, 3.0, 120.0])
+def test_reinitialize_cancels_pending_reverse_at_any_time(plc, wait):
+    w, c = plc, plc.controller
+    configure_stations(w, 1)
+    dialog, owner = TcpServiceDialog(), Client()
+    dialog.set_plc_controller(c)
+    dialog._clients[owner] = bytearray()
+    c.tcp_result_callback = dialog.publish_result
+    c._recording = replace(c._recording, read_station_sn_codes=lambda: dialog.active_station_sn_codes)
+
+    def send(kind, rid, **fields):
+        dialog._handle_plc_command(owner, dict(type=kind, request_id=rid, **fields))
+
+    send("initialize", "init")
+    send("start_forward", "r1", sn_codes=["A", "", "", ""])
+    capture(w, 0, release=False)
+    send("start_reverse", "r1")
+    assert c._plc_phase == "reverse_pending"
+    before = len(owner.output)
+    w.timer.now += wait
+    send("initialize", "reset")
+    w.complete(0, outcome="cancelled")
+    dialog._resume_plc_command()
+    replies = owner.output[before:]
+    assert replies[-1] == dict(type="plc_ack", command="initialize", request_id="reset",
+                               success=True, message="", station_count=1)
+    assert len(replies) == 2 and replies[0]["command"] == "start_reverse"
+    assert not replies[0]["success"] and replies[0]["request_id"] == "r1"
+    assert len(w.requests) == 1 and w.timer.callback is None
+
+
+def test_reset_during_reverse_wait_with_stale_device_snapshot(plc, caplog):
+    w, c = plc, plc.controller
+    start(w)
+    capture(w, 0)
+    w.complete()
+    w.service.can_start_recording = False
+    assert c.plc_start("reverse", "r1")[0] is None
+    # Worker ready, but the matching device snapshot has not reached the GUI yet.
+    w.service.can_start_recording = True
+    w.device.snapshot = None
+    c._recording = replace(c._recording, hardware_available=lambda snapshot: snapshot.ve_signature is None)
+    w.timer.now += 3.2
+    c.clear_plc_round()
+    assert "reason=hardware_unavailable" in caplog.text
+    assert w.timer.callback is None and c.plc_requires_initialization()
+    assert [e["type"] for e in w.events] == ["forward_complete", "plc_ack"]
+    assert not w.events[-1]["success"]
+
+
+def test_delayed_reverse_preserves_forward_analysis_and_completes_round(plc, rounds, caplog):
+    w, c = plc, plc.controller
+    configure_stations(w, 1)
+    jobs = []
+    c.bind_audio_label_sync(jobs.append)
+    start(w)
+    capture(w, 0)
+    w.complete()
+    deliver_results(rounds, rounds.service.submissions[0])
+    c.poll_analysis_events()
+    w.service.can_start_recording = False
+    assert c.plc_start("reverse", "r1")[0] is None
+    w.service.can_start_recording = True
+    w.timer.fire(220.0)  # Resources recovered before the next timer tick.
+    warnings = [m for m in caplog.messages if "PLC reverse start delayed" in m]
+    assert len(warnings) == 2
+    assert "threshold_s=1.0" in warnings[0] and "threshold_s=3.0" in warnings[1]
+    assert all("wait_s=120.000" in m for m in warnings)
+    assert len(w.requests) == 2 and w.events[-1]["success"]
+    assert not jobs
+    capture(w, 1)
+    w.complete()
+    deliver_results(rounds, rounds.service.submissions[-1])
+    c.poll_analysis_events()
+    assert [e["type"] for e in w.events] == ["forward_complete", "plc_ack", "reverse_complete", "plc_results"]
+    assert [job.label for job in jobs] == ["OK", "OK"]
+    rounds.assert_number(2)
 
 
 @pytest.mark.parametrize('direction', ['forward', 'reverse', 'pending'])
@@ -295,12 +420,11 @@ def test_one_sided_csv_limits_are_valid(plc):
 
 
 @pytest.mark.parametrize("duration,end", [(0, 0), (1, 1.01)])
-def test_reverse_problem_rejects_forward_before_capture(plc, rounds, duration, end):
+def test_reverse_problem_rejected_during_initialization(plc, rounds, duration, end):
     name = set_reverse_queue(plc, duration=duration, analysis_time_range_enabled=True,
                              analysis_start_time_sec=0, analysis_end_time_sec=end)
     c = plc.controller
-    assert c.plc_initialize()[0]
-    ok, reason = c.plc_start("forward", "r1")
+    ok, reason = c.plc_initialize()
     assert not ok and name in reason
     assert not plc.requests and not plc.events and not c.recording_busy
     assert not rounds.service.submissions
@@ -309,6 +433,35 @@ def test_reverse_problem_rejects_forward_before_capture(plc, rounds, duration, e
                       analysis_start_time_sec=0, analysis_end_time_sec=1)
     start(plc)
     assert len(plc.requests) == 1
+
+
+def test_initialize_checks_calibration_and_wav_space_without_recording(plc, rounds, monkeypatch):
+    c = plc.controller
+    with monkeypatch.context() as patch:
+        patch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations", lambda *args: {})
+        ok, reason = c.plc_initialize()
+        assert not ok and "标定" in reason
+    with monkeypatch.context() as patch:
+        patch.setattr("shutil.disk_usage", lambda path: SimpleNamespace(free=0))
+        ok, reason = c.plc_initialize()
+        assert not ok and "空间" in reason
+    assert c.plc_initialize()[0]
+    assert not plc.requests and not plc.events and not rounds.service.submissions
+    rounds.assert_number(1)
+
+
+def test_plc_space_check_reserves_calibration_beyond_pcm_data(plc, monkeypatch):
+    c = plc.controller
+    start(plc)
+    capture(plc, 0)
+    assert c.plc_start("reverse", "r1")[0]
+    pcm_only = sum(
+        44 + (req.target_samples - req.trim_samples) * 3 * len(station.channels)
+        for req in plc.requests for station in req.station_group.stations
+    )
+    monkeypatch.setattr("shutil.disk_usage", lambda path: SimpleNamespace(free=pcm_only))
+    with pytest.raises(WorkbenchRecordingRequestError, match="空间"):
+        c._check_plc_wav_space(*plc.requests)
 
 
 def test_missing_calibration_can_retry_without_recording(plc, rounds, monkeypatch):
@@ -407,6 +560,115 @@ def test_analysis_failure_before_reverse_still_allows_reverse(plc, rounds):
     assert plc.controller.plc_start('forward', 'r2')[0]
 
 
+def test_initialize_clears_display_but_preserves_daily_results_and_wavs(plc, rounds, qt_app):
+    w, c = plc, plc.controller
+    layout = template_layout()
+    layout["plot_templates"]["spl"]["analysis_item_name"] = "SPL"
+    w.repository.result = configuration_with(w.config, plot_layout=parse_plot_templates(layout))
+    c.refresh_configuration()
+    day = rounds.clock.value.date()
+    counts = []
+    c.bind_summary_counts(counts.append, None, day)
+    assert c.plc_initialize()[0]
+    finish_recordings(w, rounds, "r1")
+    c.poll_analysis_events()
+    records = c._result_state.records_for(day)
+    wavs = c._wav_state.records_for(day)
+    total = counts[-1]
+    assert records and wavs and total.ok == len(records)
+    assert all(wav["result"] == "OK" for wav in wavs)
+    assert c._station_panel.get_station_data(1)["result"] == "OK"
+    cell = c._plot_grid._cells[0, 0]
+    channel = cell.conditions["warm"].channels[0][0]
+    cell.set_condition_curve_data("warm", [dict(x=[0, 1], y=[50, 60], wav_channel=channel)])
+    cell.open_detail()
+    try:
+        assert cell._detail_dialog.cell._condition_series
+        w.outcome.hardware_available = False
+        assert not c.plc_initialize()[0]
+        assert c._station_panel.get_station_data(1)["result"] == "OK"
+        assert cell._detail_dialog.cell._condition_series
+        w.outcome.hardware_available = True
+        assert c.plc_initialize()[0]
+        qt_app.processEvents()
+        station = c._station_panel.get_station_data(1)
+        assert station["forward"] == station["reverse"] == station["result"] == "--"
+        assert station["rows"] == [["SPL", "--", "--"]]
+        assert c._plot_grid._headers[0].property("stationResult") == "--"
+        for view in (cell, cell._detail_dialog.cell):
+            assert not view._condition_series and not view._condition_summaries
+            assert not view.overall_labels["warm"].text()
+        assert c._recording_round is None and c._current_round_id is None
+        assert not c._tcp_spl_values and not c._plot_presenter._request_ids
+        assert c.refresh_summary_counts(day, force=True) == total
+        assert c._result_state.records_for(day) == records
+        assert c._wav_state.records_for(day) == wavs
+        rounds.assert_number(2)
+    finally:
+        cell.close_detail()
+
+
+def test_reinitialize_keeps_saved_forward_and_discards_cancelled_reverse(plc, rounds):
+    w, c = plc, plc.controller
+    day = rounds.clock.value.date()
+    dialog, owner = TcpServiceDialog(), Client()
+    dialog.set_plc_controller(c)
+    dialog._clients[owner] = bytearray()
+    c.tcp_result_callback = dialog.publish_result
+    c._recording = replace(c._recording, read_station_sn_codes=lambda: dialog.active_station_sn_codes)
+    configure_stations(w, 1)
+
+    def send(kind, rid, **fields):
+        dialog._handle_plc_command(owner, dict(type=kind, request_id=rid, **fields))
+
+    send("initialize", "init")
+    send("start_forward", "r1", sn_codes=["A", "", "", ""])
+    capture(w, 0)
+    w.complete(0)
+    deliver_results(rounds, rounds.service.submissions[0])
+    send("start_reverse", "r1")
+    send("initialize", "reset")
+    assert w.cancelled == [w.requests[1].request_id]
+    assert owner.output[-1]["command"] == "start_reverse"
+    w.complete(1, outcome="cancelled")
+    dialog._resume_plc_command()
+    assert owner.output[-1] == dict(type="plc_ack", command="initialize", request_id="reset",
+                                    success=True, message="", station_count=1)
+    before = list(owner.output)
+    c.poll_analysis_events()
+    assert owner.output == before
+    assert c._station_panel.get_station_data(1)["result"] == "--"
+    assert not c._result_state.records_for(day)
+    wav, = c._wav_state.records_for(day)
+    assert wav["result"] == "未标记"
+    assert wav["analysis_reference"].request_id == w.requests[0].request_id
+    assert len(w.archive_submissions) == 1
+    assert w.archive_submissions[0][0].station_barcodes == (("1", "A"),)
+    rounds.assert_number(1)
+    send("start_forward", "r2", sn_codes=["B", "", "", ""])
+    assert owner.output[-1]["success"]
+    assert w.requests[-1].station_group.condition_id == w.requests[0].station_group.condition_id
+    assert w.requests[-1].station_group.stations[0].wav_name.serial_number == "SN-B"
+
+
+def test_reinitialize_during_archive_keeps_wav_and_does_not_resume_analysis(plc, rounds):
+    w, c = plc, plc.controller
+    w.outcome.on_archive = lambda *_: None
+    start(w)
+    capture(w, 0)
+    w.complete(0)
+    c.clear_plc_round()
+    assert c.plc_finishing
+    saved, _, _, finish = w.archive_submissions[0]
+    finish(saved.request_id, None)
+    assert c.plc_initialize()[0]
+    assert not rounds.service.submissions
+    assert not c._result_state.records_for(rounds.clock.value.date())
+    assert len(c._wav_state.records_for(rounds.clock.value.date())) == len(saved.stations)
+    assert [event["type"] for event in w.events] == ["forward_complete"]
+    rounds.assert_number(1)
+
+
 def test_abort_during_archive_never_restarts_analysis(plc, rounds):
     plc.outcome.on_archive = lambda *_: None
     start(plc)
@@ -428,6 +690,32 @@ def finish_recordings(w, rounds, rid):
     w.complete()
     for batch in rounds.service.submissions[-2:]:
         deliver_results(rounds, batch)
+
+
+def test_aborted_plc_labels_cannot_follow_a_reused_request_id(plc, rounds):
+    w, c = plc, plc.controller
+    configure_stations(w, 1)
+    jobs = []
+    c.bind_audio_label_sync(jobs.append)
+    assert c.plc_initialize()[0]
+    finish_recordings(w, rounds, "same")
+    late = rounds.service.events.pop()
+    rounds.service.events[0]["payload"]["instance_results"][0]["judgement"] = "NG"
+    c.poll_analysis_events()
+    forward = Path(rounds.service.submissions[0]["tasks"][0]["wav_path"])
+    assert c.is_saving_recording(forward)
+    assert c.plc_abort("same")[0]
+    assert not c.is_saving_recording(forward)
+
+    finish_recordings(w, rounds, "same")
+    rounds.service.events.insert(1, late)
+    c.poll_analysis_events()
+    current = [batch["tasks"][0]["task_id"] for batch in rounds.service.submissions[-2:]]
+    assert [job.task_id for job in jobs] == current
+    day = rounds.clock.value.date()
+    assert [r["result"] for r in c._wav_state.records_for(day)] == ["未标记", "未标记", "OK", "OK"]
+    assert len(c._result_state.records_for(day)) == 1
+    rounds.assert_number(2)
 
 
 @pytest.mark.parametrize('failure_first', [True, False])
@@ -452,6 +740,7 @@ def test_unjudged_station_keeps_internal_label_and_does_not_cancel_round(plc, ro
     rounds.assert_number(1)
     assert [e['type'] for e in w.events] == ['forward_complete', 'reverse_complete']
     assert not any(daily)
+    assert not jobs
     rounds.service.events.append(last)
     c.poll_analysis_events()
     assert [e['type'] for e in w.events] == ['forward_complete', 'reverse_complete', 'plc_error']
@@ -481,6 +770,8 @@ def test_unjudged_station_keeps_internal_label_and_does_not_cancel_round(plc, ro
 def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, failure):
     w, c = plc, plc.controller
     configure_stations(w, 1)
+    jobs = []
+    c.bind_audio_label_sync(jobs.append)
     assert c.plc_initialize()[0]
     finish_recordings(w, rounds, 'r1')
     last = rounds.service.events.pop()
@@ -500,6 +791,8 @@ def test_early_ok_waits_for_terminal_judgement_or_cancellation(plc, rounds, fail
     records = c._result_state.records_for(rounds.clock.value.date())
     if failure in ('abort', 'disconnect'):
         assert c._station_panel.get_station_data(1)['result'] != 'OK'
+        assert not jobs
+        assert [r["result"] for r in c._wav_state.records_for(rounds.clock.value.date())] == ["未标记"] * 2
         assert not records
         assert [e['type'] for e in w.events] == ['forward_complete', 'reverse_complete']
         rounds.assert_number(1)
@@ -607,6 +900,10 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
             peer.connectToHost(QHostAddress.LocalHost, dialog.server.serverPort())
         wait_until(lambda: len(dialog._clients) == 2)
         assert w.states[-1][0]
+        owner.write(b'true\n')
+        owner.flush()
+        assert receive(owner)['success'] is False
+        assert not w.requests
         send(owner, 'initialize', 'init')
         assert receive(owner)['station_count'] == count
         c.refresh_recording_state()
