@@ -6,6 +6,7 @@ from PyQt5.QtCore import QObject, Qt, pyqtSignal, pyqtSlot
 from base.log_manager import LogManager
 from base.hardware_selection import is_ve_input, resolve_ve_input
 from base.vkinging_discovery import DiscoveryService
+from ui.i18n import tr
 from ui.vkinging_presentation import ve_failure_text
 
 
@@ -136,7 +137,7 @@ class VkingingHardwareControls(QObject):
                                  diagnostic="正在检查 VK 设备")
         self.inventory_changed.emit()
         self.input_changed.emit(self.selected_device)
-        self.status_changed.emit("正在检查 VK 设备…")
+        self.status_changed.emit(tr("正在检查 VK 设备…"))
         self.discovery.refresh()
 
     def _on_discovered(self, event):
@@ -174,7 +175,7 @@ class VkingingHardwareControls(QObject):
         elif diagnostic:
             ui_text = ve_failure_text("unavailable")
         else:
-            ui_text = "请选择 VK 设备" if self._devices else ""
+            ui_text = tr("请选择 VK 设备") if self._devices else ""
         self._publish(ui_text)
 
     def select_device(self, machine_id):

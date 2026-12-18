@@ -184,6 +184,6 @@ class VideoSettingsDialog(QDialog):
                 width=width, height=height, fps_num=rate.numerator, fps_den=rate.denominator,
             )
         except ValueError as exc:
-            QMessageBox.warning(self, tr('配置无效'), str(exc))
+            QMessageBox.warning(self, tr('配置无效'), tr(str(exc)))
             return
         self.configuration_requested.emit(config)

@@ -7,7 +7,7 @@ from .runtime import tr
 
 
 PLOT_TITLES = (
-    "声压级（SPL）", "声压级", "时频图", "频谱（FFT）", "振动 RMS",
+    "声压级（SPL）", "声压级", "时频图", "频谱（FFT）", "振动 RMS", "振动时域波形",
 )
 
 

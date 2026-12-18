@@ -823,7 +823,7 @@ class InputCalibration(QWidget):
         elif self.test_full_scale_peak_volts is not None:
             tooltip = (tr('按当前测试量程 ±{value0:g} V 的正弦波 RMS 换算，不代表设备实际无失真测量上限。').format(value0=self.test_full_scale_peak_volts))
         else:
-            tooltip = "当前测试量程不可用，无法换算量程上限；不影响输入校准。"
+            tooltip = tr("当前测试量程不可用，无法换算量程上限；不影响输入校准。")
         for control in (self.full_scale_spl_label, self.full_scale_spl_lineedit,
                         self.full_scale_spl_unit_label):
             control.setToolTip(tooltip)

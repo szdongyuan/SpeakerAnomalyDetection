@@ -1,7 +1,9 @@
 """Condition waveforms sharing one physical unit at a time."""
+
 from PyQt5.QtWidgets import QComboBox
 
 from ui.i18n import tr
+from ui.i18n.recording import vibration_error
 from ui.sequence.condition_plot_cell import ConditionPlotCell
 
 
@@ -73,6 +75,8 @@ class VibrationPlotCell(ConditionPlotCell):
         super()._clear_condition_data(condition_id)
 
     def set_condition_state(self, condition_id, status, detail="", *, clear=False):
+        if status == "波形不可用":
+            detail = vibration_error(detail)
         super().set_condition_state(condition_id, status, detail, clear=clear)
         if clear:
             self._refresh_units()

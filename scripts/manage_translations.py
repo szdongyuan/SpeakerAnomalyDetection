@@ -24,6 +24,8 @@ DYNAMIC_FIELDS = {
     "ui/ui_analysis_config/sound_quality_config_dialog.py": {"tooltips"},
     "ui/sequence/workbench_status.py": {"WorkbenchStatus"},
     "ui/i18n/display.py": {"PLOT_TITLES"},
+    "ui/ui_analysis_config/curve_color_config_widget.py": {"_LINE_NAMES"},
+    "base/ai/result_summary.py": {"AI_HEADER", "SCORE_LABELS"},
     "base/product_test/config_model.py": {"SIGNAL_TYPES"},
     "consts/acoustic_analysis/curve_style_consts.py": {"CURVE_COLOR_FIELDS", "PRESET_CURVE_COLORS"},
     "consts/running_consts.py": {"MODULES_LOAD"},

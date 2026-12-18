@@ -1,5 +1,6 @@
 
 from ui.i18n import LanguageMenu, initialize_language, show_startup_warnings, tr
+from ui.i18n.recording import archive_error
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -322,15 +323,18 @@ class MainWindow(QMainWindow):
 
     def _on_audio_label_failed(self, job, error):
         if isinstance(job, RecordingRegistration):
-            detail = f"录音已保存，未能加入音频管理：{'、'.join(job.wav_paths)}（{error}）"
+            detail = tr("录音已保存，未能加入音频管理：{paths}（{error}）").format(
+                paths=tr("、").join(job.wav_paths), error=archive_error(error))
             self.default_logger.error("%s", detail)
             self._report_recording_write_error(detail)
             return
         self.default_logger.warning("Audio label task %s (%s): %s", job.task_id, job.wav_path, error)
         if isinstance(error, AudioRecordNotFound):
-            self._report_recording_write_error(f"音频管理中没有这条录音，判定 {job.label} 未写入：{job.wav_path}")
+            self._report_recording_write_error(tr("音频管理中没有这条录音，判定 {label} 未写入：{path}").format(
+                label=job.label, path=job.wav_path))
         else:
-            self._report_recording_write_error(f"音频标签保存失败：{job.wav_path}（{error}）")
+            self._report_recording_write_error(tr("音频标签保存失败：{path}（{error}）").format(
+                path=job.wav_path, error=archive_error(error)))
 
     def _activate_analysis_runtime(self):
         if self._analysis_timer.isActive() or getattr(self, "_closing", False):
@@ -886,7 +890,7 @@ class MainWindow(QMainWindow):
         box.setTextFormat(Qt.PlainText)
         box.setText(error.summary)
         box.setInformativeText(error.hint)
-        box.setDetailedText(f"文件位置：\n{error.path}")
+        box.setDetailedText(tr("文件位置：\n{path}").format(path=error.path))
         box.button(QMessageBox.Ok).setText(tr("确定"))
         box.exec_()
         box.deleteLater()
@@ -1483,6 +1487,7 @@ class MainWindow(QMainWindow):
                 pass
 
     def _report_recording_write_error(self, detail):
+        detail = archive_error(detail)
         self.statusBar().showMessage(detail)
         if getattr(self, "_closing", False):
             self._recording_exit_errors.append(detail)
@@ -1505,10 +1510,10 @@ class MainWindow(QMainWindow):
         retry_message = relocation.retry_message if relocation else ""
         lines = [retry_message] if retry_message else []
         if count:
-            lines.append(f"待完成归档的录音：{count} 条。")
+            lines.append(tr("待完成归档的录音：{count} 条。").format(count=count))
         elif not lines:
-            lines.append("正在完成录音保存和退出准备。")
-        lines.append("处理完成后将自动退出。")
+            lines.append(tr("正在完成录音保存和退出准备。"))
+        lines.append(tr("处理完成后将自动退出。"))
         dialog.message.setText("\n".join(lines))
         dialog.setEnabled(True)
         dialog.show()

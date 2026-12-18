@@ -62,6 +62,10 @@ def _plot_cell(
     cell: WorkbenchPlotCell, station_id: str, conditions: tuple[WorkbenchCondition, ...],
     analysis_config: WorkbenchAnalysisConfig,
 ) -> tuple[WorkbenchPlotCellDisplay, _PlotBindings]:
+    # Record readers also import WorkbenchPlotBinding without a Qt application.
+    from ui.i18n import tr
+    from ui.i18n.display import analysis_item_name
+
     names = ["", ""]
     units = ["", ""]
     bindings = [None, None]
@@ -70,11 +74,13 @@ def _plot_cell(
         names[slot] = condition.condition_name
         test_queue = analysis_config.test_queues[condition.test_queue].analysis_config
         if cell.analysis_item not in test_queue["display_sequence"]:
-            issues.append(f"{condition.condition_name}：缺少分析项「{cell.analysis_item}」")
+            detail = tr('缺少分析项「{item}」').format(item=analysis_item_name(cell.analysis_item))
+            issues.append(tr("{label}：{value}").format(label=condition.condition_name, value=detail))
             continue
         analysis = test_queue[cell.analysis_item]
         if str(analysis.get("type") or "").strip() != cell.analysis_type:
-            issues.append(f"{condition.condition_name}：分析项「{cell.analysis_item}」类型不符")
+            detail = tr('分析项「{item}」类型不符').format(item=analysis_item_name(cell.analysis_item))
+            issues.append(tr("{label}：{value}").format(label=condition.condition_name, value=detail))
             continue
         units[slot] = _plot_unit(analysis)
         bindings[slot] = WorkbenchPlotBinding(
@@ -111,6 +117,9 @@ def _plot_conflict(kind, panels, spectrum_modes):
 
 
 def _configured_plot_cell(cell, station_id, analysis_config, durations):
+    from ui.i18n import tr
+    from ui.i18n.display import analysis_item_name
+
     settings = cell.display_settings
     if settings.get('data_source') == 'simulated':
         # Explicit presentation-only data; no queue or physical channel binding.
@@ -122,7 +131,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             's', settings['value_unit'], '',
         ) for condition in analysis_config.context.conditions if station_id in condition.applicable_station_ids)
         return WorkbenchPlotCellDisplay(
-            title=f'{cell.title}（模拟数据）', warning_detail='仅用于展示，不参与测试判定或结果保存',
+            title=f'{cell.title}（模拟数据）', warning_detail=tr('仅用于展示，不参与测试判定或结果保存'),
             condition_plot=ConditionPlotDisplay(settings, panels, station_id),
         ), (None,) * len(panels)
     station = next(item for item in analysis_config.context.stations if item.station_id == station_id)
@@ -135,10 +144,10 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             channels = tuple(ch for ch in vibration_channels if ch[0] in selection["display_wav_channels"])
         warning = ""
         if not vibration_channels:
-            warning = "未配置振动通道"
+            warning = tr("未配置振动通道")
         elif not channels:
-            available = "、".join(f"CH{i}" for i, _ in vibration_channels)
-            warning = f"请在画板配置中选择振动通道 {available}"
+            available = tr("、").join(f"CH{i}" for i, _ in vibration_channels)
+            warning = tr("请在画板配置中选择振动通道 {channels}").format(channels=available)
         segments = tuple(ConditionSegmentDisplay(
             c.condition_id, c.condition_name, durations.get(c.condition_id), channels, "s", "",
             warning,
@@ -162,9 +171,9 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
         analysis = queue.get(cell.analysis_item)
         missing_analysis = cell.analysis_item not in queue['display_sequence'] or analysis is None
         if missing_analysis:
-            warning = f'缺少分析项「{cell.analysis_item}」'
+            warning = tr('缺少分析项「{item}」').format(item=analysis_item_name(cell.analysis_item))
         elif str(analysis.get('type') or '').strip() != cell.analysis_type:
-            warning = f'分析项「{cell.analysis_item}」类型不符'
+            warning = tr('分析项「{item}」类型不符').format(item=analysis_item_name(cell.analysis_item))
         else:
             if cell.analysis_type == 'Spec':
                 unit = 'Hz'
@@ -174,7 +183,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
                 unit = _plot_unit(analysis)
             analyzed = analysis.get('analysis_channels', (analysis.get('analysis_channel', 0),))
             if not isinstance(analyzed, (list, tuple)) or any(type(ch) is not int or ch < 0 for ch in analyzed):
-                warning = '分析项的通道配置无效'
+                warning = tr('分析项的通道配置无效')
             else:
                 selection = settings['channel_display']
                 wanted = (tuple(ch + 1 for ch in analyzed)
@@ -182,18 +191,18 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
                           else selection['display_wav_channels'])
                 invalid = [ch for ch in wanted if ch > len(station.channels) or ch - 1 not in analyzed]
                 if invalid:
-                    warning = f'WAV 通道 {list(invalid)} 不存在或未配置该分析项'
+                    warning = tr('WAV 通道 {channels} 不存在或未配置该分析项').format(channels=invalid)
                 elif not wanted:
-                    warning = '分析项没有可显示的通道'
+                    warning = tr('分析项没有可显示的通道')
                 elif cell.analysis_type == 'Spec' and len(wanted) != 1:
-                    warning = '每个时频图只显示一个 WAV 通道，请在绘图配置中指定通道'
+                    warning = tr('每个时频图只显示一个 WAV 通道，请在绘图配置中指定通道')
                 elif cell.analysis_type == 'VIBRATION_RMS' and any(
                         station.channels[ch - 1].signal_type != 'acceleration' for ch in wanted):
-                    warning = '振动 RMS 只能显示加速度通道'
+                    warning = tr('振动 RMS 只能显示加速度通道')
                 else:
                     selected = tuple((ch, station.channels[ch - 1].channel_name) for ch in wanted)
         if warning and not missing_analysis:
-            issues.append(f'{name}：{warning}')
+            issues.append(tr("{label}：{value}").format(label=name, value=warning))
         if not warning and cell.analysis_type in ('SPL', 'FFT'):
             weightings[condition_id] = unit
             if cell.analysis_type == 'FFT':
@@ -221,10 +230,12 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
     start_warning = ''
     shared_unit = ''
     if hint:
-        values = '，'.join(f'{p.name} {choices[p.condition_id]}' for p in panels if not p.warning)
-        start_warning = f'「{cell.analysis_item}」{hint}\n{values}'
+        hint = tr(hint)
+        values = tr('，').join(f'{p.name} {tr(choices[p.condition_id])}' for p in panels if not p.warning)
+        start_warning = tr('「{item}」{hint}\n{values}').format(
+            item=analysis_item_name(cell.analysis_item), hint=hint, values=values)
         issues.append(start_warning)
-        panels = [p if p.warning else replace(p, warning=hint, heading_suffix=choices[p.condition_id])
+        panels = [p if p.warning else replace(p, warning=hint, heading_suffix=tr(choices[p.condition_id]))
                   for p in panels]
         bindings = [None] * len(panels)
     elif len(set(weightings.values())) > 1:
@@ -232,7 +243,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
         shared_unit = 'dB'
         panels = [replace(p, heading_suffix=weightings.get(p.condition_id, '')) for p in panels]
     if not panels:
-        issues.append('当前工位没有适用工况')
+        issues.append(tr('当前工位没有适用工况'))
     return WorkbenchPlotCellDisplay(
         title=cell.title, unit=shared_unit, warning=conflict or ('配置不匹配' if issues else ''),
         warning_detail='\n'.join(issues), start_warning=start_warning,

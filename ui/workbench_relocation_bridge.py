@@ -9,6 +9,8 @@ from time import monotonic
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from ui.i18n import tr
+from ui.i18n.recording import archive_error
 from base.audio_label_repository import PendingClassification
 from base.db_manager import sqlite_is_busy
 from base.raw_audio_csv_protocol import CsvMutationPermit
@@ -95,7 +97,7 @@ class WorkbenchRelocationBridge(QObject):
     @property
     def retry_message(self):
         if self._discovery_retry_at is not None:
-            return "录音库暂忙，正在重试读取待归档录音。"
+            return tr("录音库暂忙，正在重试读取待归档录音。")
         return next((p.retry_message for p in self._pending.values() if p.retry_message), "")
 
     def stop_discovery(self):
@@ -121,7 +123,7 @@ class WorkbenchRelocationBridge(QObject):
                 self._discovery_retry_at = monotonic() + 1
                 return
         self._restored_paths = ()
-        self.failed.emit(f"无法读取待归档录音，下次启动时将重新核对。\n{error}")
+        self.failed.emit(tr("无法读取待归档录音，下次启动时将重新核对。\n{error}").format(error=archive_error(error)))
 
     def _relocation_failed(self, pending, error):
         job = pending.job
@@ -135,7 +137,7 @@ class WorkbenchRelocationBridge(QObject):
                 pending.commit_error = str(error)
             pending.ready_at = monotonic() + _CHECK_DELAYS[pending.retries]
             pending.retries += 1
-            pending.retry_message = f"录音库暂忙，正在等待核对 {job.source.name} 的归档记录。"
+            pending.retry_message = tr("录音库暂忙，正在等待核对 {file} 的归档记录。").format(file=job.source.name)
             self._pending[job.record.audio_data_id] = pending
             return
         if isinstance(error, UnverifiedRelocation):
@@ -144,13 +146,13 @@ class WorkbenchRelocationBridge(QObject):
             logging.getLogger("core").warning(
                 "归档状态待核对，源文件 %s，目标文件 %s，原因 %s", job.source, job.target, error,
             )
-            self.failed.emit(f"{job.source.name} 归档状态待核对。\n"
-                             f"请勿手动移动文件，下次启动时将重新核对。\n{error}")
+            self.failed.emit(tr("{file} 归档状态待核对。\n请勿手动移动文件，下次启动时将重新核对。\n{error}").format(
+                file=job.source.name, error=archive_error(error)))
         elif isinstance(job.record, PendingClassification):
-            self.failed.emit(f"{job.source.name} 归档失败。\n{error}")
+            self.failed.emit(tr("{file} 归档失败。\n{error}").format(file=job.source.name, error=archive_error(error)))
         else:
-            self.failed.emit(f"{job.source.name} 未能完成移动。\n原路径：{job.source}\n"
-                             f"目标路径：{job.target}\n原因：{error}")
+            self.failed.emit(tr("{file} 未能完成移动。\n原路径：{source}\n目标路径：{target}\n原因：{error}").format(
+                file=job.source.name, source=job.source, target=job.target, error=archive_error(error)))
 
     def _step(self):
         if self._future is not None:
@@ -174,8 +176,8 @@ class WorkbenchRelocationBridge(QObject):
                 job = active.job
                 logging.getLogger("core").info("录音归档回退详情：%s", exc)
                 self.failed.emit(
-                    f"检测结果为 {job.record.label}，音频标签保留为未标记。\n"
-                    f"文件名：{job.source.name}"
+                    tr("检测结果为 {label}，音频标签保留为未标记。\n文件名：{file}").format(
+                        label=job.record.label, file=job.source.name)
                 )
             except (OSError, ValueError, sqlite3.Error, RelocationError) as exc:
                 if active is None:

@@ -59,7 +59,10 @@ def report_summary(report):
 
 def score_text(prediction):
     if 'threshold' in prediction:
-        return workbench_score_text(prediction)
+        text = workbench_score_text(prediction)
+        if prediction['score_kind'] == 'vote_count':
+            return tr('{count} 票').format(count=text.removesuffix(' 票'))
+        return text
     score = prediction['score']
     kind = prediction['score_kind']
     if kind in ('probability', 'vote_ratio'):
