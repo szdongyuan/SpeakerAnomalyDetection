@@ -5,16 +5,24 @@ from ui.i18n import tr
 
 
 class _ConfirmationButtonStyle(QProxyStyle):
+    def __init__(self, layout):
+        super().__init__()
+        self._layout = layout
+
     def styleHint(self, hint, option=None, widget=None, returnData=None):
         if hint == QStyle.SH_DialogButtonLayout:
-            return QDialogButtonBox.GnomeLayout
+            return self._layout
         return super().styleHint(hint, option, widget, returnData)
 
 
 def set_confirmation_button_order(dialog):
     # QMessageBox rebuilds its button layout from its own style hint on show.
     # Styling only its button box is insufficient when a parent has a stylesheet.
-    style = _ConfirmationButtonStyle()
+    # Qt's AndroidLayout orders these roles as Cancel / Discard / Save.
+    unsaved = QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel
+    layout = (QDialogButtonBox.AndroidLayout if dialog.standardButtons() == unsaved
+              else QDialogButtonBox.GnomeLayout)
+    style = _ConfirmationButtonStyle(layout)
     style.setParent(dialog)
     dialog._confirmation_button_style = style
     dialog.setStyle(style)

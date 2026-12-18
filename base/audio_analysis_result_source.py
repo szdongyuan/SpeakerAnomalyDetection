@@ -235,9 +235,10 @@ def read_saved_selection(item, channel_id, *, cancel_requested=None, read_file=N
         selected = result.curves if artifact.role == "curve" else result.metrics
         for value in selected:
             if value.channel_id == channel_id:
-                group = groups.setdefault((artifact.role, value.segment_label), {})
+                # Time and Bark profiles are distinct even for the same LOUD channel.
+                group = groups.setdefault((artifact.role, value.segment_label, artifact.schema_kind == "profile"), {})
                 group.setdefault(artifact.path, []).append(value)
-    for (role, segment), files in groups.items():
+    for (role, segment, _profile), files in groups.items():
         if len(files) > 1:
             issues.append(f"{channel_id} {segment} 存在重复{ '曲线' if role == 'curve' else '汇总'}文件，未自动合并："
                           + "、".join(Path(path).name for path in files))

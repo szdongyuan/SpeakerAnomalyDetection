@@ -120,7 +120,7 @@ def test_recorded_channel_selector_uses_compact_single_row_checkbox_grid(qapp):
         )
         assert (row, column, row_span, column_span) == (
             0,
-            channel,
+            channel + 1,
             1,
             1,
         )

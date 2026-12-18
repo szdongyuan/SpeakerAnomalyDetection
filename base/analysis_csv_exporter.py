@@ -14,7 +14,8 @@ from base.analysis_artifact_paths import (
 )
 from base.csv_writer import write_csv_atomic as _write_csv_atomic
 from base.spl_csv_schema import overall_spl_csv_columns
-from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES, fluctuation_display_metrics
+from consts.acoustic_analysis.specific_consts.loudness_reference_consts import SSTS_SPECIFIC_LOUDNESS_REF_LINES
 
 
 @dataclass(frozen=True)
@@ -84,9 +85,12 @@ def _build_tables(analysis_type, config, outputs, channel_labels):
         for output in outputs:
             header, row = sound_quality_summary_csv_row(analysis_type, config, output)
             rows.append((format_channel_name(int(output["raw_channel"]), channel_labels), *row))
+        curve = iter_curve_csv_table(spec["label"] + "时间曲线", "时间(s)", spec["label"] + spec["unit"],
+                                     outputs, channel_labels, limit_unit=spec["unit"])
+        if not header:
+            return (curve,)
         return (
-            iter_curve_csv_table(spec["label"] + "时间曲线", "时间(s)", spec["label"] + spec["unit"],
-                                  outputs, channel_labels, limit_unit=spec["unit"]),
+            curve,
             (spec["label"] + "汇总", ("通道", *header), rows),
         )
     if analysis_type == "SPL":
@@ -129,9 +133,15 @@ def sound_quality_summary_csv_row(kind, config, result):
     spec = SOUND_QUALITY_ANALYSES[kind]
     metrics, unit = result["metrics"], spec["unit"]
     enabled = bool(config.get("limit_checked"))
-    header = [label + unit for _, label in spec["metrics"]]
-    row = [_csv_number(metrics.get(key)) for key, _ in spec["metrics"]]
-    if kind != "SHRP":
+    fields = spec["metrics"]
+    if kind == "FLUC":
+        selected = fluctuation_display_metrics(config)
+        fields = [(key, label) for key, label in fields if key in selected]
+    header = [label + unit for _, label in fields]
+    row = [_csv_number(metrics.get(key)) for key, _ in fields]
+    if kind == "FLUC" and not enabled:
+        return header, row
+    if kind == "ROUGH":
         header += ["有效帧数", "总帧数"]
         row += [metrics.get("valid_frame_count"), metrics.get("frame_count")]
     header += ["判定指标", f"下限{unit}", f"上限{unit}", "判定结果"]
@@ -139,9 +149,6 @@ def sound_quality_summary_csv_row(kind, config, result):
             _csv_number(metrics.get("overall_lower_limit")),
             _csv_number(metrics.get("overall_upper_limit")),
             (result.get("judgement") or "判定失败") if enabled else "未启用"]
-    if kind == "FLUC":
-        header += ["声场", "算法方法", "实现版本"]
-        row += [metrics["field_type"], metrics["method"], metrics["implementation_revision"]]
     return header, row
 
 
@@ -157,6 +164,24 @@ def loudness_summary_csv_row(config, result, *, default_limit_unit=None):
     row = [metrics[f"steady_state_average_{unit}"], metrics[f"max_transient_{unit}"],
            metrics.get("limit_metric") if enabled else None,
            metrics.get("overall_lower_limit"), metrics.get("overall_upper_limit"), judgement]
+    has_exceedance = "specific_loudness_summed_exceedance" in metrics
+    curves = (config.get("display") or {}).get("curves") or []
+    if not has_exceedance and "specific_loudness_profile" not in curves:
+        return header, row
+    advanced = config.get("advanced") or {}
+    mode = str(advanced.get("specific_loudness_profile_mode") or "").lower()
+    if has_exceedance:
+        total = metrics["specific_loudness_summed_exceedance"]
+        header.append("特征响度超限总量(cSones)")
+        row.append(total * 100 if total is not None and math.isfinite(total) else "")
+    header.append("特征响度曲线口径")
+    row.append("最大响度时刻" if mode in ("max_loudness", "max_transient") else "稳态平均")
+    if has_exceedance:
+        reference = str(advanced.get("specific_loudness_exceedance_ref_line") or "").lower()
+        use_curve = reference in SSTS_SPECIFIC_LOUDNESS_REF_LINES
+        header += ["参考限值类型", "参考曲线/固定限值"]
+        row += ["参考曲线" if use_curve else "固定限值(sone/Bark)",
+                reference if use_curve else advanced.get("specific_loudness_exceedance_threshold_sone_per_bark")]
     return header, row
 
 

@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import QApplication, QMenu, QAction, QFileDialog, QMessageB
 from time import time
 
 from ui.i18n import tr
-from ui.i18n.display import AnalysisItemDelegate
+from ui.i18n.display import AnalysisItemDelegate, analysis_item_name
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.analysis_config_validation import validate_sequence_config
 from base.ai.model_catalog import AiModelCatalog
@@ -1069,7 +1069,7 @@ class OptionList(QListView):
             model = self.create_config_dialog(model, config_manager, name, analysis_type, self.signal_len)
             if model is None:
                 return
-            model.setWindowTitle(name)
+            model.setWindowTitle(analysis_item_name(name))
             if model.exec_() == QDialog.Accepted:
                 config_data = model.get_accepted_config()
                 self.add_config(name, config_data)

@@ -11,9 +11,38 @@ from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLa
 from ui.i18n import tr
 from ui.i18n.saved_analysis import saved_segment
 from base.analysis_curve_style import resolve_curve_colors
+from base.analysis_display_format import format_analysis_measurement
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting import renderers
 from ui.sequence.station_plot_legend import StationPlotLegend
+from ui.sequence.toolbar_eliding_widgets import ElidingLabel
+
+
+def _profile_summary(curve, metrics):
+    if curve.analysis_type != "LOUD" or curve.x_unit != "Bark":
+        return ""
+    saved = [m for m in metrics if m.channel_id == curve.channel_id
+             and m.segment_label == curve.segment_label and m.loudness_profile is not None]
+    if not saved:
+        return ""
+    profile = saved[0].loudness_profile
+    parts = [tr(profile.mode) if profile.mode else tr("曲线口径未记录")]
+    total = next((m for m in saved if m.metric == "特征响度超限总量"), None)
+    if profile.reference_curve:
+        parts.append(tr("参考曲线 {name}").format(name=profile.reference_curve))
+    elif profile.fixed_limit:
+        parts.append(tr("固定限值 {value} sone/Bark").format(value=profile.fixed_limit))
+    elif total is not None or (curve.upper is not None and np.isfinite(curve.upper).any()):
+        parts.append(tr("参考限值未记录"))
+    else:
+        parts.append(tr("超限计算未启用"))
+        return "  |  ".join(parts)
+    if total is None or total.value == "数值不可用":
+        parts.append(tr("超限总量未记录"))
+    else:
+        value = format_analysis_measurement(float(total.value), "LOUD")
+        parts.append(tr("超限总量 {value} cSones").format(value=value))
+    return "  |  ".join(parts)
 
 
 class _PlotDataRelease(QObject):
@@ -78,6 +107,22 @@ class SavedAnalysisPlotView(QScrollArea):
     def result(self, value):
         self._result_data['result'] = value
 
+    def _plot_heading(self, legend, summary):
+        if not summary:
+            return legend
+        heading = QWidget(self._body)
+        row = QHBoxLayout(heading)
+        row.setContentsMargins(8, 0, 0, 0)
+        label = ElidingLabel(heading)
+        label.setObjectName("loudnessProfileSummary")
+        label.setTextFormat(Qt.PlainText)
+        label.setStyleSheet("color: #314965; font-size: 14px;")
+        label.setText(summary)
+        row.addWidget(label)
+        legend.setMinimumWidth(56)
+        row.addWidget(legend, 1)
+        return heading
+
     def set_result(self, result, style=None):
         self.clear_result()
         self.result = result
@@ -101,10 +146,11 @@ class SavedAnalysisPlotView(QScrollArea):
             plot.setLabel('left', escape(curve.y_unit or tr('单位未记录')))
             legend = StationPlotLegend(self._body)
             legend.align_right = True
+            heading = self._plot_heading(legend, _profile_summary(curve, result.metrics))
             if not self._legends:
-                self._header_layout.insertWidget(0, legend, 1)
+                self._header_layout.insertWidget(0, heading, 1)
             else:
-                self._layout.addWidget(legend)
+                self._layout.addWidget(heading)
             self._layout.addWidget(widget, 1)
             self.plots.append(widget)
             entries, sampled = [], []
@@ -128,7 +174,13 @@ class SavedAnalysisPlotView(QScrollArea):
                         item = self._draw_curve(plot, x, values, colors, role, curve.analysis_type)
                         sampled.append(item)
                         self.limit_items.append(item)
-                        entries.append((item, tr('下限') if role == 'lower' else tr('上限'), True))
+                        label = tr('下限') if role == 'lower' else tr('上限')
+                        entries.append((item, tr("参考限值") if curve.x_unit == "Bark" else label, True))
+            if curve.contributions_csones is not None:
+                highlight = renderers.draw_exceedance(plot, x, curve.y, curve.contributions_csones > 0,
+                                                      marker_size=3)
+                if highlight is not None:
+                    entries.append((highlight, tr("超限部分"), False))
             self._scalar_limits(plot, curve, result.metrics, colors, entries)
             self._legends.append((legend, entries))
             self.curves.extend(sampled)
@@ -198,10 +250,9 @@ class SavedAnalysisPlotView(QScrollArea):
         for legend, _ in self._legends:
             legend.set_entries([])
         if self._legends:
-            legend = self._legends[0][0]
-            self._header_layout.removeWidget(legend)
-            legend.hide()
-            legend.deleteLater()
+            heading = self._header_layout.takeAt(0).widget()
+            heading.hide()
+            heading.deleteLater()
         for curve in self.curves:
             curve.full_x = curve.full_y = np.array([], dtype=float)
             curve.clear()

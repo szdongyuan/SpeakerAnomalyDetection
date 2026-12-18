@@ -11,6 +11,7 @@ from base.analysis_config_validation import ACOUSTIC_ANALYSIS_TYPES, acoustic_ch
 from base.analysis_compute_context import TaskComputeContext
 from base.audio_label_policy import requires_judgement
 from base.loudness_analysis_adapter import loudness_limit_data
+from consts.acoustic_analysis.common_consts import fluctuation_display_metrics
 
 from .contracts import AnalysisTask
 from .evaluation import evaluate_instance
@@ -78,7 +79,10 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                 instance.analysis_type != "AI" and result["execution_status"] != "分析完成"
             ):
                 continue
-            if instance.analysis_type in SUMMARY_ARTIFACTS:
+            if instance.analysis_type in SUMMARY_ARTIFACTS and (
+                instance.analysis_type != "FLUC" or instance.parameters.get("limit_checked")
+                or fluctuation_display_metrics(instance.parameters)
+            ):
                 summary_groups.setdefault(instance.config_key, []).append((instance, result))
             if save_executor is None:
                 result["artifacts"] = save_instance_artifacts(task, instance, result)

@@ -134,15 +134,16 @@ def test_executor_crop_calibration_statistics_and_csv(fluctuation_task, monkeypa
     assert item["metrics"]["f_max_vacil_hms"] == pytest.approx(np.max(payload["y"]), abs=1e-12)
     assert payload["y_unit"] == "vacil" and payload["x_unit"] == "s"
     assert item["metrics"]["field_type"] == field
-    assert item["metrics"]["display_metrics"] == []  # Hidden statistics still compute, judge and export.
+    assert item["metrics"]["display_metrics"] == []  # Hidden statistics still compute and judge.
     assert all(a["status"] == "saved" for a in item["artifacts"])
     summary, curve = [Path(a["path"]) for a in item["artifacts"]]
     assert parse_csv_artifact(summary)[1:] == ("FLUC", "波动度汇总")
     with summary.open(encoding="utf-8-sig", newline="") as stream:
         saved, = list(csv.DictReader(stream))
-    assert saved["声场"] == field and saved["算法方法"] == "ecma418_2_2025"
+    assert list(saved) == ["通道", "判定指标", "下限vacil", "上限vacil", "判定结果"]
+    assert saved["判定结果"] == "NG" and saved["判定指标"] == "f90_vacil_hms"
     for key, label in (("f_mean_vacil_hms", "平均波动度"), ("f_max_vacil_hms", "最大波动度")):
-        assert float(saved[label + "vacil"]) == pytest.approx(item["metrics"][key], rel=1e-9)
+        assert label + "vacil" not in saved
         for threshold, verdict in ((2., "OK"), (.01, "NG")):
             scalar_config = {**config, "limit_metric": key, "scalar_upper_value": threshold}
             judged = evaluate_instance(replace(instance, parameters=scalar_config), {
@@ -298,7 +299,32 @@ def test_stereo_fluctuation_csv_round_trip(tmp_path, fluctuation_task):
         curve, = saved.curves
         assert curve.channel_id == channel and curve.y_unit == "vacil"
         np.testing.assert_allclose(curve.y, result["display_payload"]["y"], rtol=1e-9)
-        assert len(saved.metrics) == 3
+        assert len(saved.metrics) == 1  # Old configs without a selection use the display default.
         f90, = [m for m in saved.metrics if m.metric == "波动度90百分位值"]
         assert f90.channel_id == channel and f90.upper == .1 and f90.judgement == result["judgement"]
         assert float(f90.value) == pytest.approx(result["metrics"]["f90_vacil_hms"])
+
+
+def test_all_fluctuation_selections_roundtrip(fluctuation_task):
+    from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
+    from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
+
+    fields = SOUND_QUALITY_ANALYSES["FLUC"]["metrics"]
+    instances = []
+    for mask in range(8):
+        selected = [key for index, (key, _) in enumerate(fields) if mask & (1 << index)]
+        instances.append(AnalysisInstance(f"F{mask}", "FLUC", 0, {"display_metrics": selected}))
+    result = execute_task(replace(fluctuation_task, instances=tuple(instances)))
+    for instance, item in zip(instances, result["instance_results"], strict=True):
+        files = {a["kind"]: Path(a["path"]) for a in item["artifacts"]}
+        assert "curve_csv" in files
+        selected = instance.parameters["display_metrics"]
+        if not selected:
+            assert set(files) == {"curve_csv"}
+            continue
+        summary = files["sound_quality_summary_csv"]
+        expected = [label for key, label in fields if key in selected]
+        with summary.open(encoding="utf-8-sig", newline="") as stream:
+            assert next(csv.reader(stream)) == ["通道", *(name + "vacil" for name in expected)]
+        saved = read_saved_csv(describe_saved_csv(summary)[0])
+        assert not saved.issues and [m.metric for m in saved.metrics] == expected

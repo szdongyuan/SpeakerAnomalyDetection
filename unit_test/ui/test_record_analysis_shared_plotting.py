@@ -258,10 +258,39 @@ def test_real_heatmaps_delegate_matrix_edges_levels_and_units(qt_app, real_resul
         np.testing.assert_equal(image.x_edges, x_edges)
         np.testing.assert_equal(image.y_edges, y_edges)
         assert image.levels == ((20., 100.) if kind == 'Spec' else (40., 80.))
-        assert content.colorbars[0].axis.labelText == (panel.value_label or panel.value_unit)
+        bar, = content.colorbars
+        expected_label = 'dB' if kind == 'Spec' else (panel.value_label or panel.value_unit)
+        assert bar.axis.labelText == expected_label
+        assert ('20 µPa' in bar.toolTip()) == (kind == 'Spec')
         assert content.plots[0].record_y_unit == panel.y_unit
         assert args[-1] == (x_edges[0], x_edges[-1])
         np.testing.assert_equal(source, before)
+    finally:
+        content.dispose()
+        close_widget(content)
+
+
+def test_profile_reference_and_contributions_do_not_depend_on_time_limits(qt_app, real_results):
+    task, items, _ = real_results
+    item = next(i for i in items if i.analysis_type == 'LOUD')
+    config = deepcopy(item.parameters)
+    config['display'].update(curves=['specific_loudness_profile'], heatmaps=[],
+                             summary_metrics=['specific_loudness_summed_exceedance'],
+                             show_threshold_lines=True)
+    config['advanced']['specific_loudness_exceedance_ref_line'] = 'ref1'
+    instances = tuple(replace(i, parameters=config) for i in task.instances if i.analysis_type == 'LOUD')
+    result = execute_task(replace(task, instances=instances))
+    view = build_record_analysis_results((replace(item, parameters=config),), result)['LOUD']
+    for channel in view.channels:
+        profile, = channel.panels
+        assert profile.x_unit == 'Bark'
+        assert channel.summary_cards[0]['unit'] == 'cSones'
+        main, ref, excess = profile.series
+        assert ref['role'] == 'upper' and excess['role'] == 'exceedance'
+        np.testing.assert_array_equal(np.isfinite(excess['y']), main['y'] > ref['y'])
+    content = RecordAnalysisRenderer().render(view, config)
+    try:
+        assert len(content.curves) == 6
     finally:
         content.dispose()
         close_widget(content)

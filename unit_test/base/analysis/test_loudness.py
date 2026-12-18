@@ -352,3 +352,90 @@ def test_batch_admits_loudness_and_resident_worker_returns_real_results(loud_tas
     finally:
         service.shutdown()
         pump(lambda events: any(e["event_type"] == "service_closed" for e in events))
+
+
+@pytest.mark.parametrize("reference", ["ref1", "ref2", "ref3", "ref4", ""])
+@pytest.mark.parametrize("mode", ["steady_average", "max_loudness"])
+def test_profile_csv_contributions_and_saved_view(loud_task, reference, mode):
+    from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
+    from base.core_algorithm.sound_quality.service import interpolate_ref_line
+    from consts.acoustic_analysis.specific_consts.loudness_reference_consts import SSTS_SPECIFIC_LOUDNESS_REF_LINES
+
+    key = "specific_loudness_summed_exceedance"
+    config = {"display": {"curves": ["specific_loudness_profile"], "summary_metrics": [key]},
+              "advanced": {"specific_loudness_profile_mode": mode, "curve_y_unit": "phon",
+                           "specific_loudness_exceedance_ref_line": reference,
+                           "specific_loudness_exceedance_threshold_sone_per_bark": .01}}
+    wav = Path(loud_task.wav_path).parent / "audio" / "OK" / "test.wav"
+    wav.parent.mkdir(parents=True)
+    Path(loud_task.wav_path).rename(wav)
+    task = replace(loud_task, wav_path=str(wav), analysis_result_directory=str(wav.parents[2]),
+                   instances=tuple(replace(i, parameters=config) for i in loud_task.instances))
+    results = execute_task(task)["instance_results"]
+    view, = discover_recording_results(wav).items
+    for item in results:
+        assert not item["judgement_required"] and item["judgement"] is None
+        files = {a["kind"]: Path(a["path"]) for a in item["artifacts"]}
+        display = item["display_payload"]["loudness_display"]
+        profile, = display["curves"]
+        card, = display["summary_cards"]
+        assert card["unit"] == "cSones"
+        with files["specific_loudness_csv"].open(encoding="utf-8-sig", newline="") as stream:
+            header, *rows = csv.reader(stream)
+        assert header[-1] == "超限贡献量(cSones)"
+        x, y, limits, contributions = np.asarray(rows, dtype=float).T
+        np.testing.assert_allclose(x, profile["x"])
+        np.testing.assert_allclose(y, profile["y"])
+        expected = interpolate_ref_line(x, SSTS_SPECIFIC_LOUDNESS_REF_LINES[reference]) if reference else .01
+        np.testing.assert_allclose(limits, expected)
+        np.testing.assert_allclose(contributions, np.maximum(y - expected, 0) * np.median(np.diff(x)) * 100)
+        assert sum(contributions) == pytest.approx(item["metrics"][key] * 100)
+        assert card["value"] == pytest.approx(sum(contributions))
+        saved = read_saved_selection(view, f"CH{item['channel_index'] + 1}")
+        assert not saved.issues
+        assert {c.x_unit for c in saved.curves} == {"s", "Bark"}
+        metric, = [m for m in saved.metrics if m.unit == "cSones"]
+        assert float(metric.value) == pytest.approx(sum(contributions))
+        profile_info = metric.loudness_profile
+        assert profile_info.mode == ("最大响度时刻" if mode == "max_loudness" else "稳态平均")
+        assert profile_info.reference_curve == reference.capitalize()
+        assert profile_info.fixed_limit == ("" if reference else "0.01")
+
+
+def test_profile_csv_opt_in_independent_of_exceedance(loud_task):
+    for show_profile, show_excess in [(True, False), (False, True), (False, False)]:
+        key = "specific_loudness_summed_exceedance"
+        config = {"display": {"curves": ["specific_loudness_profile"] if show_profile else [],
+                              "summary_metrics": [key] if show_excess else []},
+                  "advanced": {"specific_loudness_exceedance_ref_line": "ref1"}}
+        instance = replace(loud_task.instances[0], parameters=config, config_key=f"L{show_profile}{show_excess}")
+        item, = execute_task(replace(loud_task, instances=(instance,)))["instance_results"]
+        files = {a["kind"]: Path(a["path"]) for a in item["artifacts"]}
+        assert "curve_csv" in files and ("specific_loudness_csv" in files) == show_profile
+        with files["loudness_summary_csv"].open(encoding="utf-8-sig", newline="") as stream:
+            summary = next(csv.DictReader(stream))
+        assert ("特征响度超限总量(cSones)" in summary) == show_excess
+        assert ("参考限值类型" in summary) == show_excess
+        assert ("特征响度曲线口径" in summary) == (show_profile or show_excess)
+        if show_profile or show_excess:
+            assert summary["特征响度曲线口径"] == "稳态平均"
+        if show_profile:
+            with files["specific_loudness_csv"].open(encoding="utf-8-sig", newline="") as stream:
+                header, *rows = csv.reader(stream)
+            assert rows and all(row[2:] == ["", ""] for row in rows)
+
+
+@pytest.mark.parametrize("upper,verdict", [(0.001, "NG"), (1000, "OK")])
+def test_exceedance_calculation_never_changes_time_judgement(loud_task, upper, verdict):
+    instance = loud_task.instances[0]
+    config = dict(instance.parameters, limit_checked=True, limit_metric="curve_y", limit_mode="manual",
+                  manual_input_mode="constant", constant_upper_enabled=True, constant_upper_value=upper,
+                  advanced={"specific_loudness_exceedance_ref_line": "ref1"})
+    display = dict(config["display"], summary_metrics=["specific_loudness_summed_exceedance"])
+    instances = (replace(instance, parameters=config),
+                 replace(instance, config_key="with-reference", parameters=dict(config, display=display)))
+    before, after = execute_task(replace(loud_task, instances=instances))["instance_results"]
+    assert before["judgement"] == after["judgement"] == verdict
+    assert before["violations"] == after["violations"]
+    assert before["judgement_basis"] == after["judgement_basis"]
+    assert after["metrics"]["specific_loudness_summed_exceedance"] > 0

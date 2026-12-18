@@ -38,7 +38,7 @@ class StationSelection(QComboBox):
         self.setFixedHeight(30)
         self.addItem("")
         self.menu = QMenu(self)
-        self.menu.setStyleSheet(STATION_MENU_STYLE)
+        self.menu.setStyleSheet(stylesheet(STATION_MENU_STYLE))
         self.select_all = _StationCheckBox(tr("全选工位"), self.menu)
         self.select_all.setObjectName("stationSelectAll")
         header_action = QWidgetAction(self.menu)
@@ -82,9 +82,10 @@ class StationSelection(QComboBox):
             state = Qt.PartiallyChecked
         self.select_all.setTristate(state == Qt.PartiallyChecked)
         self.select_all.setCheckState(state)
-        text = "、".join(names) if len(names) < 3 else tr("已选 {value0} 个工位").format(value0=len(names))
+        names_text = tr("、").join(names)
+        text = names_text if len(names) < 3 else tr("已选 {value0} 个工位").format(value0=len(names))
         self.setItemText(0, text or tr("请选择适用工位"))
-        self.setToolTip("、".join(names))
+        self.setToolTip(names_text)
 
     def _toggle_all(self, checked):
         for action in self.station_actions:

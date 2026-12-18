@@ -10,9 +10,11 @@ import numpy as np
 
 from base.ai.result_summary import AI_HEADER, LEGACY_AI_HEADER, pass_condition
 from base.analysis_artifact_names import (
-    CHANNEL_ARTIFACT_RE, parse_saved_csv_name, split_segment_channel,
+    CHANNEL_ARTIFACT_RE, SPECIFIC_LOUDNESS_HEADER, parse_saved_csv_name, split_segment_channel,
 )
-from base.saved_analysis_models import SavedArtifactDescriptor, SavedCurve, SavedFileResult, SavedMetric
+from base.saved_analysis_models import (
+    SavedArtifactDescriptor, SavedCurve, SavedFileResult, SavedLoudnessProfile, SavedMetric,
+)
 from base.spl_csv_schema import resolve_overall_spl_csv_columns
 from base.saved_analysis_models import SAVED_SOUND_QUALITY_ANALYSES as SOUND_QUALITY_ANALYSES
 
@@ -59,6 +61,8 @@ def _curve_type(header):
     if len(header) < 2:
         raise ValueError("曲线缺少坐标或测量列")
     x, y = header[:2]
+    if (x, y) == SPECIFIC_LOUDNESS_HEADER[:2]:
+        return "LOUD"
     if "中心频率" in x:
         return "FBA"
     if "频率" in x and ("幅值" in y or "FFT" in y):
@@ -157,6 +161,10 @@ def _readonly(values):
 def _curve_columns(descriptor, header):
     if _curve_type(header) != descriptor.analysis_type:
         raise ValueError("文件类型与曲线表头不一致")
+    if descriptor.schema_kind == "profile":
+        if tuple(header) != SPECIFIC_LOUDNESS_HEADER:
+            raise ValueError("特征响度曲线表头不匹配")
+        return [(1, "", descriptor.channel_id, "")]
     if descriptor.schema_kind == "single":
         _, channel, _ = saved_channel(header[1])
         if channel and channel != descriptor.channel_id:
@@ -178,7 +186,10 @@ def _curve_columns(descriptor, header):
 def _read_curves(descriptor, header, reader, cancel_requested):
     columns = _curve_columns(descriptor, header)
     lower_col, upper_col, limit_unit = _limit_columns(header)
+    profile = descriptor.schema_kind == "profile"
     selected = [0, *(i for i, *_ in columns)]
+    if profile:
+        selected.extend((2, 3))
     selected += [i for i in (lower_col, upper_col) if i is not None]
     # Store numbers only once; do not keep CSV strings or a dictionary per point.
     buffers = {i: array('d') for i in selected}
@@ -194,9 +205,14 @@ def _read_curves(descriptor, header, reader, cancel_requested):
     lower = arrays.get(lower_col)
     upper = arrays.get(upper_col)
     x_unit = "kHz" if "kHz" in header[0] else "Hz" if "Hz" in header[0] else "s" if "时间" in header[0] else ""
+    if profile:
+        x_unit = "Bark"
+        upper, limit_unit = arrays[2], "sone/Bark"
+        if not np.array_equal(np.isfinite(upper), np.isfinite(arrays[3])):
+            raise ValueError("参考限值与超限贡献量不匹配")
     curves, issues = [], []
     for i, segment, channel, label in columns:
-        y, unit = arrays[i], _unit(header[i])
+        y, unit = arrays[i], "sone/Bark" if profile else _unit(header[i])
         if not len(x) or not np.isfinite(y).any():
             issues.append(f"{Path(descriptor.path).name}：{channel} 无有效曲线数据")
             continue
@@ -206,7 +222,7 @@ def _read_curves(descriptor, header, reader, cancel_requested):
             issues.append(f"{Path(descriptor.path).name}：限值单位与曲线不一致或缺失，未叠加限值")
         curves.append(SavedCurve(channel, label, segment, descriptor.analysis_type, x, y,
                                  header[0], x_unit, header[i], unit, lower, upper,
-                                 limit_unit, descriptor.path))
+                                 limit_unit, descriptor.path, arrays[3] if profile else None))
     return SavedFileResult(tuple(curves), issues=tuple(issues))
 
 
@@ -226,9 +242,15 @@ def _metric_columns(descriptor, header):
     columns = []
     for prefix in prefixes:
         found = [i for i, name in enumerate(header) if name.startswith(prefix)]
+        if not found and kind == "FLUC":
+            continue
         if len(found) != 1:
             raise ValueError(f"缺少或重复的测量列：{prefix}")
         columns.append((found[0], prefix, _unit(header[found[0]])))
+    if kind == "LOUD" and "特征响度超限总量(cSones)" in header:
+        columns.append((header.index("特征响度超限总量(cSones)"), "特征响度超限总量", "cSones"))
+    if not columns and not {"判定指标", "判定结果"}.issubset(header):
+        raise ValueError("缺少测量列和判定信息")
     return columns
 
 
@@ -281,6 +303,28 @@ def _read_ai_summary(descriptor, header, reader, cancel_requested):
     ))
 
 
+def _loudness_profile(header, row):
+    # Historical recordings must use their saved settings, never the current queue.
+    if "特征响度曲线口径" not in header:
+        return None
+    fields = dict(zip(header, row))
+    mode = fields["特征响度曲线口径"].strip()
+    if mode not in ("稳态平均", "最大响度时刻"):
+        mode = ""
+    kind = fields.get("参考限值类型", "").strip()
+    reference = fields.get("参考曲线/固定限值", "").strip()
+    if kind == "参考曲线" and re.fullmatch(r"ref[1-4]", reference, re.IGNORECASE):
+        return SavedLoudnessProfile(mode, reference_curve=reference.capitalize())
+    if kind == "固定限值(sone/Bark)" and reference:
+        try:
+            limit = float(reference)
+        except ValueError:
+            limit = math.nan
+        if math.isfinite(limit) and limit > 0:
+            return SavedLoudnessProfile(mode, fixed_limit=reference)
+    return SavedLoudnessProfile(mode)
+
+
 def _read_metrics(descriptor, header, reader, cancel_requested):
     if descriptor.analysis_type == "AI":
         return _read_ai_summary(descriptor, header, reader, cancel_requested)
@@ -308,8 +352,16 @@ def _read_metrics(descriptor, header, reader, cancel_requested):
         for index in (lower_col, upper_col):
             value = math.nan if index is None else _number(row[index], row=number, column=header[index])
             bounds.append(value if math.isfinite(value) else None)
+        # A compact FLUC summary omits all judgement columns when disabled.
         verdict = row[verdicts[0]].strip() if verdicts else ""
+        if descriptor.analysis_type == "FLUC" and not verdicts and limit_metric_col is None:
+            verdict = "未启用"
         limit_metric = row[limit_metric_col].strip() if limit_metric_col is not None else ""
+        if not columns:
+            # An explicitly empty FLUC selection can still have a recorded verdict.
+            metrics.append(SavedMetric(channel, label, segment, "", "", "", verdict, *bounds,
+                                       limit_unit, "已保存判定", descriptor.path, limit_metric))
+        profile = _loudness_profile(header, row) if descriptor.analysis_type == "LOUD" else None
         for index, name, unit in columns:
             value = _number(row[index], row=number, column=header[index])
             text = row[index].strip() if math.isfinite(value) else "数值不可用"
@@ -321,7 +373,7 @@ def _read_metrics(descriptor, header, reader, cancel_requested):
             metrics.append(SavedMetric(channel, label, segment, name, text, unit, verdict,
                                        *bounds, bounds_unit,
                                        "总体值判定" if descriptor.analysis_type == "SPL" else "已保存判定",
-                                       descriptor.path, limit_metric))
+                                       descriptor.path, limit_metric, loudness_profile=profile))
     issues = () if metrics else (f"{Path(descriptor.path).name}：未保存汇总数据",)
     return SavedFileResult(metrics=tuple(metrics), issues=issues)
 

@@ -9,6 +9,7 @@ CHANNEL_IMAGE_RE = re.compile(
 CHANNEL_ARTIFACT_RE = re.compile(
     r"^CH(?P<channel>[1-9][0-9]*)(?:\((?P<label>[^)]*)\))?(?=$|_)"
 )
+SPECIFIC_LOUDNESS_HEADER = ("临界带率(Bark)", "特征响度(sone/Bark)", "参考限值(sone/Bark)", "超限贡献量(cSones)")
 CSV_ROLES = (
     ("AI判定汇总", "AI", True),
     ("振动波形", "VIBRATION_WAVEFORM", False),
@@ -55,6 +56,9 @@ def parse_saved_csv_name(path):
     Match only the right-hand channel slot; item names can themselves contain CHn.
     """
     stem = Path(path).stem
+    match = re.fullmatch(r"(.+)_CH([1-9][0-9]*)_特征响度曲线", stem)
+    if match:
+        return match[1], "LOUD", "curve", f"CH{match[2]}", "profile"
     match = re.fullmatch(r"(.+)_CH([1-9][0-9]*)_(曲线|总体值|汇总)", stem)
     if match:
         key, channel, suffix = match.groups()

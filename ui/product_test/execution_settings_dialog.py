@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
 
 from base.product_test.config_model import execution_settings
 from consts import ui_style_const as theme
+from ui.appearance.typography import stylesheet
 from ui.i18n import tr
 from ui.config_dialog_base import ConfigDialogBase
 from ui.dialog_enter_policy import install_dialog_enter_policy
@@ -54,11 +55,11 @@ class ExecutionSettingsDialog(ConfigDialogBase):
         choices.addWidget(self.per_condition)
         choices.addWidget(self.full_cycle)
         self.gap_options = QWidget(options)
-        self.gap_options.setStyleSheet(f"""
+        self.gap_options.setStyleSheet(stylesheet(f"""
             QLabel, QDoubleSpinBox, QDoubleSpinBox QLineEdit {{
                 font-family: {theme.UI_FONT_FAMILY}; font-size: 16px;
             }}
-        """)
+        """))
         row = QHBoxLayout(self.gap_options)
         row.setContentsMargins(26, 0, 0, 0)
         row.setSpacing(6)

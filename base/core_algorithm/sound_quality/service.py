@@ -276,7 +276,23 @@ def _build_loudness_output(
         advanced_cfg,
         required_metrics=loud_cfg.get("required_summary_metrics", []),
     )
+    profile = None
+    if ("specific_loudness_profile" in (display_cfg.get("curves") or [])
+            or "specific_loudness_summed_exceedance" in requested_metrics):
+        profile = _specific_loudness_profile(raw, advanced_cfg)
     summary = _build_loudness_summary(raw, advanced_cfg, requested_metrics=requested_metrics)
+    reference = contributions = None
+    if "specific_loudness_summed_exceedance" in requested_metrics:
+        values, bark, _ = profile
+        reference = _specific_loudness_reference(bark, advanced_cfg)
+        total = float("nan")
+        if reference is not None and values.size:
+            # Integrate the positive excess only. Keep the algorithm result in sone.
+            excess = np.maximum(values - reference, 0.0)
+            step = _bark_step(bark)
+            contributions = excess * step
+            total = float(np.sum(excess) * step)
+        summary["specific_loudness_summed_exceedance"] = total
 
     analysis_raw = _with_analysis_time_range_metadata(raw, source_start_time_s, source_end_time_s)
     display_time_s = _source_time_axis(analysis_raw)
@@ -286,6 +302,9 @@ def _build_loudness_output(
         display_cfg,
         advanced_cfg,
         time_s=display_time_s,
+        specific_profile=profile,
+        reference=reference,
+        contributions=contributions,
     )
     save_payload = _build_loudness_save_payload(
         analysis_raw,
@@ -485,23 +504,14 @@ def _requested_loudness_summary_metrics(
 
 def _build_loudness_summary(
     raw: LoudnessResult,
-    advanced_cfg: Optional[dict] = None,
-    requested_metrics: Optional[set[str]] = None,
+    advanced_cfg: dict,
+    requested_metrics: set[str],
 ) -> Dict[str, float]:
     loudness = np.asarray(raw.loudness_sone, dtype=np.float64)
     if loudness.size == 0:
         return {}
     cfg = advanced_cfg or {}
-    requested = set(requested_metrics) if requested_metrics is not None else {
-        "specific_loudness_summed_exceedance",
-        "max_transient_sone",
-        "max_transient_phon",
-        "mean_sone",
-        "mean_phon",
-        "nmax_sone",
-        "lnmax_phon",
-    }
-
+    requested = requested_metrics
     loudness_phon = np.asarray(raw.loudness_level_phon, dtype=np.float64)
 
     # Skip initial IIR filterbank warm-up (applies to both TIME_VARYING and
@@ -544,8 +554,6 @@ def _build_loudness_summary(
         if "steady_state_average_phon" in requested:
             summary["steady_state_average_phon"] = mean_phon_val
 
-    if "specific_loudness_summed_exceedance" in requested:
-        summary["specific_loudness_summed_exceedance"] = _specific_loudness_summed_exceedance(raw, cfg)
     if "specific_loudness_sum_sone" in requested:
         summary["specific_loudness_sum_sone"] = _specific_loudness_sum(raw, cfg)
 
@@ -629,43 +637,19 @@ def interpolate_ref_line(bark_axis: np.ndarray, ref_breakpoints: list) -> np.nda
     return np.interp(bark_axis, ref_bark, ref_value)
 
 
-def _specific_loudness_summed_exceedance(raw: LoudnessResult, advanced_cfg: dict) -> float:
-    """Summed exceedance of the selected specific-loudness profile.
-
-    Supports two modes:
-      1. Frequency-dependent reference line (SSTS standard):
-         Set "specific_loudness_exceedance_ref_line" to "ref1", "ref2", "ref3", or "ref4".
-         Computes sum(max(N'(z) - Ref(z), 0) * dz) in sone.
-
-      2. Fixed threshold (legacy):
-         Set "specific_loudness_exceedance_threshold_sone_per_bark" to a scalar value.
-         Computes sum(max(N'(z) - T, 0) * dz) in sone.
-
-    If both are specified, the reference line takes priority.
-    """
+def _specific_loudness_reference(bark_axis, advanced_cfg):
+    """Preserve legacy preference for a valid SSTS curve over a constant limit."""
     from consts.acoustic_analysis.specific_consts.loudness_reference_consts import (
         SSTS_SPECIFIC_LOUDNESS_REF_LINES,
     )
 
-    profile, bark_axis, _mode = _specific_loudness_profile(raw, advanced_cfg)
-    if profile.size == 0 or bark_axis.size == 0:
-        return float("nan")
-
-    # Mode 1: frequency-dependent reference line
-    ref_line_key = (advanced_cfg or {}).get("specific_loudness_exceedance_ref_line")
-    if ref_line_key and str(ref_line_key).lower() in SSTS_SPECIFIC_LOUDNESS_REF_LINES:
-        ref_breakpoints = SSTS_SPECIFIC_LOUDNESS_REF_LINES[str(ref_line_key).lower()]
-        threshold_curve = interpolate_ref_line(bark_axis, ref_breakpoints)
-        excess = np.maximum(profile - threshold_curve, 0.0)
-        return float(np.sum(excess) * _bark_step(bark_axis))
-
-    # Mode 2: fixed scalar threshold (legacy)
+    key = str(advanced_cfg.get("specific_loudness_exceedance_ref_line") or "").lower()
+    if key in SSTS_SPECIFIC_LOUDNESS_REF_LINES:
+        return interpolate_ref_line(bark_axis, SSTS_SPECIFIC_LOUDNESS_REF_LINES[key])
     threshold = _finite_float_option(advanced_cfg, "specific_loudness_exceedance_threshold_sone_per_bark")
-    if threshold is None or threshold <= 0.0:
-        return float("nan")
-    threshold_value = float(threshold)
-    excess = np.maximum(profile - threshold_value, 0.0)
-    return float(np.sum(excess) * _bark_step(bark_axis))
+    if threshold is not None and threshold > 0:
+        return np.full_like(bark_axis, threshold, dtype=float)
+    return None
 
 
 def _build_loudness_display_payload(
@@ -674,6 +658,10 @@ def _build_loudness_display_payload(
     display_cfg: dict,
     advanced_cfg: dict,
     time_s: Optional[np.ndarray] = None,
+    *,
+    specific_profile=None,
+    reference=None,
+    contributions=None,
 ) -> Dict[str, object]:
     display_time_s = np.asarray(raw.time_s if time_s is None else time_s, dtype=np.float64)
     metric_keys = [
@@ -698,6 +686,10 @@ def _build_loudness_display_payload(
         if key in SUPPORTED_SUMMARY_METRICS
     ]
 
+    for card in summary_cards:
+        if card["key"] == "specific_loudness_summed_exceedance":
+            card.update(value=card["value"] * 100, unit="cSones")
+
     curves: List[Dict[str, object]] = []
     for curve_key in display_cfg.get("curves", []) or []:
         if curve_key not in SUPPORTED_CURVES:
@@ -713,7 +705,7 @@ def _build_loudness_display_payload(
                 }
             )
         elif curve_key == "specific_loudness_profile":
-            profile, bark_axis, profile_mode = _specific_loudness_profile(raw, advanced_cfg)
+            profile, bark_axis, profile_mode = specific_profile
             if profile.size and bark_axis.size:
                 curves.append(
                     {
@@ -725,6 +717,8 @@ def _build_loudness_display_payload(
                         "profile_mode": profile_mode,
                     }
                 )
+                if contributions is not None:
+                    curves[-1].update(reference=reference, contributions_csones=contributions * 100)
 
     heatmaps: List[Dict[str, object]] = []
     show_heatmap = bool(advanced_cfg.get("show_specific_loudness_heatmap", False))
