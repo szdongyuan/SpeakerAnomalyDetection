@@ -1,6 +1,6 @@
 """Native, caller-controlled station display with an atomic public data API."""
 
-from ui.appearance.typography import stylesheet
+from ui.appearance.typography import english_ui, stylesheet
 import math
 from weakref import ref
 
@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.i18n import tr
+from ui.i18n.analysis_results import analysis_detail, station_reading
 from ui.i18n.display import analysis_item_name
 from consts.ui_style_const import (
     MOTOR_STATION_PANEL_STYLE, MOTOR_STATION_STATUS_COLORS, MOTOR_WORKBENCH_SCROLLBAR_STYLE,
@@ -221,6 +222,8 @@ class _DetailTable(QTableWidget):
 
     def _update_height(self):
         option = self.viewOptions()
+        # English wrapped lines need space for the native delegate's vertical margins.
+        padding = 7 if english_ui() else 1
         option.features |= QStyleOptionViewItem.HasDisplay
         text_margin = self.style().pixelMetric(QStyle.PM_FocusFrameHMargin, option, self)
         for row in range(self.rowCount()):
@@ -232,7 +235,7 @@ class _DetailTable(QTableWidget):
                 text_rect.adjust(text_margin, 0, -text_margin, 0)
                 # The delegate adds text margins inside stylesheet padding; include the row border.
                 bounds = option.fontMetrics.boundingRect(text_rect, int(Qt.TextWordWrap), item.text())
-                height = max(height, bounds.height() + 1)
+                height = max(height, bounds.height() + padding)
             self.setRowHeight(row, height)
         self.setFixedHeight(self.horizontalHeader().height() + sum(self.rowHeight(row) for row in range(self.rowCount())))
 
@@ -250,13 +253,20 @@ class _DetailTable(QTableWidget):
         super().hideEvent(event)
 
     def show_rows(self, rows, tooltips, ng_ranges, ok_ranges):
+        tooltips = {pos: analysis_detail(text) for pos, text in tooltips.items()}
         self._dismiss_replaced_tip(tooltips)
         self.ensurePolished()
         self.setRowCount(len(rows))
         self._channel_line_width = 0
         for row, values in enumerate(rows):
-            for column, value in enumerate(values):
-                item = QTableWidgetItem(analysis_item_name(value) if column == 0 else tr(value))
+            for column, original in enumerate(values):
+                ng = ng_ranges.get((row, column), ())
+                ok = ok_ranges.get((row, column), ())
+                if column:
+                    value, ng, ok = station_reading(original, ng, ok)
+                else:
+                    value = analysis_item_name(original)
+                item = QTableWidgetItem(value)
                 item.setToolTip(tooltips.get((row, column), ""))
                 item.setFlags(Qt.ItemIsEnabled)
                 multiline = column > 0 and "\n" in value
@@ -267,13 +277,11 @@ class _DetailTable(QTableWidget):
                     # as well as inside it. The stylesheet adds 6 px per side.
                     self._channel_line_width = max(self._channel_line_width, line_width + 12 + 4 * margin)
                 item.setTextAlignment(Qt.AlignVCenter | (Qt.AlignLeft if column == 0 or multiline else Qt.AlignHCenter))
-                ng = ng_ranges.get((row, column), ())
-                ok = ok_ranges.get((row, column), ())
                 whole = ((0, len(value)),)
                 color = "#293b4d"
-                if ng == whole or (column and value == "超限"):
+                if ng == whole or (column and original == "超限"):
                     color = MOTOR_STATION_STATUS_COLORS["NG"]
-                elif ok == whole or (column and value == "合格"):
+                elif ok == whole or (column and original == "合格"):
                     color = MOTOR_STATION_STATUS_COLORS["OK"]
                 else:
                     if ng:

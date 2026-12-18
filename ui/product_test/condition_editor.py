@@ -146,7 +146,13 @@ class ConditionEditor(QWidget):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.horizontalHeader().setMinimumHeight(38)
-        for column, width in enumerate([48, 120, 180, 110, 240, 75, 150]):
+        queue_width = 240
+        self._queue_button_width = 52 if english_ui() else 64
+        if english_ui():
+            # Leave room for the edit button, combo arrow, padding and layout margins.
+            text_width = self.table.fontMetrics().horizontalAdvance(tr("默认配置"))
+            queue_width = max(queue_width, text_width + self._queue_button_width + 72)
+        for column, width in enumerate([48, 120, 180, 110, queue_width, 75, 150]):
             self.table.setColumnWidth(column, max(width, self.table.horizontalHeader().sectionSizeHint(column)))
         self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         table_layout = QHBoxLayout()
@@ -191,11 +197,14 @@ class ConditionEditor(QWidget):
                 label = queue_display_name(name, catalog.get(name, {}).get("path"))
                 queue.addItem(label + tr('（不可用）'), name)
             queue.setCurrentIndex(max(0, queue.findData(condition["test_queue"])))
+            if english_ui():
+                queue.setToolTip(queue.currentText())
+                queue.currentTextChanged.connect(queue.setToolTip)
             queue.currentIndexChanged.connect(lambda _, c=condition, combo=queue, r=row: self._queue_changed(c, combo.currentData(), r))
             button = QPushButton(tr('编辑') if condition["test_queue"] else tr('新建'))
             button.setStyleSheet(stylesheet(CONTROL_STYLE))
             button.setFixedHeight(30)
-            button.setMinimumWidth(64)
+            button.setMinimumWidth(self._queue_button_width)
             button.setAutoDefault(False)
             button.clicked.connect(lambda _, c=condition: self.edit_queue.emit(c["test_queue"]))
             bar.addWidget(queue, 1)
@@ -237,6 +246,8 @@ class ConditionEditor(QWidget):
             analysis_text = tr('仅录音')
         for col, text in ((5, str(info.get("duration") or "--")), (6, analysis_text)):
             item = QTableWidgetItem(text)
+            if col == 6 and english_ui():
+                item.setToolTip(text)
             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
             self.table.setItem(row, col, item)
 

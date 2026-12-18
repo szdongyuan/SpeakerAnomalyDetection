@@ -228,9 +228,9 @@ class StationEditor(QWidget):
         self.hardware_hint.setVisible(bool(affected))
         if not affected:
             return
-        names = "、".join(affected[:3])
+        names = tr("、").join(affected[:3])
         if len(affected) > 3:
-            names += f" 等 {len(affected)} 个通道"
+            names += tr(" 等 {count} 个通道").format(count=len(affected))
         if state.status != "ready":
             message = tr("{names} 的硬件通道暂时无法确认。").format(names=names)
         else:
@@ -266,7 +266,9 @@ class StationEditor(QWidget):
                 status = self._hardware_state.binding_status(hw)
                 label = tr("{device} / 输入通道 {number}").format(
                     device=name, number=hw["physical_channel_index"] + 1)
-                combo.addItem(f"{label}（{status}）" if status else label, hw.copy())
+                if status:
+                    label = tr("{label}（{status}）").format(label=label, status=tr(status))
+                combo.addItem(label, hw.copy())
                 selected = combo.count() - 1
                 combo.model().item(selected).setEnabled(False)
                 combo.setItemData(selected, combo.itemText(selected), Qt.ToolTipRole)

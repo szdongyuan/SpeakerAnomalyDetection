@@ -345,7 +345,7 @@ class CurveColorConfigWidget(QWidget):
             combo.setSizeAdjustPolicy(ComboBox.AdjustToContents)
             combo.setMinimumWidth(126)
             for style, name in _LINE_NAMES.items():
-                combo.addItem(_line_icon(self._styles[channel].color, style), name, style)
+                combo.addItem(_line_icon(self._styles[channel].color, style), tr(name), style)
             combo.setCurrentIndex(combo.findData(self._styles[channel].line_style))
             combo.currentIndexChanged.connect(partial(self._set_channel_line, channel, combo))
             self._grid.addWidget(combo, row, 2)

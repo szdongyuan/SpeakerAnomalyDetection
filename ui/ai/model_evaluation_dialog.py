@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QVBoxLayout, QWidget, QFileDia
                             QMessageBox, QTableWidgetItem, QAbstractItemView, QProgressBar, QHeaderView, QAction, QMenu)
 
 from ui.ai import tr
+from ui.appearance.typography import english_ui
 from base.ai.model_catalog import ModelRecord
 from ui.ai.model_dialog_base import AiModelDialogBase, model_button, model_table
 from ui.ai.job_controller import AiJobController
@@ -104,8 +105,13 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         self.result_table = model_table([tr('音频'), tr('评估通道'), tr('人工标注'), tr('模型判断'), tr('模型分数'), tr('结果')], content)
         for column in (2, 3, 5):
             self.result_table.setItemDelegateForColumn(column, ResultLabelDelegate(self.result_table))
+        header = self.result_table.horizontalHeader()
+        if english_ui():
+            header.ensurePolished()
         for column, width in ((1, 112), (2, 90), (3, 90), (4, 120), (5, 90)):
-            self.result_table.horizontalHeader().setSectionResizeMode(column, QHeaderView.Interactive)
+            header.setSectionResizeMode(column, QHeaderView.Interactive)
+            if english_ui():
+                width = max(width, header.sectionSizeHint(column) + 6)
             self.result_table.setColumnWidth(column, width)
             self.result_table.horizontalHeaderItem(column).setTextAlignment(Qt.AlignCenter)
         self.result_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -258,7 +264,8 @@ class AiModelEvaluationDialog(AiModelDialogBase):
         for value in self.metric_labels.values():
             value.setText("—")
         self.result_table.setRowCount(len(self.samples))
-        self.sample_count_label.setText(tr('已选 {value0} 条音频').format(value0=len(self.samples)))
+        count = len(self.samples)
+        self.sample_count_label.setText(tr('已选 1 条音频') if count == 1 else tr('已选 {value0} 条音频').format(value0=count))
         ok = sum(s["label"] == "OK" for s in self.samples)
         ng = sum(s["label"] == "NG" for s in self.samples)
         self.counts_label.setText(tr('正常 {value0} 条    异常 {value1} 条    未标注 {value2} 条').format(value0=ok, value1=ng, value2=len(self.samples) - ok - ng))

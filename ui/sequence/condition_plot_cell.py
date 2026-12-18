@@ -1,6 +1,6 @@
 """Render all applicable conditions in one canvas with one shared ordinate."""
 
-from ui.appearance.typography import font_pixels, stylesheet
+from ui.appearance.typography import english_ui, font_pixels, stylesheet
 import math
 from copy import deepcopy
 from numbers import Real
@@ -560,7 +560,11 @@ class ConditionPlotCell(StationPlotCell):
                     not any(ch in self.channel_selector.selected for ch, _ in self.conditions[key].channels)):
                 empty.setText(tr('此工况未选该通道'))
             empty.setToolTip(self.conditions[key].warning or detail)
-            empty.setGeometry(int(left), rect.center().y() - 12, width, 24)
+            height = 24
+            if condition.warning and english_ui():
+                empty.setWordWrap(True)
+                height = max(height, min(empty.heightForWidth(width), int(rect.height())))
+            empty.setGeometry(int(left), int(rect.center().y() - height / 2), width, height)
             empty.setVisible(bool(empty.text()) and not has_data and width > 0)
         self._no_conditions.setGeometry(rect)
 

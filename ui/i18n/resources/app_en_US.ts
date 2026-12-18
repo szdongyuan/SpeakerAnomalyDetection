@@ -7647,5 +7647,1543 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <translation>Language preference saved. Finish the current test cycle and analysis, then close any settings windows before restarting.</translation>
       <location filename="../../../main_window.py" line="1455" />
     </message>
+    <message>
+      <source>未选用</source>
+      <translation>Not selected</translation>
+      <location filename="../../../base/recording_device_state.py" line="102" />
+    </message>
+    <message>
+      <source>通道未勾选或不可用</source>
+      <translation>Channel not selected or unavailable</translation>
+      <location filename="../../../base/recording_device_state.py" line="108" />
+    </message>
+    <message>
+      <source>请在硬件设置中选择声卡</source>
+      <translation>Select a sound card in Hardware Settings</translation>
+      <location filename="../../../base/recording_device_state.py" line="104" />
+    </message>
+    <message>
+      <source>、</source>
+      <translation>, </translation>
+      <location filename="../../product_test/station_editor.py" line="231" />
+      <location filename="../../sequence/workbench_ui_projection.py" line="141" />
+    </message>
+    <message>
+      <source> 等 {count} 个通道</source>
+      <translation> and others ({count} channels)</translation>
+      <location filename="../../product_test/station_editor.py" line="233" />
+    </message>
+    <message>
+      <source>{label}（{status}）</source>
+      <translation>{label} ({status})</translation>
+      <location filename="../../product_test/station_editor.py" line="270" />
+    </message>
+    <message>
+      <source>振动时域波形</source>
+      <translation>Vibration Waveform</translation>
+      <location filename="../display.py" line="10" />
+    </message>
+    <message>
+      <source>未配置振动通道</source>
+      <translation>No vibration channel configured</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="139" />
+    </message>
+    <message>
+      <source>请在画板配置中选择振动通道 {channels}</source>
+      <translation>Select a vibration channel in Plot Settings: {channels}</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="142" />
+    </message>
+    <message>
+      <source>振动 RMS 只能显示加速度通道</source>
+      <translation>Vibration RMS requires an acceleration channel</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="193" />
+    </message>
+    <message>
+      <source>波形不可用</source>
+      <translation>Waveform unavailable</translation>
+      <location filename="../../sequence/vibration_waveform.py" line="71" />
+    </message>
+    <message>
+      <source>未记录通道</source>
+      <translation>Channel not recorded</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="396" />
+    </message>
+    <message>
+      <source>无法定位这条录音的分析结果目录</source>
+      <translation>Cannot locate the analysis results folder for this recording.</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="107" />
+    </message>
+    <message>
+      <source>{name}（历史图片）</source>
+      <translation>{name} (Archived Images)</translation>
+      <location filename="../saved_analysis.py" line="20" />
+    </message>
+    <message>
+      <source>{label}：{value}</source>
+      <translation>{label}: {value}</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="546" />
+      <location filename="../../archive_audio_analysis_dialog.py" line="530" />
+      <location filename="../../archive_audio_analysis_dialog.py" line="554" />
+      <location filename="../saved_analysis.py" line="50" />
+    </message>
+    <message>
+      <source>（{unit}）</source>
+      <translation> ({unit})</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="564" />
+      <location filename="../../archive_audio_analysis_dialog.py" line="572" />
+    </message>
+    <message>
+      <source>判定指标：{metric}</source>
+      <translation>Judgment metric: {metric}</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="550" />
+    </message>
+    <message>
+      <source>数值不可用</source>
+      <translation>Value unavailable</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="485" />
+    </message>
+    <message>
+      <source>未记录</source>
+      <translation>Not recorded</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="588" />
+    </message>
+    <message>
+      <source>单位未记录</source>
+      <translation>Unit not recorded</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="530" />
+      <location filename="../../archive_audio_analysis_dialog.py" line="569" />
+      <location filename="../../archive_audio_analysis_dialog.py" line="555" />
+      <location filename="../../archive_audio_analysis_dialog.py" line="584" />
+      <location filename="../../saved_analysis_plot_view.py" line="101" />
+    </message>
+    <message>
+      <source>频段值</source>
+      <translation>Band Value</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="116" />
+    </message>
+    <message>
+      <source>分析曲线</source>
+      <translation>Analysis Curve</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="124" />
+    </message>
+    <message>
+      <source>总体上限（参考）</source>
+      <translation>Overall Upper Limit (Reference)</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="171" />
+    </message>
+    <message>
+      <source>总体下限（参考）</source>
+      <translation>Overall Lower Limit (Reference)</translation>
+      <location filename="../../saved_analysis_plot_view.py" line="173" />
+    </message>
+    <message>
+      <source>总体值判定</source>
+      <translation>Overall Verdict</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="323" />
+    </message>
+    <message>
+      <source>已保存判定</source>
+      <translation>Saved Verdict</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="323" />
+    </message>
+    <message>
+      <source>输出负载</source>
+      <translation>Output Load</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="28" />
+    </message>
+    <message>
+      <source>曲线</source>
+      <translation>Curve</translation>
+      <location filename="../../../base/analysis/storage.py" line="146" />
+    </message>
+    <message>
+      <source>特征响度超限总量</source>
+      <translation>Total Specific Loudness Exceedance</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="539" />
+    </message>
+    <message>
+      <source>时间(s)</source>
+      <translation>Time (s)</translation>
+      <location filename="../../../base/analysis/storage.py" line="134" />
+    </message>
+    <message>
+      <source>频率(Hz)</source>
+      <translation>Frequency (Hz)</translation>
+      <location filename="../../../base/analysis/storage.py" line="135" />
+    </message>
+    <message>
+      <source>中心频率(Hz)</source>
+      <translation>Center Frequency (Hz)</translation>
+      <location filename="../../../base/analysis/storage.py" line="136" />
+    </message>
+    <message>
+      <source>X轴中心频率Hz</source>
+      <translation>Center Frequency (Hz)</translation>
+      <location filename="../../../base/analysis_csv_exporter.py" line="109" />
+    </message>
+    <message>
+      <source>分数</source>
+      <translation>Score</translation>
+      <location filename="../../../base/ai/result_summary.py" line="13" />
+    </message>
+    <message>
+      <source>通过条件</source>
+      <translation>Pass Criteria</translation>
+      <location filename="../../../base/ai/result_summary.py" line="13" />
+    </message>
+    <message>
+      <source>OK 概率</source>
+      <translation>OK Probability</translation>
+      <location filename="../../../base/ai/result_summary.py" line="8" />
+    </message>
+    <message>
+      <source>OK 得票率</source>
+      <translation>OK Vote Share</translation>
+      <location filename="../../../base/ai/result_summary.py" line="8" />
+    </message>
+    <message>
+      <source>决策分数</source>
+      <translation>Decision Score</translation>
+      <location filename="../../../base/ai/result_summary.py" line="9" />
+    </message>
+    <message>
+      <source>OK 票数</source>
+      <translation>OK Votes</translation>
+      <location filename="../../../base/ai/result_summary.py" line="9" />
+    </message>
+    <message>
+      <source>（共 {total} 票）</source>
+      <translation> (out of {total})</translation>
+      <location filename="../saved_analysis.py" line="31" />
+    </message>
+    <message>
+      <source>1 个模型</source>
+      <translation>1 model</translation>
+      <location filename="../../ai/model_manager_dialog.py" line="311" />
+    </message>
+    <message>
+      <source>已选 1 条音频</source>
+      <translation>1 audio file selected</translation>
+      <location filename="../../ai/model_evaluation_dialog.py" line="268" />
+    </message>
+    <message>
+      <source>工作台单通道 · 评估默认混音，可选单通道</source>
+      <translation>1 ch (workbench)
+Eval: mixdown (default) or 1 ch</translation>
+      <location filename="../../../base/ai/model_catalog.py" line="84" />
+    </message>
+    <message>
+      <source>工作台单通道</source>
+      <translation>Single channel (workbench)</translation>
+      <location filename="../../../base/ai/model_catalog.py" line="84" />
+    </message>
+    <message>
+      <source>单通道</source>
+      <translation>Single channel</translation>
+      <location filename="../../../base/ai/model_catalog.py" line="84" />
+    </message>
+    <message>
+      <source>已导入，执行前校验</source>
+      <translation>Imported. Checked before use.</translation>
+      <location filename="../../../base/ai/model_catalog.py" line="89" />
+    </message>
+    <message>
+      <source>配置缺失或待校验</source>
+      <translation>Configuration missing or pending validation</translation>
+      <location filename="../../../base/ai/model_catalog.py" line="94" />
+    </message>
+    <message>
+      <source>文件在读取期间发生变化，请重新打开</source>
+      <translation>The file changed while being read. Reopen it.</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="252" />
+    </message>
+    <message>
+      <source>暂不支持查看的结果文件</source>
+      <translation>Unsupported result file</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="143" />
+    </message>
+    <message>
+      <source>无法读取分析结果目录</source>
+      <translation>Cannot read the analysis results folder</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="122" />
+    </message>
+    <message>
+      <source>数值读取失败</source>
+      <translation>Failed to read values</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="216" />
+    </message>
+    <message>
+      <source>未识别数值通道</source>
+      <translation>Unrecognized channel in summary</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="207" />
+    </message>
+    <message>
+      <source>结果读取失败</source>
+      <translation>Failed to read results</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="345" />
+    </message>
+    <message>
+      <source>图片读取失败</source>
+      <translation>Failed to read image</translation>
+      <location filename="../saved_analysis.py" line="48" />
+    </message>
+    <message>
+      <source>未匹配到唯一的当前录音配置</source>
+      <translation>No unique match for the current recording configuration</translation>
+      <location filename="../../../base/saved_analysis_plot_style.py" line="60" />
+    </message>
+    <message>
+      <source>当前配置的通道不是 WAV 列编号</source>
+      <translation>Channels in the current configuration do not use WAV column numbers</translation>
+      <location filename="../../../base/saved_analysis_plot_style.py" line="65" />
+    </message>
+    <message>
+      <source>未匹配到唯一的同类型分析项</source>
+      <translation>No unique analysis item of the same type was found</translation>
+      <location filename="../../../base/saved_analysis_plot_style.py" line="95" />
+    </message>
+    <message>
+      <source>当前配置未匹配此 WAV 通道</source>
+      <translation>No matching WAV channel in the current configuration</translation>
+      <location filename="../../archive_audio_analysis_dialog.py" line="416" />
+    </message>
+    <message>
+      <source>{reason}，使用默认绘图样式</source>
+      <translation>{reason}. Using the default plot style.</translation>
+      <location filename="../saved_analysis.py" line="53" />
+    </message>
+    <message>
+      <source>样式来自当前配置：{source}；数值与判定来自保存文件</source>
+      <translation>Style from current configuration: {source}. Values and verdicts come from the saved file.</translation>
+      <location filename="../saved_analysis.py" line="56" />
+    </message>
+    <message>
+      <source>分析数据</source>
+      <translation>Analysis data</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="114" />
+    </message>
+    <message>
+      <source>时间 (s)</source>
+      <translation>Time (s)</translation>
+      <location filename="../../../base/vibration_recording.py" line="75" />
+    </message>
+    <message>
+      <source>已校验</source>
+      <translation>Validated</translation>
+    </message>
+    <message>
+      <source>缺少标定信息</source>
+      <translation>Missing calibration information</translation>
+    </message>
+    <message>
+      <source>缺少分析项「{item}」</source>
+      <translation>Missing analysis item "{item}"</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="167" />
+    </message>
+    <message>
+      <source>分析项「{item}」类型不符</source>
+      <translation>Incorrect type for analysis item "{item}"</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="169" />
+    </message>
+    <message>
+      <source>分析项的通道配置无效</source>
+      <translation>Invalid channel configuration for this analysis item</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="179" />
+    </message>
+    <message>
+      <source>WAV 通道 {channels} 不存在或未配置该分析项</source>
+      <translation>WAV channels {channels} are missing or not configured for this analysis item</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="187" />
+    </message>
+    <message>
+      <source>分析项没有可显示的通道</source>
+      <translation>No channels to display for this analysis item</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="189" />
+    </message>
+    <message>
+      <source>每个时频图只显示一个 WAV 通道，请在绘图配置中指定通道</source>
+      <translation>Select one WAV channel per spectrogram in Plot Settings.</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="191" />
+    </message>
+    <message>
+      <source>{channel} 包含无效样本</source>
+      <translation>{channel} contains invalid samples</translation>
+      <location filename="../../sequence/vibration_plot_cell.py" line="81" />
+    </message>
+    <message>
+      <source>{channel} 与录制的振动通道不匹配</source>
+      <translation>{channel} does not match the recorded vibration channel</translation>
+      <location filename="../../sequence/vibration_plot_cell.py" line="82" />
+    </message>
+    <message>
+      <source>缺少振动通道记录</source>
+      <translation>Missing vibration channel information</translation>
+      <location filename="../../../base/vibration_recording.py" line="22" />
+    </message>
+    <message>
+      <source>振动 WAV 格式或通道数不匹配</source>
+      <translation>Vibration WAV format or channel count does not match</translation>
+      <location filename="../../../base/vibration_recording.py" line="42" />
+    </message>
+    <message>
+      <source>振动 WAV 元数据读取未完成</source>
+      <translation>Vibration WAV metadata could not be read completely</translation>
+      <location filename="../../../base/vibration_recording.py" line="20" />
+    </message>
+    <message>
+      <source>结果文件识别失败</source>
+      <translation>Cannot identify results file</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="109" />
+    </message>
+    <message>
+      <source>当前样式配置读取失败</source>
+      <translation>Cannot read current plot style</translation>
+      <location filename="../../../base/saved_analysis_plot_style.py" line="70" />
+    </message>
+    <message>
+      <source>无有效曲线数据</source>
+      <translation>has no valid curve data</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="201" />
+    </message>
+    <message>
+      <source>未记录测量单位</source>
+      <translation>has no recorded unit</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="204" />
+    </message>
+    <message>
+      <source>限值单位与曲线不一致或缺失，未叠加限值</source>
+      <translation>Limits hidden because units are missing or do not match the curve.</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="206" />
+    </message>
+    <message>
+      <source>未保存汇总数据</source>
+      <translation>No saved summary data</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="325" />
+    </message>
+    <message>
+      <source>CSV 缺少表头</source>
+      <translation>Missing CSV header</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="40" />
+    </message>
+    <message>
+      <source>CSV 列名为空或重复</source>
+      <translation>Blank or duplicate CSV column names</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="42" />
+    </message>
+    <message>
+      <source>无法从表头识别分析类型</source>
+      <translation>Cannot identify the analysis type from the header</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="73" />
+    </message>
+    <message>
+      <source>曲线缺少坐标或测量列</source>
+      <translation>Missing axis or measurement column</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="60" />
+    </message>
+    <message>
+      <source>文件类型与曲线表头不一致</source>
+      <translation>File type and curve header do not match</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="92" />
+    </message>
+    <message>
+      <source>通道与文件名不一致</source>
+      <translation>Channel does not match the file name</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="104" />
+    </message>
+    <message>
+      <source>表头通道与文件名不一致</source>
+      <translation>Channel in header does not match the file name</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="163" />
+    </message>
+    <message>
+      <source>曲线缺少通道列</source>
+      <translation>Missing curve channel column</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="171" />
+    </message>
+    <message>
+      <source>曲线存在重复通道</source>
+      <translation>Duplicate channels in curve</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="174" />
+    </message>
+    <message>
+      <source>缺少通道列</source>
+      <translation>Missing channel column</translation>
+      <location filename="../../../base/audio_analysis_result_source.py" line="200" />
+    </message>
+    <message>
+      <source>上下限单位不一致</source>
+      <translation>Upper and lower limit units do not match</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="148" />
+    </message>
+    <message>
+      <source>横坐标包含缺失或非有限数值</source>
+      <translation>Missing or non-finite x-axis values</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="191" />
+    </message>
+    <message>
+      <source>横坐标顺序异常，不能自动排序或拼接分段</source>
+      <translation>X-axis values are out of order. Segments cannot be combined automatically.</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="193" />
+    </message>
+    <message>
+      <source>AI 摘要判定无效</source>
+      <translation>Invalid AI summary verdict</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="274" />
+    </message>
+    <message>
+      <source>AI 摘要记录数无效</source>
+      <translation>Invalid AI summary record count</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="257" />
+    </message>
+    <message>
+      <source>AI 摘要通道无效</source>
+      <translation>Invalid AI summary channel</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="261" />
+    </message>
+    <message>
+      <source>AI 分数或通过条件无效</source>
+      <translation>Invalid AI score or pass criteria</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="269" />
+    </message>
+    <message>
+      <source>默认配置（{file}）</source>
+      <translation>Default ({file})</translation>
+      <location filename="../../queue_display.py" line="41" />
+    </message>
+    <message>
+      <source>第 {row} 行“{column}”不是有效数值</source>
+      <translation>Row {row}, column “{column}” contains an invalid number</translation>
+      <location filename="../saved_analysis.py" line="52" />
+    </message>
+    <message>
+      <source>第 {row} 行“{column}”不是有限数值</source>
+      <translation>Row {row}, column “{column}” contains a non-finite number</translation>
+      <location filename="../saved_analysis.py" line="53" />
+    </message>
+    <message>
+      <source>第 {row} 行{issue}</source>
+      <translation>Row {row}: {issue}</translation>
+      <location filename="../saved_analysis.py" line="57" />
+    </message>
+    <message>
+      <source>列数与表头不一致</source>
+      <translation>Column count does not match the header</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="53" />
+    </message>
+    <message>
+      <source>存在重复通道/分段</source>
+      <translation>Duplicate channel or segment</translation>
+      <location filename="../../../base/saved_analysis_csv_reader.py" line="305" />
+    </message>
+    <message>
+      <source>实线</source>
+      <translation>Solid</translation>
+      <location filename="../../ui_analysis_config/curve_color_config_widget.py" line="40" />
+    </message>
+    <message>
+      <source>虚线</source>
+      <translation>Dashed</translation>
+      <location filename="../../ui_analysis_config/curve_color_config_widget.py" line="40" />
+    </message>
+    <message>
+      <source>点线</source>
+      <translation>Dotted</translation>
+      <location filename="../../ui_analysis_config/curve_color_config_widget.py" line="40" />
+    </message>
+    <message>
+      <source>点划线</source>
+      <translation>Dash-dot</translation>
+      <location filename="../../ui_analysis_config/curve_color_config_widget.py" line="40" />
+    </message>
+    <message>
+      <source>正在检查 VK 设备…</source>
+      <translation>Checking VK devices…</translation>
+      <location filename="../../vkinging_hardware_controls.py" line="140" />
+    </message>
+    <message>
+      <source>请选择 VK 设备</source>
+      <translation>Select a VK device</translation>
+      <location filename="../../vkinging_hardware_controls.py" line="178" />
+    </message>
+    <message>
+      <source>预览未生效，请重试。</source>
+      <translation>Preview did not start. Please try again.</translation>
+      <location filename="../../video_controller.py" line="191" />
+    </message>
+    <message>
+      <source>预览切换失败，请重试。</source>
+      <translation>Could not switch the preview. Please try again.</translation>
+      <location filename="../../video_controller.py" line="396" />
+    </message>
+    <message>
+      <source>无法更新配置文件，请检查文件占用或写入权限。</source>
+      <translation>Cannot update the settings file. Check whether it is in use and whether you have write access.</translation>
+      <location filename="../../video_controller.py" line="362" />
+    </message>
+    <message>
+      <source>摄像头枚举超时</source>
+      <translation>Camera search timed out</translation>
+      <location filename="../../video_controller.py" line="258" />
+    </message>
+    <message>
+      <source>上次摄像头探测进程尚未退出</source>
+      <translation>The previous camera search is still running</translation>
+      <location filename="../../video_controller.py" line="261" />
+    </message>
+    <message>
+      <source>摄像头探测进程尚未退出</source>
+      <translation>The camera search is still running</translation>
+      <location filename="../../video_controller.py" line="291" />
+    </message>
+    <message>
+      <source>产品</source>
+      <translation>Product</translation>
+      <location filename="../../operation_sequence.py" line="318" />
+    </message>
+    <message>
+      <source>共用此队列的产品</source>
+      <translation>Product sharing this queue</translation>
+      <location filename="../../operation_sequence.py" line="318" />
+    </message>
+    <message>
+      <source>{prefix}「{product}」的工位「{station}」缺少 CH{channel}。</source>
+      <translation>{prefix} “{product}”, station “{station}” is missing CH{channel}.</translation>
+      <location filename="../../operation_sequence.py" line="323" />
+    </message>
+    <message>
+      <source>{prefix}「{product}」有 {count} 个工位缺少 CH{channel}。</source>
+      <translation>{prefix} “{product}” has {count} stations missing CH{channel}.</translation>
+      <location filename="../../operation_sequence.py" line="326" />
+    </message>
+    <message>
+      <source>另有 {count} 组通道冲突。</source>
+      <translation>Additional channel conflicts: {count}.</translation>
+      <location filename="../../operation_sequence.py" line="331" />
+    </message>
+    <message>
+      <source>请将队列「另存为」，再到「产品测试配置」中为需要更改的工况选择新队列。</source>
+      <translation>Use Save As to create a new queue. In Product Test Configuration, select it for the conditions you want to change.</translation>
+      <location filename="../../operation_sequence.py" line="333" />
+    </message>
+    <message>
+      <source>请取消勾选缺少的通道，或先在「产品测试配置」中为相应工位添加通道。</source>
+      <translation>Clear the missing channels or add them to the affected stations in Product Test Configuration.</translation>
+      <location filename="../../operation_sequence.py" line="335" />
+    </message>
+    <message>
+      <source>队列已保存，但更新测试队列注册表失败</source>
+      <translation>Queue saved, but the queue registry could not be updated.</translation>
+      <location filename="../../operation_sequence.py" line="383" />
+    </message>
+    <message>
+      <source>保存配置文件失败</source>
+      <translation>Could not save the configuration file.</translation>
+      <location filename="../../operation_sequence.py" line="302" />
+    </message>
+    <message>
+      <source>待完成归档的录音：{count} 条。</source>
+      <translation>Recordings awaiting archiving: {count}.</translation>
+      <location filename="../../../main_window.py" line="1511" />
+    </message>
+    <message>
+      <source>正在完成录音保存和退出准备。</source>
+      <translation>Finishing recording saves and preparing to exit.</translation>
+      <location filename="../../../main_window.py" line="1513" />
+    </message>
+    <message>
+      <source>处理完成后将自动退出。</source>
+      <translation>The application will close automatically when finished.</translation>
+      <location filename="../../../main_window.py" line="1514" />
+    </message>
+    <message>
+      <source>文件位置：
+{path}</source>
+      <translation>File location:
+{path}</translation>
+      <location filename="../../../main_window.py" line="892" />
+    </message>
+    <message>
+      <source>录音已保存，未能加入音频管理：{paths}（{error}）</source>
+      <translation>Recordings saved, but could not be added to Audio Data Management: {paths} ({error})</translation>
+      <location filename="../../../main_window.py" line="325" />
+    </message>
+    <message>
+      <source>音频管理中没有这条录音，判定 {label} 未写入：{path}</source>
+      <translation>Recording missing from Audio Data Management. Could not save verdict {label}: {path}</translation>
+      <location filename="../../../main_window.py" line="332" />
+    </message>
+    <message>
+      <source>音频标签保存失败：{path}（{error}）</source>
+      <translation>Could not save the audio label for {path} ({error})</translation>
+      <location filename="../../../main_window.py" line="335" />
+    </message>
+    <message>
+      <source>工位 {station} 振动 CSV 保存失败：{error}</source>
+      <translation>Station {station} failed to save the vibration CSV: {error}</translation>
+      <location filename="../../workbench_recording_archive_bridge.py" line="54" />
+    </message>
+    <message>
+      <source>本轮测试尚未完成，打开期间无法启动测试，是否继续？</source>
+      <translation>This round is unfinished. Testing is unavailable while this window is open. Continue?</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="115" />
+    </message>
+    <message>
+      <source>这条录音的文件位置尚未更新，请稍后重试。</source>
+      <translation>The recording location has not been updated yet. Please try again later.</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="434" />
+    </message>
+    <message>
+      <source>{file} 的路径已更新，请刷新列表。</source>
+      <translation>The path for {file} has changed. Refresh the list.</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="449" />
+    </message>
+    <message>
+      <source>找不到已选文件 {file}</source>
+      <translation>Selected file not found: {file}</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="998" />
+    </message>
+    <message>
+      <source>所选文件清单已更新</source>
+      <translation>The list of selected files has changed</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="999" />
+    </message>
+    <message>
+      <source>已完整删除 {deleted} 条录音，{failed} 条未完成。</source>
+      <translation>Recordings deleted: {deleted}. Incomplete deletions: {failed}.</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="1169" />
+    </message>
+    <message>
+      <source>{status}，数据库记录删除失败，可重试。{reason}</source>
+      <translation>{status}. Could not delete the database record. Please retry. {reason}</translation>
+      <location filename="../recording.py" line="78" />
+    </message>
+    <message>
+      <source>录音文件已删除</source>
+      <translation>Recording file deleted</translation>
+      <location filename="../../../base/audio_record_delete.py" line="107" />
+    </message>
+    <message>
+      <source>所选文件已处理</source>
+      <translation>Selected files processed</translation>
+      <location filename="../../../base/audio_record_delete.py" line="107" />
+    </message>
+    <message>
+      <source>录音库暂忙，正在重试读取待归档录音。</source>
+      <translation>The audio library is busy. Retrying pending recordings.</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="100" />
+    </message>
+    <message>
+      <source>录音库暂忙，正在等待核对 {file} 的归档记录。</source>
+      <translation>The audio library is busy. Waiting to verify the archive entry for {file}.</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="140" />
+    </message>
+    <message>
+      <source>无法读取待归档录音，下次启动时将重新核对。
+{error}</source>
+      <translation>Cannot read pending recordings. They will be checked again at startup.
+{error}</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="126" />
+    </message>
+    <message>
+      <source>{file} 归档状态待核对。
+请勿手动移动文件，下次启动时将重新核对。
+{error}</source>
+      <translation>Archive status pending verification for {file}.
+Keep the file in place. It will be checked again at startup.
+{error}</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="149" />
+    </message>
+    <message>
+      <source>{file} 归档失败。
+{error}</source>
+      <translation>Could not archive {file}.
+{error}</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="152" />
+    </message>
+    <message>
+      <source>{file} 未能完成移动。
+原路径：{source}
+目标路径：{target}
+原因：{error}</source>
+      <translation>Could not move {file}.
+Source: {source}
+Destination: {target}
+Reason: {error}</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="154" />
+    </message>
+    <message>
+      <source>检测结果为 {label}，音频标签保留为未标记。
+文件名：{file}</source>
+      <translation>Test result: {label}. The recording remains unmarked.
+File: {file}</translation>
+      <location filename="../../workbench_relocation_bridge.py" line="179" />
+    </message>
+    <message>
+      <source>（判定冲突）</source>
+      <translation> (conflicting verdicts)</translation>
+      <location filename="../analysis_results.py" line="16" />
+    </message>
+    <message>
+      <source>{value}（判定失败）</source>
+      <translation>{value} (judgment failed)</translation>
+      <location filename="../analysis_results.py" line="18" />
+    </message>
+    <message>
+      <source>提前判定：{early}，最终判定：{final}</source>
+      <translation>Early verdict: {early}, final verdict: {final}</translation>
+      <location filename="../analysis_results.py" line="59" />
+    </message>
+    <message>
+      <source>录音缺少 {channel}</source>
+      <translation>Recording is missing {channel}</translation>
+      <location filename="../analysis_results.py" line="62" />
+    </message>
+    <message>
+      <source>{key} 内容不可用：{error}</source>
+      <translation>{key} unavailable: {error}</translation>
+      <location filename="../../sequence/record_analysis_renderers.py" line="379" />
+    </message>
+    <message>
+      <source>分析模型</source>
+      <translation>Model</translation>
+      <location filename="../analysis_results.py" line="54" />
+    </message>
+    <message>
+      <source>分析通道</source>
+      <translation>Analysis Channel</translation>
+      <location filename="../analysis_results.py" line="54" />
+    </message>
+    <message>
+      <source>计算失败</source>
+      <translation>Calculation failed</translation>
+      <location filename="../../sequence/workbench_result_state.py" line="65" />
+    </message>
+    <message>
+      <source>标定失败</source>
+      <translation>Calibration failed</translation>
+      <location filename="../../sequence/workbench_result_state.py" line="64" />
+    </message>
+    <message>
+      <source>同一分析项的同一通道返回了多个结果</source>
+      <translation>Multiple results returned for the same item and channel</translation>
+      <location filename="../../sequence/workbench_result_state.py" line="110" />
+    </message>
+    <message>
+      <source>结果重复，通道结果不明确</source>
+      <translation>Duplicate results for this channel</translation>
+      <location filename="../../sequence/record_analysis_results.py" line="240" />
+    </message>
+    <message>
+      <source>未返回该通道结果</source>
+      <translation>No result returned for this channel</translation>
+      <location filename="../../sequence/record_analysis_results.py" line="241" />
+    </message>
+    <message>
+      <source>分析结果异常</source>
+      <translation>Invalid analysis result</translation>
+      <location filename="../../sequence/record_analysis_results.py" line="268" />
+    </message>
+    <message>
+      <source>任务分析失败</source>
+      <translation>Analysis task failed</translation>
+      <location filename="../../sequence/record_analysis_results.py" line="232" />
+    </message>
+    <message>
+      <source>没有有效曲线数值</source>
+      <translation>No valid curve values</translation>
+      <location filename="../../sequence/record_analysis_results.py" line="88" />
+    </message>
+    <message>
+      <source>没有折线或频段绘图数据</source>
+      <translation>No curve or band data to plot</translation>
+      <location filename="../../sequence/record_analysis_results.py" line="191" />
+    </message>
+    <message>
+      <source>频段上限</source>
+      <translation>Upper band limit</translation>
+    </message>
+    <message>
+      <source>频段下限</source>
+      <translation>Lower band limit</translation>
+    </message>
+    <message>
+      <source>频谱上限</source>
+      <translation>Upper spectrum limit</translation>
+    </message>
+    <message>
+      <source>频谱下限</source>
+      <translation>Lower spectrum limit</translation>
+    </message>
+    <message>
+      <source>曲线上限</source>
+      <translation>Upper curve limit</translation>
+    </message>
+    <message>
+      <source>曲线下限</source>
+      <translation>Lower curve limit</translation>
+    </message>
+    <message>
+      <source>AI 模型预热失败，请检查模型和录音参数。</source>
+      <translation>AI model warm-up failed. Check the model and recording settings.</translation>
+      <location filename="../../sequence/motor_workbench_controller.py" line="1174" />
+    </message>
+    <message>
+      <source>请检查 AI 模型及输入通道配置。</source>
+      <translation>Check the AI model and input channel settings.</translation>
+      <location filename="../../sequence/motor_workbench_controller.py" line="1154" />
+    </message>
+    <message>
+      <source>AI 分析检查未通过：{error}</source>
+      <translation>AI validation failed: {error}</translation>
+      <location filename="../recording.py" line="27" />
+    </message>
+    <message>
+      <source>AI 分析等待录制设备提供采样率。</source>
+      <translation>Waiting for the recording device to report its sample rate.</translation>
+      <location filename="../../sequence/motor_workbench_controller.py" line="1131" />
+    </message>
+    <message>
+      <source>正在检查 AI 模型和输入通道…</source>
+      <translation>Checking the AI model and input channels…</translation>
+      <location filename="../../sequence/motor_workbench_controller.py" line="1133" />
+    </message>
+    <message>
+      <source>正在预热 AI 模型…</source>
+      <translation>Warming up the AI model…</translation>
+      <location filename="../recording.py" line="40" />
+    </message>
+    <message>
+      <source>AI 模型预热失败</source>
+      <translation>AI model warm-up failed</translation>
+      <location filename="../recording.py" line="40" />
+    </message>
+    <message>
+      <source>无法提交 AI 模型预热任务</source>
+      <translation>Could not submit the AI warm-up task</translation>
+      <location filename="../recording.py" line="40" />
+    </message>
+    <message>
+      <source>分析进程尚未就绪</source>
+      <translation>Analysis process not ready</translation>
+      <location filename="../recording.py" line="40" />
+    </message>
+    <message>
+      <source>模型要求采样率 {rate} Hz</source>
+      <translation>The model requires a sample rate of {rate} Hz</translation>
+      <location filename="../recording.py" line="13" />
+    </message>
+    <message>
+      <source>模型要求 {required} 个采样点，预计输入 {actual} 点</source>
+      <translation>The model requires {required} samples. Expected input: {actual} samples.</translation>
+      <location filename="../recording.py" line="16" />
+    </message>
+    <message>
+      <source>{station} {channel} 不可用，请改选声压通道。</source>
+      <translation>{station} {channel} is unavailable. Select an acoustic channel.</translation>
+      <location filename="../recording.py" line="20" />
+    </message>
+    <message>
+      <source>{condition} · 队列 {queue} · {item}</source>
+      <translation>{condition} · Queue {queue} · {item}</translation>
+      <location filename="../recording.py" line="34" />
+    </message>
+    <message>
+      <source>未找到所选模型，请重新选择。</source>
+      <translation>Selected model not found. Select it again.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="17" />
+    </message>
+    <message>
+      <source>存在同名模型，请改名后重选。</source>
+      <translation>Duplicate model name. Rename the model and select it again.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="19" />
+    </message>
+    <message>
+      <source>请在 AI 模型管理中导入完整的 ONNX 模型包</source>
+      <translation>Import a complete ONNX package in AI Model Management.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="21" />
+    </message>
+    <message>
+      <source>模型目录与登记不一致</source>
+      <translation>The model folder does not match the registered path.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="26" />
+    </message>
+    <message>
+      <source>ONNX 推理组件未安装</source>
+      <translation>ONNX Runtime is not installed.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="46" />
+    </message>
+    <message>
+      <source>模型信息不全，请确认模型版本后保存。</source>
+      <translation>Model details are incomplete. Confirm the version and save again.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="62" />
+    </message>
+    <message>
+      <source>请选择工位 WAV 通道。</source>
+      <translation>Select a station WAV channel.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="64" />
+    </message>
+    <message>
+      <source>请只选一个输入通道。</source>
+      <translation>Select only one input channel.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="67" />
+    </message>
+    <message>
+      <source>模型包已变化，请重选并保存。</source>
+      <translation>The model package has changed. Select it again and save.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="81" />
+    </message>
+    <message>
+      <source>请确认队列或录制设备的采样率</source>
+      <translation>Check the queue or recording device sample rate.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="91" />
+    </message>
+    <message>
+      <source>录制时间不足一个采样点</source>
+      <translation>The recording is shorter than one sample.</translation>
+      <location filename="../../../base/ai/workbench_binding.py" line="94" />
+    </message>
+    <message>
+      <source>正在准备声卡输入…</source>
+      <translation>Preparing audio input…</translation>
+      <location filename="../../workbench_recording_device.py" line="122" />
+    </message>
+    <message>
+      <source>正在检查 VE 输入设备…</source>
+      <translation>Checking the VE input device…</translation>
+      <location filename="../../workbench_recording_device.py" line="129" />
+    </message>
+    <message>
+      <source>已保存的声卡身份不完整，请在硬件设置中重新选择输入设备。</source>
+      <translation>Saved audio device information is incomplete. Select the input device again in Hardware settings.</translation>
+      <location filename="../../workbench_recording_device.py" line="117" />
+    </message>
+    <message>
+      <source>VE 输入设备不可用，请检查连接或在硬件设置中重新选择。</source>
+      <translation>VE input device unavailable. Check the connection or select the device again in Hardware settings.</translation>
+      <location filename="../../workbench_recording_device.py" line="136" />
+    </message>
+    <message>
+      <source>VE 输入设备配置不可用，请检查硬件设置。</source>
+      <translation>VE input configuration unavailable. Check Hardware settings.</translation>
+      <location filename="../../workbench_recording_device.py" line="145" />
+    </message>
+    <message>
+      <source>VE 设备初始化失败，请检查硬件设置。</source>
+      <translation>VE device initialization failed. Check Hardware settings.</translation>
+      <location filename="../../workbench_recording_device.py" line="167" />
+    </message>
+    <message>
+      <source>已选声卡输入通道不可用，请在硬件选择中重新勾选。</source>
+      <translation>Selected input channels unavailable. Select them again in Hardware settings.</translation>
+      <location filename="../../workbench_recording_device.py" line="198" />
+    </message>
+    <message>
+      <source>同一音频接口下有多个同名输入设备。请先断开重复设备或为设备改名，再重新选择。</source>
+      <translation>Multiple input devices have the same name on this audio interface. Disconnect or rename duplicates and select again.</translation>
+      <location filename="../../workbench_recording_device.py" line="209" />
+    </message>
+    <message>
+      <source>默认声卡不可用，请在硬件设置中选择输入设备。</source>
+      <translation>Default audio device unavailable. Select an input in Hardware settings.</translation>
+      <location filename="../../workbench_recording_device.py" line="211" />
+    </message>
+    <message>
+      <source>已保存的声卡 {device} 不可用，请在硬件设置中重新选择输入设备。</source>
+      <translation>Saved audio device {device} is unavailable. Select an input again in Hardware settings.</translation>
+      <location filename="../recording.py" line="30" />
+    </message>
+    <message>
+      <source>录制进程正在恢复，等待设备重新准备…</source>
+      <translation>Recording process recovering. Waiting for the device…</translation>
+      <location filename="../../workbench_recording_device.py" line="229" />
+    </message>
+    <message>
+      <source>。录音已保留在原路径：</source>
+      <translation>. Recording kept at its original location: </translation>
+      <location filename="../recording.py" line="58" />
+    </message>
+    <message>
+      <source>。录音已按未标记保留在原路径：</source>
+      <translation>. Recording kept unmarked at its original location: </translation>
+      <location filename="../recording.py" line="58" />
+    </message>
+    <message>
+      <source>。录音路径尚未同步，无法确认归档结果。</source>
+      <translation>. The recording path is not yet synchronized. Archive status cannot be confirmed.</translation>
+      <location filename="../recording.py" line="63" />
+    </message>
+    <message>
+      <source>录音记录已移除，请刷新列表。</source>
+      <translation>The recording has been removed. Refresh the list.</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="140" />
+    </message>
+    <message>
+      <source>录音路径已更新，请刷新列表。</source>
+      <translation>The recording path has changed. Refresh the list.</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="145" />
+    </message>
+    <message>
+      <source>录音路径尚未同步，请稍后重试。</source>
+      <translation>The recording path is not synchronized yet. Try again later.</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="154" />
+    </message>
+    <message>
+      <source>无法核实文件与归档记录是否一致，请核对后再删除。</source>
+      <translation>The file could not be verified against the archive entry. Check it before deleting.</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="153" />
+    </message>
+    <message>
+      <source>无法核对录音路径</source>
+      <translation>Cannot verify the recording path</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="138" />
+    </message>
+    <message>
+      <source>分类目标已存在</source>
+      <translation>Destination already exists</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="308" />
+    </message>
+    <message>
+      <source>分析 CSV 目录冲突</source>
+      <translation>Analysis CSV folder conflict</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="310" />
+    </message>
+    <message>
+      <source>分析 CSV 目标已被占用</source>
+      <translation>Analysis CSV destination is in use</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="180" />
+    </message>
+    <message>
+      <source>分析 CSV 源目录与迁移记录不一致</source>
+      <translation>Analysis CSV source does not match the relocation record</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="178" />
+    </message>
+    <message>
+      <source>找不到迁移记录中的分析 CSV 目录</source>
+      <translation>Analysis CSV folder in relocation record not found</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="184" />
+    </message>
+    <message>
+      <source>录音记录已变化，无法提交分类路径</source>
+      <translation>The recording entry changed. Cannot save the classification path</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="268" />
+    </message>
+    <message>
+      <source>分类音频路径包含链接或超出 audio 目录</source>
+      <translation>The classified audio path contains a link or is outside the audio folder</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="276" />
+    </message>
+    <message>
+      <source>分析 CSV 路径包含链接或超出产品目录</source>
+      <translation>The analysis CSV path contains a link or is outside the product folder</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="280" />
+    </message>
+    <message>
+      <source>归档后的文件与记录不一致，请核对</source>
+      <translation>Review the archived file. It does not match its record</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="288" />
+    </message>
+    <message>
+      <source>录音数据库记录与迁移请求不一致</source>
+      <translation>The database record does not match the relocation request</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="292" />
+    </message>
+    <message>
+      <source>归档记录与本次判定不一致，请核对</source>
+      <translation>Review the archive entry. It does not match this verdict</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="300" />
+    </message>
+    <message>
+      <source>上次归档中断</source>
+      <translation>Previous archiving interrupted</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="305" />
+    </message>
+    <message>
+      <source>原录音与迁移记录不一致</source>
+      <translation>Original recording does not match the relocation record</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="326" />
+    </message>
+    <message>
+      <source>分类目标已被其他文件占用</source>
+      <translation>Another file occupies the destination</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="329" />
+    </message>
+    <message>
+      <source>分类目标与迁移记录不一致</source>
+      <translation>The destination does not match the relocation record</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="337" />
+    </message>
+    <message>
+      <source>原位置已有其他录音</source>
+      <translation>Another recording exists at the original location</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="377" />
+    </message>
+    <message>
+      <source>原路径已有其他文件或配套文件位置不一致</source>
+      <translation>The original path is occupied or companion file locations do not match</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="382" />
+    </message>
+    <message>
+      <source>配套文件路径超出录音样本目录</source>
+      <translation>Companion file is outside the sample folder</translation>
+      <location filename="../../../base/audio_record_delete.py" line="26" />
+    </message>
+    <message>
+      <source>结果目录超出录音样本目录</source>
+      <translation>Results folder is outside the sample folder</translation>
+      <location filename="../../../base/audio_record_delete.py" line="70" />
+    </message>
+    <message>
+      <source>分析 CSV 目录指向其他位置</source>
+      <translation>Analysis CSV folder points to another location</translation>
+      <location filename="../../../base/audio_record_package.py" line="65" />
+    </message>
+    <message>
+      <source>分析 CSV 指向其他文件</source>
+      <translation>Analysis CSV points to a different file</translation>
+      <location filename="../../../base/audio_record_package.py" line="68" />
+    </message>
+    <message>
+      <source>不同文件的打包路径相同</source>
+      <translation>Multiple files have the same package path</translation>
+      <location filename="../../../base/audio_record_package.py" line="123" />
+    </message>
+    <message>
+      <source>「{item}」{hint}
+{values}</source>
+      <translation>{item}: {hint}
+{values}</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="235" />
+    </message>
+    <message>
+      <source>当前工位没有适用工况</source>
+      <translation>No applicable conditions for this station</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="246" />
+    </message>
+    <message>
+      <source>模式不一致</source>
+      <translation>Mode mismatch</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="108" />
+    </message>
+    <message>
+      <source>请统一频谱显示模式</source>
+      <translation>Use the same spectrum display mode for all conditions.</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="108" />
+    </message>
+    <message>
+      <source>单位不一致</source>
+      <translation>Unit mismatch</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="92" />
+    </message>
+    <message>
+      <source>请统一响度显示单位</source>
+      <translation>Use the same loudness unit for all conditions.</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="111" />
+    </message>
+    <message>
+      <source>绝对频谱</source>
+      <translation>Absolute spectrum</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="210" />
+    </message>
+    <message>
+      <source>差值频谱</source>
+      <translation>Difference spectrum</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="210" />
+    </message>
+    <message>
+      <source>分析项不可用</source>
+      <translation>Analysis item unavailable</translation>
+      <location filename="../../sequence/workbench_ui_projection.py" line="90" />
+    </message>
+    <message>
+      <source>AI 模型文件已变化，请等待重新检查。</source>
+      <translation>The AI model file has changed. Wait for the new check to finish.</translation>
+      <location filename="../../sequence/motor_workbench_controller.py" line="1462" />
+    </message>
+    <message>
+      <source>AI 分析需要有效的声压通道</source>
+      <translation>AI analysis requires a valid acoustic channel.</translation>
+    </message>
+    <message>
+      <source>录音正在归档，请稍后重试。</source>
+      <translation>Recording is being archived. Please try again later.</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="136" />
+    </message>
+    <message>
+      <source>数据库暂忙，请稍后重试。</source>
+      <translation>The database is busy. Please try again later.</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="137" />
+    </message>
+    <message>
+      <source>录音标签已变化</source>
+      <translation>Recording label changed</translation>
+      <location filename="../../../base/audio_label_repository.py" line="80" />
+    </message>
+    <message>
+      <source>工况「{name}」音频已保存，入库失败：{error}</source>
+      <translation>Recording saved for condition “{name}”, but database registration failed: {error}</translation>
+      <location filename="../recording.py" line="75" />
+    </message>
+    <message>
+      <source>写入已尝试 {count} 次：{error}</source>
+      <translation>Write attempts: {count}. {error}</translation>
+      <location filename="../recording.py" line="79" />
+    </message>
+    <message>
+      <source>{reason}。无法核对数据库路径：{error}。WAV 移动目标：{path}</source>
+      <translation>{reason}. Could not verify the database path: {error}. WAV destination: {path}</translation>
+      <location filename="../recording.py" line="83" />
+    </message>
+    <message>
+      <source>{reason}。恢复原位置失败：{error}
+录音路径尚未同步。WAV 当前位置：{path}</source>
+      <translation>{reason}. Could not restore the original location: {error}
+Recording path not synced. Current WAV location: {path}</translation>
+      <location filename="../recording.py" line="88" />
+    </message>
+    <message>
+      <source>无法确认</source>
+      <translation>Unknown</translation>
+      <location filename="../../../main_window.py" line="723" />
+    </message>
+    <message>
+      <source>分析时间范围无效</source>
+      <translation>Invalid analysis time range</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="84" />
+    </message>
+    <message>
+      <source>分析结束时间超过 WAV 实际时长</source>
+      <translation>The analysis end time exceeds the WAV duration</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="86" />
+    </message>
+    <message>
+      <source>分析时间范围内没有音频帧</source>
+      <translation>No audio frames in the analysis time range</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="90" />
+    </message>
+    <message>
+      <source>模型包路径已变化</source>
+      <translation>The model package path has changed</translation>
+      <location filename="../../../base/ai/workbench_inference.py" line="19" />
+    </message>
+    <message>
+      <source>加载期间模型包发生变化</source>
+      <translation>The model package changed during loading</translation>
+      <location filename="../../../base/ai/workbench_inference.py" line="44" />
+    </message>
+    <message>
+      <source>模型版本与分析项不一致</source>
+      <translation>The model version does not match the analysis item</translation>
+      <location filename="../../../base/ai/workbench_inference.py" line="56" />
+    </message>
+    <message>
+      <source>模型包已变化，请重新选择模型</source>
+      <translation>The model package has changed. Select the model again.</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="16" />
+    </message>
+    <message>
+      <source>ONNX 推理组件未安装或无法加载</source>
+      <translation>The ONNX inference component is missing or could not be loaded</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="20" />
+    </message>
+    <message>
+      <source>模型文件在加载前发生变化</source>
+      <translation>The model file changed before loading</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="26" />
+    </message>
+    <message>
+      <source>模型加载或张量校验失败</source>
+      <translation>Model loading or tensor validation failed</translation>
+      <location filename="../recording.py" line="12" />
+    </message>
+    <message>
+      <source>重采样失败</source>
+      <translation>Resampling failed</translation>
+      <location filename="../recording.py" line="12" />
+    </message>
+    <message>
+      <source>模型必须有一个指定名称的 float32 输入/输出</source>
+      <translation>The model must have one float32 input and one float32 output with the specified names</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="38" />
+    </message>
+    <message>
+      <source>输入必须是非空且有限的单通道音频</source>
+      <translation>Input must be nonempty single-channel audio with finite values</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="51" />
+    </message>
+    <message>
+      <source>模型维度 {actual} 与声明 {expected} 不匹配</source>
+      <translation>Model dimensions {actual} do not match the declared dimensions {expected}</translation>
+      <location filename="../recording.py" line="16" />
+    </message>
+    <message>
+      <source>预处理输出 {actual} 与模型输入 {expected} 不匹配</source>
+      <translation>Preprocessing output {actual} does not match the model input {expected}</translation>
+      <location filename="../recording.py" line="19" />
+    </message>
+    <message>
+      <source>采样率不匹配：需要 {expected} Hz，实际 {actual} Hz</source>
+      <translation>Expected {expected} Hz, received {actual} Hz</translation>
+      <location filename="../recording.py" line="22" />
+    </message>
+    <message>
+      <source>长度不匹配：需要 {expected} 点，实际 {actual} 点</source>
+      <translation>Expected {expected} samples, received {actual}</translation>
+      <location filename="../recording.py" line="25" />
+    </message>
+    <message>
+      <source>预处理产生非有限数值</source>
+      <translation>Preprocessing produced non-finite values</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="75" />
+    </message>
+    <message>
+      <source>模型输出维度不符或包含非有限数值</source>
+      <translation>Invalid model output dimensions or non-finite values</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="91" />
+    </message>
+    <message>
+      <source>模型概率/投票分数超出 0 到 1</source>
+      <translation>Model probability or vote score outside the range 0 to 1</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="93" />
+    </message>
+    <message>
+      <source>模型 OK 票数必须是 0 到 n_models 的整数</source>
+      <translation>The OK vote count must be an integer from 0 to n_models</translation>
+      <location filename="../../../base/ai/onnx_inference.py" line="98" />
+    </message>
+    <message>
+      <source>请选择摄像头；如果列表为空，请连接USB摄像头后点击“刷新”。</source>
+      <translation>Select a camera. If the list is empty, connect a USB camera and click Refresh.</translation>
+      <location filename="../../../base/video/config.py" line="54" />
+    </message>
+    <message>
+      <source>分辨率不能超过7680×4320。</source>
+      <translation>Resolution cannot exceed 7680×4320.</translation>
+      <location filename="../../../base/video/config.py" line="38" />
+    </message>
+    <message>
+      <source>帧率不能超过240帧/秒。</source>
+      <translation>Frame rate cannot exceed 240 fps.</translation>
+      <location filename="../../../base/video/config.py" line="40" />
+    </message>
+    <message>
+      <source>摄像头输入格式不受支持。</source>
+      <translation>Unsupported camera input format.</translation>
+      <location filename="../../../base/video/config.py" line="42" />
+    </message>
+    <message>
+      <source>已归档路径的录制信息冲突</source>
+      <translation>Conflicting recording information at the archived path</translation>
+      <location filename="../../../base/workbench_recording_archive.py" line="74" />
+    </message>
+    <message>
+      <source>无效的迁移恢复文件</source>
+      <translation>Invalid relocation recovery file</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="73" />
+    </message>
+    <message>
+      <source>无效的归档恢复记录</source>
+      <translation>Invalid archive recovery record</translation>
+      <location filename="../../../base/workbench_recording_relocation.py" line="78" />
+    </message>
+    <message>
+      <source>AI分析尚未选择模型；请先配置可用模型。</source>
+      <translation>No AI model selected. Configure an available model first.</translation>
+      <location filename="../../../base/analysis_config_validation.py" line="29" />
+    </message>
+    <message>
+      <source>请打开 AI 分析项，确认模型版本和通道并保存。</source>
+      <translation>Open AI Analysis, confirm the model version and channel, then save.</translation>
+      <location filename="../../../base/analysis_config_validation.py" line="32" />
+    </message>
+    <message>
+      <source>模型标识或摘要无效，请重新选择模型。</source>
+      <translation>Invalid model ID or checksum. Select the model again.</translation>
+      <location filename="../../../base/analysis_config_validation.py" line="35" />
+    </message>
+    <message>
+      <source>模型登记不存在，请刷新列表</source>
+      <translation>Model registration not found. Refresh the list.</translation>
+      <location filename="../../../base/ai/model_service.py" line="28" />
+    </message>
+    <message>
+      <source>该记录不是完整的 ONNX 模型包，请重新导入</source>
+      <translation>The ONNX model package is incomplete. Import it again.</translation>
+      <location filename="../../../base/ai/model_service.py" line="35" />
+    </message>
+    <message>
+      <source>模型包配置路径与登记不一致，请重新导入</source>
+      <translation>The package configuration path differs from the registered path. Import the model again.</translation>
+      <location filename="../../../base/ai/model_service.py" line="38" />
+    </message>
+    <message>
+      <source>受管模型 ID 格式无效</source>
+      <translation>Invalid managed model ID format</translation>
+      <location filename="../../../base/ai/model_service.py" line="66" />
+    </message>
+    <message>
+      <source>受管模型目录越界</source>
+      <translation>Model directory outside the managed folder</translation>
+      <location filename="../../../base/ai/model_service.py" line="69" />
+    </message>
+    <message>
+      <source>模型目录读取失败，请检查模型数据库。</source>
+      <translation>Could not read the model catalog. Check the model database.</translation>
+      <location filename="../../../base/ai/model_catalog.py" line="62" />
+    </message>
+    <message>
+      <source>模型包须包含唯一的 config.yml、config.yaml 或旧版 manifest.json</source>
+      <translation>The package must contain exactly one config.yml, config.yaml or legacy manifest.json.</translation>
+      <location filename="../../../base/ai/ai_model_contract.py" line="97" />
+    </message>
+    <message>
+      <source>YAML 模型包不应同时包含 preprocess.json</source>
+      <translation>YAML model packages must not include preprocess.json.</translation>
+      <location filename="../../../base/ai/ai_model_contract.py" line="101" />
+    </message>
+    <message>
+      <source>WAV 文件不存在</source>
+      <translation>WAV file not found</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="21" />
+    </message>
+    <message>
+      <source>WAV 路径不是文件</source>
+      <translation>The WAV path does not point to a file</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="24" />
+    </message>
+    <message>
+      <source>WAV 没有音频帧</source>
+      <translation>The WAV file contains no audio frames</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="38" />
+    </message>
+    <message>
+      <source>WAV 通道数与任务 channels 数量不一致</source>
+      <translation>The WAV channel count differs from the task channel count</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="40" />
+    </message>
+    <message>
+      <source>WAV 标定元数据读取时文件句柄关闭异常</source>
+      <translation>Could not close the WAV file after reading calibration metadata</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="46" />
+    </message>
+    <message>
+      <source>WAV 标定元数据损坏，不能确定样本标定来源</source>
+      <translation>Corrupt WAV calibration metadata. The calibration source is unknown.</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="53" />
+    </message>
+    <message>
+      <source>任务标定系数必须为有限正数</source>
+      <translation>The task calibration factor must be positive and finite</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="63" />
+    </message>
+    <message>
+      <source>任务标定系数与 WAV 对应列的标定系数不一致</source>
+      <translation>The task calibration factor differs from the corresponding WAV channel</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="66" />
+    </message>
+    <message>
+      <source>任务和 WAV 均未提供该通道的有效声压标定系数</source>
+      <translation>No valid sound pressure calibration factor for this channel in the task or WAV file</translation>
+      <location filename="../../../base/analysis/wav_input.py" line="72" />
+    </message>
   </context>
 </TS>

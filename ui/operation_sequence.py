@@ -51,7 +51,7 @@ from consts.running_consts import DEFAULT_DIR
 from ui.config_dialog_base import ConfigDialogBase
 from ui.config_delete_dialog import ConfigDeleteDialog
 from ui.dialog_enter_policy import install_dialog_enter_policy
-from ui.queue_display import is_default_queue_path
+from ui.queue_display import is_default_queue_path, queue_display_name
 from ui.acquisition_config_window import RecordConfigWindow
 
 from ui.ui_analysis_config.lp_config_dialog import LPConfigWindow
@@ -175,7 +175,7 @@ class AnalysisModelSelect(ConfigDialogBase):
                     if k == "using_config_path" or not isinstance(v, str):
                         continue
                     if queue_path_key(resolve_queue_path(v, directory), directory) == selected:
-                        return str(k)
+                        return queue_display_name(str(k), using_path)
             if using_path:
                 base = os.path.splitext(os.path.basename(using_path))[0]
                 return base or using_path
@@ -299,7 +299,7 @@ class AnalysisModelSelect(ConfigDialogBase):
                     if not self.confirm_shared_save(target_path, result):
                         return "cancelled"
             if changed and not LoadUiConfig.save_sequence_config_to_json(payload, target_path):
-                raise OSError("保存配置文件失败")
+                raise OSError(tr("保存配置文件失败"))
             if changed or explicit or target_path in self._pending_registration:
                 self._pending_registration.add(target_path)
                 self._register_saved_queue(target_path, activate_default=activate_default)
@@ -315,19 +315,24 @@ class AnalysisModelSelect(ConfigDialogBase):
 
     def _show_missing_queue_channels(self, missing_by_product, references):
         shared = len({ref.product_identity for ref in references}) > 1
-        prefix = "共用此队列的产品" if shared else "产品"
+        prefix = tr("共用此队列的产品") if shared else tr("产品")
         lines = []
         for product, channels in missing_by_product.items():
             for channel, stations in sorted(channels.items()):
-                where = f"的工位「{next(iter(stations))}」" if len(stations) == 1 else f"有 {len(stations)} 个工位"
-                lines.append(f"{prefix}「{product}」{where}缺少 CH{channel}。")
+                if len(stations) == 1:
+                    line = tr("{prefix}「{product}」的工位「{station}」缺少 CH{channel}。").format(
+                        prefix=prefix, product=product, station=next(iter(stations)), channel=channel)
+                else:
+                    line = tr("{prefix}「{product}」有 {count} 个工位缺少 CH{channel}。").format(
+                        prefix=prefix, product=product, count=len(stations), channel=channel)
+                lines.append(line)
         summary = lines[:3]
         if len(lines) > len(summary):
-            summary.append(f"另有 {len(lines) - len(summary)} 组通道冲突。")
+            summary.append(tr("另有 {count} 组通道冲突。").format(count=len(lines) - len(summary)))
         if shared:
-            hint = "请将队列「另存为」，再到「产品测试配置」中为需要更改的工况选择新队列。"
+            hint = tr("请将队列「另存为」，再到「产品测试配置」中为需要更改的工况选择新队列。")
         else:
-            hint = "请取消勾选缺少的通道，或先在「产品测试配置」中为相应工位添加通道。"
+            hint = tr("请取消勾选缺少的通道，或先在「产品测试配置」中为相应工位添加通道。")
         box = QMessageBox(QMessageBox.Warning, tr("测试队列未保存"), "", QMessageBox.Ok, self)
         box.setTextFormat(Qt.PlainText)
         box.setText("\n".join(summary))
@@ -375,7 +380,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             updated.setdefault("默认配置", stored_path)
             updated["using_config_path"] = stored_path
         if updated != registry and not LoadUiConfig.save_data_to_json(updated, registry_path):
-            raise OSError("队列已保存，但更新测试队列注册表失败")
+            raise OSError(tr("队列已保存，但更新测试队列注册表失败"))
         self._pending_registration.discard(target_path)
 
     def _resolve_unsaved_changes(self):
