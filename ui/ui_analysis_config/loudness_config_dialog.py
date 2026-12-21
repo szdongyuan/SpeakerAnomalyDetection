@@ -1,4 +1,6 @@
 import copy
+import math
+from decimal import Decimal
 from typing import List, Optional
 
 from PyQt5.QtGui import QIcon
@@ -348,10 +350,16 @@ class LoudnessConfigPanel(QWidget):
         reference.setCurrentIndex(max(0, reference.findData(selected)))
         mode.setCurrentIndex(0 if selected in SSTS_SPECIFIC_LOUDNESS_REF_LINES else 1)
         threshold = self.specific_exceedance_threshold_spin = DoubleSpinBox()
-        threshold.setDecimals(6)
-        threshold.setRange(0, 1000)
+        self._original_specific_limit = advanced.get("specific_loudness_exceedance_threshold_sone_per_bark", 0.0)
+        value = float(self._original_specific_limit or 0)
+        if not math.isfinite(value):
+            value = self._original_specific_limit = 0.0
+        # Expand only as needed to display an existing limit without rounding or clipping it.
+        threshold.setDecimals(max(6, -Decimal(str(value)).as_tuple().exponent))
+        threshold.setRange(0, max(1000, value))
         threshold.setSingleStep(.01)
-        threshold.setValue(float(advanced.get("specific_loudness_exceedance_threshold_sone_per_bark") or 0))
+        threshold.setValue(value)
+        self._initial_specific_limit_value = threshold.value()
         self.reference_label = Label(tr("参考曲线"))
         self.threshold_label = Label(tr("固定限值 (sone/Bark)"))
         for label, editor in ((Label(tr("限值方式")), mode), (self.reference_label, reference),
@@ -366,6 +374,11 @@ class LoudnessConfigPanel(QWidget):
         self.show_specific_exceedance_box.toggled.connect(self._sync_exceedance_controls)
         mode.currentIndexChanged.connect(self._sync_exceedance_controls)
         self._sync_exceedance_controls()
+
+    def _specific_limit_value(self):
+        # Return can emit valueChanged even when the user hasn't edited the number.
+        value = self.specific_exceedance_threshold_spin.value()
+        return self._original_specific_limit if value == self._initial_specific_limit_value else value
 
     def _sync_exceedance_controls(self, *_):
         use_reference = self.specific_exceedance_mode_combo.currentData() == "ref_line"
@@ -384,7 +397,7 @@ class LoudnessConfigPanel(QWidget):
         return {
             "specific_loudness_exceedance_ref_line": (
                 self.specific_exceedance_ref_combo.currentData() if use_reference else ""),
-            "specific_loudness_exceedance_threshold_sone_per_bark": self.specific_exceedance_threshold_spin.value(),
+            "specific_loudness_exceedance_threshold_sone_per_bark": self._specific_limit_value(),
         }
 
     def _create_limit_group(self):
@@ -557,7 +570,7 @@ class LoudnessConfigPanel(QWidget):
     def validate_limits(self):
         if (not self.comparison_only and self.show_specific_exceedance_box.isChecked()
                 and self.specific_exceedance_mode_combo.currentData() == "threshold"
-                and self.specific_exceedance_threshold_spin.value() <= 0):
+                and float(self._specific_limit_value() or 0) <= 0):
             MessageBox.warning(self, tr("提示"), tr("特征响度固定限值必须大于 0。"))
             return False
         if not self.limit_checked_box.isChecked():
