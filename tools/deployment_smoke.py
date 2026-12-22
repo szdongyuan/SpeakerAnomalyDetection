@@ -1,18 +1,194 @@
-"""Exercise a fresh frozen deployment in temporary storage without audio I/O."""
+"""Exercise a frozen deployment in temporary storage without audio hardware."""
 
-from contextlib import closing
+from contextlib import ExitStack, closing
 import importlib
 import json
+import logging
 import os
 from pathlib import Path
 import secrets
 import sqlite3
+import sys
 import tempfile
 import traceback
+import wave
+
+
+def _assert_ai_dialog(app, main, *, model_name="", model_path="", train_path="", evaluate_path=""):
+    from PyQt5.QtCore import QTimer
+    from PyQt5.QtWidgets import QDialog
+    from ui.custom_ui_widget.widgets import MessageBox
+
+    action = main.function_action_ai_training
+    assert action.isVisible() and action.isEnabled(), "AI training menu is unavailable"
+    dialogs = []
+    names = []
+    messages = []
+    qt_errors = []
+    timed_out = False
+
+    def close_active_modal():
+        dialog = app.activeModalWidget()
+        if dialog is not None and dialog not in dialogs:
+            dialogs.append(dialog)
+            names.append(dialog.objectName())
+            if isinstance(dialog, QDialog):
+                dialog.reject()
+            else:
+                dialog.close()
+
+    def stop_modal_loop():
+        nonlocal timed_out
+        timed_out = True
+        app.exit(1)
+
+    def record_message(box):
+        messages.append((box.windowTitle(), box.text()))
+        return MessageBox.Ok
+
+    def record_qt_error(_error_type, error, traceback_obj):
+        qt_errors.append(error.with_traceback(traceback_obj))
+
+    # The menu runs a nested event loop. Close each observed dialog once and
+    # bound the loop in case a dialog ignores rejection.
+    modal_poll = QTimer()
+    modal_poll.timeout.connect(close_active_modal)
+    deadline = QTimer()
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(stop_modal_loop)
+    original_hook = sys.excepthook
+    original_message_exec = MessageBox.exec_
+    sys.excepthook = record_qt_error
+    MessageBox.exec_ = record_message
+    try:
+        modal_poll.start(10)
+        deadline.start(5000)
+        action.trigger()
+    finally:
+        modal_poll.stop()
+        deadline.stop()
+        sys.excepthook = original_hook
+        MessageBox.exec_ = original_message_exec
+    if qt_errors:
+        raise qt_errors[0]
+
+    assert not timed_out, f"AI training modal did not close within 5 seconds. Observed modals: {names}"
+    assert not messages, f"AI training menu displayed unexpected messages: {messages}"
+    assert names == ["AiWindow"], f"AI training menu opened unexpected modal widgets: {names}"
+    dialog = dialogs[0]
+    combo = dialog.base_model.base_model_combobox
+    assert combo.currentText() == model_name, "AI model name was not restored"
+    assert (combo.currentIndex() >= 0) == bool(model_name), "Unexpected AI model selection state"
+    assert dialog.model_path == model_path, "AI model path was not restored"
+    assert dialog.train_dir_lineedit.text() == train_path, "Training directory was not restored"
+    assert dialog.evaluate_dir_lineedit.text() == evaluate_path, "Evaluation directory was not restored"
+    assert app.activeModalWidget() is None, "AI training left a modal window open"
+    assert main.isVisible() and main.isEnabled(), "AI dialog did not return control to the main window"
+
+
+def _assert_main_window_receives_event(app, main):
+    from PyQt5.QtCore import QEvent, QObject
+
+    event_type = QEvent.Type(QEvent.registerEventType())
+
+    class EventProbe(QObject):
+        received = False
+
+        def eventFilter(self, receiver, event):
+            if receiver is main and event.type() == event_type:
+                self.received = True
+            return False
+
+    probe = EventProbe()
+    main.installEventFilter(probe)
+    try:
+        app.postEvent(main, QEvent(event_type))
+        app.processEvents()
+        assert probe.received, "Main window did not receive a queued event after closing AI training"
+    finally:
+        main.removeEventFilter(probe)
+
+
+def _create_ai_model(data_root, model_path, model_name):
+    from base.model_config import init_model_from_config
+    from base.training_model_management import TrainingModelManagement
+    from consts import error_code
+
+    config_path = "configs/ai_model_config/deployment-smoke.yml"
+    config = [{
+        "module_name": "model",
+        "module_config": {
+            "model_name": "CNN1d",
+            "model_init_config": {
+                "input_len_1": 1,
+                "input_len_2": 1,
+                "layers_param": [
+                    {"layer_name": "Flatten"},
+                    {"layer_name": "Dense", "layer_kwargs": {"units": 2, "activation": "softmax"}},
+                ],
+            },
+        },
+    }]
+    # JSON is valid YAML and uses the same loader as deployed model configs.
+    (data_root / config_path).write_text(json.dumps(config), encoding="utf-8")
+    model = init_model_from_config(config_path=str(data_root / config_path)).model
+    model.optimizer.build(model.trainable_variables)
+    model.save(data_root / model_path)
+    code, message = TrainingModelManagement().register_new_model_info_to_db(
+        model_name=model_name, config_path=config_path, input_dim="(1, 1)", output_dim="2", model_path=model_path,
+    )
+    assert code == error_code.OK, message
+
+
+def _verify_ai_training(app, main, data_root, report):
+    from consts.model_consts import NEGATIVE_SAMPLE_LABEL, POSITIVE_SAMPLE_LABEL
+
+    preferences = data_root / "ui/ui_config"
+    model_path = "models/deployment-smoke.keras"
+    model_name = "Deployment smoke model"
+    train_path = "audio_data/smoke training"
+    evaluate_path = "audio_data/smoke evaluation"
+    saved_paths = {
+        preferences / "model_path.txt": model_path,
+        preferences / "train_data_path.txt": train_path,
+        preferences / "evaluate_data_path.txt": evaluate_path,
+    }
+    for path in saved_paths:
+        assert not path.exists(), f"Fresh deployment unexpectedly contains {path}"
+    _assert_ai_dialog(app, main)
+    for path in saved_paths:
+        assert not path.exists(), f"Opening AI training created {path}"
+    _assert_main_window_receives_event(app, main)
+    report["ai_training_fresh_deployment_verified"] = True
+
+    for directory in (train_path, evaluate_path):
+        for label in (POSITIVE_SAMPLE_LABEL, NEGATIVE_SAMPLE_LABEL):
+            sample_directory = data_root / directory / label
+            sample_directory.mkdir(parents=True)
+            with wave.open(str(sample_directory / "sample.wav"), "wb") as sample:
+                sample.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+                sample.writeframes(b"\x00\x00")
+    _create_ai_model(data_root, model_path, model_name)
+    original_preferences = {path: (value + "\r\n").encode("utf-8") for path, value in saved_paths.items()}
+    for path, contents in original_preferences.items():
+        path.write_bytes(contents)
+    _assert_ai_dialog(
+        app, main, model_name=model_name, model_path=(data_root / model_path).as_posix(),
+        train_path=(data_root / train_path).as_posix(), evaluate_path=(data_root / evaluate_path).as_posix(),
+    )
+    for path, contents in original_preferences.items():
+        assert path.read_bytes() == contents, f"Opening AI training changed {path}"
+    _assert_main_window_receives_event(app, main)
+    report["ai_training_existing_preferences_verified"] = True
 
 
 def run():
-    report = {"success": False, "audio_io": False}
+    report = {
+        "success": False,
+        "audio_io": False,
+        "ai_training_fresh_deployment_verified": False,
+        "ai_training_existing_preferences_verified": False,
+    }
     output = Path(os.environ.get("SPEAKER_SMOKE_REPORT", "deployment-smoke-report.json")).resolve()
     original = {key: os.environ.get(key) for key in ("SPEAKER_DATA_ROOT", "SPEAKER_USER_ROOT", "QT_QPA_PLATFORM")}
     try:
@@ -31,7 +207,9 @@ def run():
             font = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/simsun.ttc"
             if font.exists():
                 QFontDatabase.addApplicationFont(str(font))
-            with deployment_lock(paths):
+            with deployment_lock(paths), ExitStack() as cleanup:
+                # On Windows, logging handlers must release files before temporary data is removed.
+                cleanup.callback(logging.shutdown)
                 assert prepare(paths) == "needs_account"
                 password = secrets.token_urlsafe(24)
                 provision_administrator(paths, "deployment-smoke", password)
@@ -96,6 +274,8 @@ def run():
                 MessageBox.exec_ = lambda self: MessageBox.Ok
                 MainWindow._schedule_startup_device_recovery_if_needed = lambda self: None
                 main = MainWindow()
+                cleanup.callback(app.processEvents)
+                cleanup.callback(main.close)
                 assert main.sequence_window.sequence_config
                 from consts import ui_style_const
                 board = main.sequence_window.count_board
@@ -107,12 +287,8 @@ def run():
                 main.resize(1280, 800)
                 app.processEvents()
                 main.grab().save(str(output.with_suffix(".png")))
-                main.close()
-                app.processEvents()
-                report.update(success=True, initialized=True, existing_login_verified=True, main_window_initialized=True, missing_file_startup_verified=True)
-                # Logging handlers keep files open on Windows; close them before cleanup.
-                import logging
-                logging.shutdown()
+                _verify_ai_training(app, main, paths.data_root, report)
+        report.update(success=True, initialized=True, existing_login_verified=True, main_window_initialized=True, missing_file_startup_verified=True)
     except Exception:
         report["error"] = traceback.format_exc()
     finally:

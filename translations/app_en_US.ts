@@ -617,6 +617,8 @@ Restart now to apply the change?</translation></message>
     <message><source>数据库删除：0 条（数据库记录已保留）</source><translation>Database records deleted: 0 (all retained)</translation></message>
     <message><source>数据库快照写入失败，未删除任何音频或数据库记录。</source><translation>Database snapshot failed. No audio or records were deleted.</translation></message>
     <message><source>数据库记录删除失败</source><translation>Could not delete database records</translation></message>
+    <message><source>数据目录已失效，请重新选择。</source><translation>The data folder is unavailable. Select another folder.</translation></message>
+    <message><source>数据目录没有样本，请添加样本或重新选择目录。</source><translation>The data folder has no samples. Add samples or select another folder.</translation></message>
     <message><source>整体结果：</source><translation>Overall: </translation></message>
     <message><source>整体结果：{0}</source><translation>Overall: {0}</translation></message>
     <message><source>整体结果：仅对比（未启用阈值判定）</source><translation>Overall: comparison only (limits disabled)</translation></message>
@@ -640,12 +642,16 @@ Restart now to apply the change?</translation></message>
     <message><source>无效IP格式。</source><translation>Invalid IP address.</translation></message>
     <message><source>无效端口</source><translation>Invalid port</translation></message>
     <message><source>无法保存数据到文件，可能是文件被占用、保存目录不可达或权限不足。&#10;请检查保存目录或关闭相关文件后重试。</source><translation>Cannot write data. Check the destination and permissions or close the file, then retry.</translation></message>
+    <message><source>无法保存路径设置，请检查权限后重试。</source><translation>Cannot save the selected path. Check file permissions and try again.</translation></message>
     <message><source>无法判定</source><translation>Indeterminate</translation></message>
     <message><source>无法判定是否具备OK/NG输出能力</source><translation>Cannot determine OK/NG availability</translation></message>
+    <message><source>无法加载模型，请重新选择。</source><translation>Cannot load the model. Select it again or choose another model.</translation></message>
     <message><source>无法将数据同步到Excel文件，可能是文件被占用或权限不足。&#10;请关闭相关Excel文件后重试。</source><translation>Cannot sync to Excel. The file may be open or access may be restricted.&#10;Close the Excel file and try again.</translation></message>
     <message><source>无法解析行: </source><translation>Cannot parse row: </translation></message>
     <message><source>无法解析行: {0!r}</source><translation>Cannot parse row: {0!r}</translation></message>
+    <message><source>无法读取数据目录，请检查权限或重新选择。</source><translation>Cannot read the data folder. Check permissions or select another folder.</translation></message>
     <message><source>无法读取极性黄金样本，请检查文件</source><translation>Cannot read polarity reference. Check the file.</translation></message>
+    <message><source>无法读取路径设置，请重新选择。</source><translation>Cannot read the saved path. Select it again.</translation></message>
     <message><source>无激励信号</source><translation>No stimulus</translation></message>
     <message><source>无配置</source><translation>No configuration</translation></message>
     <message><source>日期</source><translation>Date</translation></message>
@@ -1070,7 +1076,9 @@ Restart now to apply the change?</translation></message>
     <message><source>请选择一个YML配置文件</source><translation>Select a YML file</translation></message>
     <message><source>请选择一个YML配置文件!</source><translation>Select a YML configuration file.</translation></message>
     <message><source>请选择一个模型配置！</source><translation>Select a model configuration.</translation></message>
+    <message><source>请选择包含 OK 和 NG 子目录的数据目录。</source><translation>Select a data folder containing OK and NG subfolders.</translation></message>
     <message><source>请选择可勾选列</source><translation>Select a column with checkboxes.</translation></message>
+    <message><source>请选择数据目录。</source><translation>Select a data folder.</translation></message>
     <message><source>请选择模型</source><translation>Select a model.</translation></message>
     <message><source>请选择模型保存路径</source><translation>Select a model location</translation></message>
     <message><source>请选择模型保存路径！</source><translation>Select a model destination.</translation></message>
