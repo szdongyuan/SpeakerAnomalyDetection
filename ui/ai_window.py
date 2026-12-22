@@ -1,9 +1,14 @@
-from base.language_manager import translate
-from consts.app_paths import resolve_data_path
+import locale
+from lzma import LZMAError
 import os
+from pathlib import Path
+from pickle import UnpicklingError
+from struct import error as StructError
 import sys
+from zipfile import BadZipFile
+from zlib import error as ZlibError
 
-from PyQt5.QtCore import QEventLoop, QThread, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QEventLoop, QIODevice, QSaveFile, QSignalBlocker, QThread, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
@@ -15,13 +20,17 @@ from PyQt5.QtWidgets import (
     QTextEdit,
 )
 
+from yaml import YAMLError
+
 from base.evaluate_model import evaluate, evaluate_with_data
 from base.file_ops import FileOps
+from base.language_manager import translate
 from base.log_manager import LogManager
 from base.model_config import init_model_from_config
 from base.training_model import train_with_dir, train_with_data, save_trained_model
 from base.training_model_management import TrainingModelManagement
 from consts import error_code, ui_style_const, model_consts
+from consts.app_paths import resolve_data_path
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import PushButton, GroupBox, Label, LineEdit, ComboBox, RadioButton, MessageBox
 from ui.model_manager_widget import ModelInfoList
@@ -30,18 +39,51 @@ from ui.ai_select_audio_data import SelectAudioDataView
 default_log = LogManager.set_log_handler("train")
 
 
-class AiWindow(QDialog):
+def _read_path_preference(owner, filename):
+    path = Path(DEFAULT_DIR) / "ui/ui_config" / filename
+    try:
+        value = path.read_text().strip()
+        if any(character in value for character in ("\x00", "\n", "\r")):
+            raise ValueError("Expected a single path")
+        return resolve_data_path(value, DEFAULT_DIR) if value else ""
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as exc:
+        owner.logger.error(f"Cannot read AI path preference {path}: {exc}")
+        MessageBox.warning(owner, translate("提示"), translate("无法读取路径设置，请重新选择。"))
+        return ""
 
+
+def _save_path_preference(owner, filename, value):
+    path = Path(DEFAULT_DIR) / "ui/ui_config" / filename
+    try:
+        content = value.encode(locale.getpreferredencoding(False))
+        FileOps.ensure_directory_exists(path)
+        output = QSaveFile(str(path))
+        if not output.open(QIODevice.WriteOnly):
+            raise OSError(output.errorString())
+        if output.write(content) != len(content):
+            output.cancelWriting()
+            raise OSError(output.errorString())
+        if not output.commit():
+            raise OSError(output.errorString())
+    except (OSError, UnicodeEncodeError) as exc:
+        owner.logger.error(f"Cannot save AI path preference {path}: {exc}")
+        MessageBox.warning(owner, translate("保存失败"), translate("无法保存路径设置，请检查权限后重试。"))
+        return False
+    return True
+
+
+class AiWindow(QDialog):
     def __init__(self, logger=default_log):
         """
         Initialization function, responsible for setting up training and testing directories,
         loading the model path, initializing the UI, and setting up the thread.
         """
         super().__init__()
-        self.train_dir = self.load_default_train_test_path("train")
-        self.test_dir = self.load_default_train_test_path("evaluate")
-        self.model_path = self.load_model_path_from_config()
         self.logger = logger
+        self.train_dir = _read_path_preference(self, "train_data_path.txt")
+        self.test_dir = _read_path_preference(self, "evaluate_data_path.txt")
 
         self.train_audio_data = dict()
         self.train_model_with_dir: bool = True
@@ -70,17 +112,21 @@ class AiWindow(QDialog):
         window_width = ui_style_const.scale_size_px(730)
         self.setMinimumWidth(window_width)
 
-        base_model_wdiget = BaseModel(self.logger)
+        self.base_model = BaseModel(self.logger)
 
         train_group_box = self.create_train_group_box()
         evaluate_group_box = self.create_evaluate_group_box()
 
         btn_function_layout = QVBoxLayout()
-        btn_function_layout.addWidget(base_model_wdiget)
+        btn_function_layout.addWidget(self.base_model)
         btn_function_layout.addWidget(train_group_box)
         btn_function_layout.addWidget(evaluate_group_box)
 
         self.setLayout(btn_function_layout)
+
+    @property
+    def model_path(self):
+        return self.base_model.model_path
 
     def set_label_text(self, label, ok_num, ng_num):
         text = translate("当前选择：OK: %s, NG: %s， 总数：%s") % (ok_num, ng_num, ok_num + ng_num)
@@ -159,11 +205,7 @@ class AiWindow(QDialog):
             self.train_model_with_dir = True
             self.select_train_audio_data_btn.setDisabled(True)
             self.train_dir_lineedit.setDisabled(False)
-            ok_path = self.train_dir + "/OK"
-            ng_path = self.train_dir + "/NG"
-            ok_num = len([f for f in os.listdir(ok_path) if os.path.isfile(os.path.join(ok_path, f))])
-            ng_num = len([f for f in os.listdir(ng_path) if os.path.isfile(os.path.join(ng_path, f))])
-            self.set_label_text(self.train_select_data_label, ok_num, ng_num)
+            self.show_directory_status(self.train_select_data_label, self.train_dir)
 
     def trian_with_data_radio_btn_toggled(self):
         if self.sender().isChecked():
@@ -255,11 +297,7 @@ class AiWindow(QDialog):
             self.select_evaluate_audio_data_btn.setDisabled(True)
             self.evaluate_dir_lineedit.setDisabled(False)
             self.test_select_dir_btn.setDisabled(False)
-            ok_path = self.test_dir + "/OK"
-            ng_path = self.test_dir + "/NG"
-            ok_num = len([f for f in os.listdir(ok_path) if os.path.isfile(os.path.join(ok_path, f))])
-            ng_num = len([f for f in os.listdir(ng_path) if os.path.isfile(os.path.join(ng_path, f))])
-            self.set_label_text(self.test_select_data_label, ok_num, ng_num)
+            self.show_directory_status(self.test_select_data_label, self.test_dir)
 
     def evaluete_with_data_radio_btn_toggled(self):
         if self.sender().isChecked():
@@ -275,57 +313,62 @@ class AiWindow(QDialog):
         self.evaluate_dir_lineedit.setPlaceholderText(translate("请选择测试数据路径"))
         self.evaluate_dir_lineedit.setText(self.test_dir)
 
+    def inspect_directory(self, path):
+        if not path:
+            return None, translate("请选择数据目录。")
+
+        root = Path(resolve_data_path(path, DEFAULT_DIR))
+        counts = []
+        try:
+            if not root.is_dir():
+                return None, translate("数据目录已失效，请重新选择。")
+            for label in (model_consts.POSITIVE_SAMPLE_LABEL, model_consts.NEGATIVE_SAMPLE_LABEL):
+                with os.scandir(root / label) as entries:
+                    counts.append(sum(entry.is_file() for entry in entries))
+        except (FileNotFoundError, NotADirectoryError):
+            return None, translate("请选择包含 OK 和 NG 子目录的数据目录。")
+        except OSError as exc:
+            self.logger.error(f"Cannot inspect AI sample directory {root}: {exc}")
+            return None, translate("无法读取数据目录，请检查权限或重新选择。")
+        return tuple(counts), ""
+
+    def show_directory_status(self, label, path):
+        counts, error = self.inspect_directory(path)
+        if error:
+            label.setText(error)
+        else:
+            self.set_label_text(label, *counts)
+        return counts, error
+
+    def select_directory(self, title, filename, path_edit, label):
+        path = QFileDialog.getExistingDirectory(self, title, DEFAULT_DIR + "audio_data")
+        if not path:
+            return None
+        counts, error = self.inspect_directory(path)
+        if error:
+            MessageBox.warning(self, translate("提示"), error)
+            return None
+        if not _save_path_preference(self, filename, path):
+            return None
+
+        path = resolve_data_path(path, DEFAULT_DIR)
+        path_edit.setText(path)
+        self.set_label_text(label, *counts)
+        return path
+
     def train_dir_btn_clicked(self):
-        """
-        This function is triggered when the 'Select Training Data Directory' button is clicked.
-        It opens a file dialog for the user to select a directory for training data.
-        If a directory is selected and confirmed by the user, the path is set as the training directory,
-        saved as the default training path, and displayed in the UI.
-        """
-        path = QFileDialog.getExistingDirectory(self, translate("选择训练数据目录"), DEFAULT_DIR + "audio_data")
-        if path:
+        path = self.select_directory(
+            translate("选择训练数据目录"), "train_data_path.txt", self.train_dir_lineedit, self.train_select_data_label,
+        )
+        if path is not None:
             self.train_dir = path
-            self.save_default_train_test_path(path, "train")
-            self.train_dir_lineedit.setText(path)
-            ok_path = self.train_dir + "/OK"
-            ng_path = self.train_dir + "/NG"
-            ok_num = len([f for f in os.listdir(ok_path) if os.path.isfile(os.path.join(ok_path, f))])
-            ng_num = len([f for f in os.listdir(ng_path) if os.path.isfile(os.path.join(ng_path, f))])
-            self.set_label_text(self.train_select_data_label, ok_num, ng_num)
 
     def evaluate_dir_btn_clicked(self):
-        """
-        This function is triggered when the evaluate directory button is clicked.
-
-        It opens a dialog for the user to select an evaluation data directory.
-        If a directory is selected, it updates the test directory path,
-        saves this path as the default evaluation path, and displays it in the UI.
-
-        Parameters:
-        - self: The instance of the class containing this method.
-        """
-        path = QFileDialog.getExistingDirectory(self, translate("选择评估数据目录"), DEFAULT_DIR + "audio_data")
-        if path:
+        path = self.select_directory(
+            translate("选择评估数据目录"), "evaluate_data_path.txt", self.evaluate_dir_lineedit, self.test_select_data_label,
+        )
+        if path is not None:
             self.test_dir = path
-            self.save_default_train_test_path(path, "evaluate")
-            self.evaluate_dir_lineedit.setText(path)
-            ok_path = self.test_dir + "/OK"
-            ng_path = self.test_dir + "/NG"
-            ok_num = len([f for f in os.listdir(ok_path) if os.path.isfile(os.path.join(ok_path, f))])
-            ng_num = len([f for f in os.listdir(ng_path) if os.path.isfile(os.path.join(ng_path, f))])
-            self.set_label_text(self.test_select_data_label, ok_num, ng_num)
-
-    @staticmethod
-    def get_model_info(model_path, logger: LogManager):
-        base_file = os.path.basename(model_path)
-        selected_model = base_file.split(".")[0]
-        query_code, query_result = TrainingModelManagement().get_model_path_from_db(selected_model)
-        if query_code == error_code.OK:
-            _, config_path = query_result[0]
-            return error_code.OK, config_path
-        else:
-            logger.error(f"Failed to get the model {selected_model} information.")
-            return error_code.INVALID_QUERY, "Failed to get the model information."
 
     @staticmethod
     def on_update_text(text, process_edit: QTextEdit):
@@ -344,149 +387,77 @@ class AiWindow(QDialog):
         process_edit.model_structure_texteditor.setTextCursor(cursor)
         process_edit.model_structure_texteditor.ensureCursorVisible()
 
+    def validate_dataset(self, directory, selection, use_directory, label, selection_prompt):
+        if use_directory:
+            counts, message = self.show_directory_status(label, directory)
+            if counts and not sum(counts):
+                message = translate("数据目录没有样本，请添加样本或重新选择目录。")
+        else:
+            for path in selection:
+                if not path:
+                    continue
+                try:
+                    if Path(resolve_data_path(path, DEFAULT_DIR)).is_file():
+                        return True
+                except (OSError, ValueError) as exc:
+                    self.logger.error(f"Cannot inspect selected AI audio file {path}: {exc}")
+            message = selection_prompt
+        if message:
+            MessageBox.warning(self, translate("提示"), message)
+            return False
+        return True
+
     def train_or_evaluate_model(self, mode: str, action_str: str):
+        model_paths = self.base_model.current_model_paths()
+        if model_paths is None:
+            return
+        if mode == "train" and not self.validate_dataset(
+            self.train_dir, self.train_audio_data, self.train_model_with_dir,
+            self.train_select_data_label, translate("请选择训练数据"),
+        ):
+            return
+        if not self.validate_dataset(
+            self.test_dir, self.evaluate_audio_data, self.evaluate_model_with_dir,
+            self.test_select_data_label, translate("请选择评估数据"),
+        ):
+            return
+
+        model_path, config_path = model_paths
         process = Process_Widget()
-        code, result = self.get_model_info(self.model_path, self.logger)
-
-        if self.train_model_with_dir:
-            train_data = self.train_dir
-        else:
-            train_data = self.train_audio_data
-
-        if self.evaluate_model_with_dir:
-            test_data = self.test_dir
-        else:
-            test_data = self.evaluate_audio_data
-
-        if code != error_code.OK:
-            MessageBox.warning(self, translate("警告"), translate("模型不存在！"))
-        else:
-            self.train_btn.setEnabled(False)
-            self.evaluate_btn.setEnabled(False)
-            t = TrainEvaluateThread(
-                train_data=train_data,
-                test_data=test_data,
-                model_path=self.model_path,
-                config_path=result,
-                mode=mode,
-                trian_with_dir=self.train_model_with_dir,
-                test_with_dir=self.evaluate_model_with_dir,
-            )
-            process.current_thread = t
-            t.signalForText.connect(lambda text, process_edit=process: self.on_update_text(text, process_edit))
+        t = TrainEvaluateThread(
+            train_data=self.train_dir if self.train_model_with_dir else self.train_audio_data,
+            test_data=self.test_dir if self.evaluate_model_with_dir else self.evaluate_audio_data,
+            model_path=model_path,
+            config_path=config_path,
+            mode=mode,
+            trian_with_dir=self.train_model_with_dir,
+            test_with_dir=self.evaluate_model_with_dir,
+        )
+        process.current_thread = t
+        t.signalForText.connect(lambda text: self.on_update_text(text, process))
+        self.train_btn.setEnabled(False)
+        self.evaluate_btn.setEnabled(False)
+        previous_stdout = sys.stdout
+        try:
             sys.stdout = t
             print(action_str)
             t.start()
             process.show_widget()
-            if process.exec():
-                sys.stdout = sys.__stdout__
-                self.train_btn.setEnabled(True)
-                self.evaluate_btn.setEnabled(True)
+            process.exec()
+        finally:
+            sys.stdout = previous_stdout
+            self.train_btn.setEnabled(True)
+            self.evaluate_btn.setEnabled(True)
+
+        loop = QEventLoop()
+        QTimer.singleShot(2000, loop.quit)
+        loop.exec_()
 
     def train_btn_clicked(self):
-        """
-        This function is triggered when the train button is clicked.
-        It starts the model training process using a separate thread to avoid blocking the UI.
-        """
-        if self.train_model_with_dir is False:
-            if 0 == self.train_select_num[0] and 0 == self.train_select_num[1]:
-                MessageBox.warning(self, translate("提示"), translate("请选择训练数据"))
-                return
-        self.model_path = self.load_model_path_from_config()
-        try:
-            self.train_or_evaluate_model("train", "start training model...")
-        except Exception as e:
-            raise e
-
-        loop = QEventLoop()
-        QTimer.singleShot(2000, loop.quit)
-        loop.exec_()
+        self.train_or_evaluate_model("train", "start training model...")
 
     def evaluate_btn_clicked(self):
-        """
-        This function is triggered when the evaluate button is clicked to start model evaluation.
-
-        Parameters:
-        - self: The instance of the class containing this method. It should have the following attributes:
-            - train_dir (str): Directory for training data.
-            - test_dir (str): Directory for testing data.
-            - model_path (str): Path to the model file.
-        """
-        if self.evaluate_model_with_dir is False:
-            if 0 == self.test_select_num[0] and 0 == self.test_select_num[1]:
-                MessageBox.warning(self, translate("提示"), translate("请选择评估数据"))
-                return
-        self.model_path = self.load_model_path_from_config()
-        try:
-            self.train_or_evaluate_model("evaluate", "start evaluating model...")
-        except Exception as e:
-            raise e
-
-        loop = QEventLoop()
-        QTimer.singleShot(2000, loop.quit)
-        loop.exec_()
-
-    def closeEvent(self, event):
-        """Shuts down application on close."""
-        # Return stdout to defaults.
-        sys.stdout = sys.__stdout__
-        super().closeEvent(event)
-
-    @staticmethod
-    def load_model_path_from_config():
-        """
-        Load the model path from a configuration file.
-
-        This function reads the model path stored in a specified file and returns it.
-        It is a static method that can be called without instantiating the class.
-
-        Returns:
-        model_path (str): The model path stored in the configuration file.
-        """
-        file_path = DEFAULT_DIR + "ui/ui_config/model_path.txt"
-        with open(file_path, "r") as f:
-            model_path = resolve_data_path(f.read().strip(), DEFAULT_DIR)
-        return model_path
-
-    @staticmethod
-    def save_default_train_test_path(path, mode="train"):
-        """
-        Save the default train or test data path to the specified configuration file.
-
-        This function saves the data path based on the mode parameter (mode).
-        The configuration file is saved in the DEFAULT_DIR directory with the filename 'mode_data_path.txt',
-        where mode can be 'train' or 'test'.
-
-        Parameters:
-        - path (str): The data path to be saved.
-        - mode (str): Mode identifier, can be 'train' for training data path or 'test' for test data path. Default is 'train'.
-        """
-        file_path = DEFAULT_DIR + "ui/ui_config/%s_data_path.txt" % mode
-        FileOps.ensure_directory_exists(file_path)
-        with open(file_path, "w") as f:
-            f.write(path)
-
-    @staticmethod
-    def load_default_train_test_path(mode="train"):
-        """
-        Load the default train or test data path based on the mode.
-
-        This function reads a predefined path file to obtain the data path,
-        suitable for loading either training or testing data paths.
-
-        Parameters:
-        mode (str): A flag indicating whether to load the training or testing data path.
-                    Default is "train", which loads the training data path.
-
-        Returns:
-        str: The data path corresponding to the specified mode. If the path file does not exist, returns an empty string.
-        """
-        path_file = DEFAULT_DIR + "ui/ui_config/%s_data_path.txt" % mode
-        if not os.path.exists(path_file):
-            return ""
-        with open(path_file, "r") as f:
-            path = f.read()
-        return path
+        self.train_or_evaluate_model("evaluate", "start evaluating model...")
 
 
 class BaseModel(QWidget):
@@ -497,10 +468,8 @@ class BaseModel(QWidget):
         and finally calls the method to initialize the user interface.
         """
         super().__init__()
-        self.load_model = None
-        self.model_path = ""
         self.logger = logger
-        self.summary_text = None
+        self.clear_selection()
         self.init_ui()
 
     def init_ui(self):
@@ -516,17 +485,47 @@ class BaseModel(QWidget):
         base_model_layout.setContentsMargins(0, 0, 0, 0)
         self.setLayout(base_model_layout)
 
+    def clear_selection(self):
+        self.model_name = ""
+        self.model_path = ""
+        self.summary_text = None
+
     def update_base_model_combobox(self):
-        current_text = self.base_model_combobox.currentText()
-        self.base_model_combobox.clear()
-        self.load_model = self.load_model_name_from_db()
-        flag = False
-        for model_name in self.load_model:
-            self.base_model_combobox.addItem(model_name)
-            if model_name == current_text:
-                flag = True
-        if flag:
-            self.base_model_combobox.setCurrentText(current_text)
+        path = _read_path_preference(self, "model_path.txt")
+        combo = self.base_model_combobox
+        query_code, rows = TrainingModelManagement().get_all_model_info_from_db()
+        if query_code != error_code.OK:
+            rows = []
+
+        previous_name = self.model_name
+        self.clear_selection()
+        combo.setToolTip("")
+        with QSignalBlocker(combo):
+            combo.clear()
+            combo.addItems([row[0] for row in rows])
+            combo.setCurrentIndex(-1)
+            if path:
+                saved_path = Path(os.path.normpath(path))
+
+                def matches_saved_path(row):
+                    _, _, _, _, _, _, model = row
+                    return isinstance(model, str) and bool(model) and (
+                        Path(os.path.normpath(resolve_data_path(model, DEFAULT_DIR))) == saved_path
+                    )
+
+                # Aliases only recover paths without an exact registration.
+                exact_rows = [row for row in rows if matches_saved_path(row)]
+                candidates = sorted(exact_rows or rows, key=lambda row: row[0] != previous_name)
+                for name, _, _, _, _, config, model in candidates:
+                    paths = self.usable_model_paths(model, config, path)
+                    if paths is not None:
+                        if self.load_model_selection(name, *paths):
+                            combo.setCurrentText(name)
+                            return
+                        break
+                else:
+                    self.logger.error(f"Cannot restore a registered AI model from {path}")
+                combo.setToolTip(translate("模型不存在，请重新选择！"))
 
     def create_model_box(self):
         """
@@ -556,9 +555,9 @@ class BaseModel(QWidget):
         self.base_model_combobox = ComboBox(self)
         combobox_width = ui_style_const.scale_size_px(350)
         self.base_model_combobox.setMinimumWidth(combobox_width)
+        self.base_model_combobox.setPlaceholderText(translate("请选择模型"))
         self.update_base_model_combobox()
         self.base_model_combobox.currentIndexChanged.connect(self.combobox_clicked)
-        self.set_default_model()
 
         model_structure_btn = PushButton(translate(" 模型结构 "))
         model_structure_btn.clicked.connect(self.on_model_structure_btn_clicked)
@@ -594,125 +593,98 @@ class BaseModel(QWidget):
         model_info_list = ModelInfoList(self.logger)
         model_info_list.exec()
         self.update_base_model_combobox()
-        self.set_default_model()
 
-    def combobox_clicked(self):
-        """
-        This method is triggered when the combo box is clicked.
+    def combobox_clicked(self, index):
+        if index < 0:
+            return
 
-        It updates the displayed model structure summary based on the user's selection in the combo box.
-        If no model is selected or if the model fails to load, it hides or clears the text edit widget accordingly.
-        """
-        self.summary_text = None
-        selected_model = self.base_model_combobox.currentText()
-        if selected_model:
-            model = self.load_model_structure(selected_model)
-            self.save_model_path_to_config()
-            if model is not None:
-                model_summary = []
-                model.model.summary(print_fn=lambda x: model_summary.append(x))
-                self.summary_text = "\n".join(model_summary)
+        combo = self.base_model_combobox
+        name = combo.itemText(index)
+        paths = self.available_model_paths(name)
+        if paths is not None and self.load_model_selection(name, *paths, save=True):
+            combo.setToolTip("")
+            return
+        if paths is None:
+            MessageBox.warning(self, translate("警告"), translate("模型不存在，请重新选择！"))
+        with QSignalBlocker(combo):
+            combo.setCurrentIndex(combo.findText(self.model_name))
 
-    def set_default_model(self):
-        """
-            Set the default model.
+    def current_model_paths(self):
+        if not self.model_path:
+            MessageBox.warning(self, translate("提示"), translate("请选择模型"))
+            return None
+        combo = self.base_model_combobox
+        paths = self.available_model_paths(self.model_name, self.model_path)
+        if paths is None:
+            self.clear_selection()
+            with QSignalBlocker(combo):
+                combo.setCurrentIndex(-1)
+            MessageBox.warning(self, translate("警告"), translate("模型不存在，请重新选择！"))
+        return paths
 
-            This method is used to load and set the default model for the system. It first attempts to retrieve the path
-        of the default model.
-            If the path exists, it extracts the model file name, removes the file extension to get the pure model name,
-        and checks if this name is in the list of loaded models.
-            If a match is found, it selects the default model in the combo box on the interface and triggers the combo
-        box click event to apply the corresponding settings.
-        """
-        default_model_path = self.load_default_model_path()
-        if default_model_path:
-            default_model_name = os.path.basename(default_model_path)
-            default_model_name = os.path.splitext(default_model_name)[0]
-            if default_model_name in self.load_model:
-                default_index = self.load_model.index(default_model_name)
-                self.base_model_combobox.setCurrentIndex(default_index)
-            self.combobox_clicked()
+    def available_model_paths(self, name, expected_model_path=None):
+        query_code, rows = TrainingModelManagement().get_model_path_from_db(name)
+        if query_code != error_code.OK or not rows:
+            self.logger.error(f"Cannot find registered AI model {name}: {rows}")
+            return None
+        model, config = rows[0]
+        paths = self.usable_model_paths(model, config, expected_model_path)
+        if paths is None:
+            self.logger.error(
+                f"AI model {name} is unavailable: model={model}, config={config}, expected={expected_model_path}"
+            )
+        return paths
 
-    @staticmethod
-    def load_default_model_path():
-        """
-        Load the default model path from a configuration file.
-
-        This function reads the model path stored in a specified file and returns it.
-        If the file does not exist, is empty, or an exception occurs during reading,
-        the function returns an empty string. This ensures that the program does not
-        raise an error when there is no valid path.
-
-        Returns:
-            str: The default model path or an empty string if the file is missing or empty.
-        """
-        file_path = DEFAULT_DIR + "ui/ui_config/model_path.txt"
-        if not os.path.exists(file_path) or os.path.getsize(file_path) == 0:
-            return ""
+    def usable_model_paths(self, model, config, expected_model_path=None):
+        if not isinstance(model, str) or not model or not isinstance(config, str) or not config:
+            return None
+        model_path = resolve_data_path(model, DEFAULT_DIR)
+        config_path = resolve_data_path(config, DEFAULT_DIR)
         try:
-            with open(file_path, "r") as f:
-                model_path = f.read().strip()
-                return model_path
-        except Exception as e:
-            return ""
+            if not Path(model_path).is_file():
+                return None
+            if expected_model_path and not Path(model_path).samefile(expected_model_path):
+                return None
+            if Path(config_path).is_file():
+                return expected_model_path or model_path, config_path
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except (OSError, ValueError) as exc:
+            self.logger.error(f"Cannot inspect model {model_path} or configuration {config_path}: {exc}")
+        return None
 
-    @staticmethod
-    def load_model_name_from_db():
-        """
-        Load a list of model names from the database.
+    def load_model_selection(self, name, model_path, config_path, save=False):
+        try:
+            model = init_model_from_config(config_path=config_path)
+            model.load_model(model_path)
+        except (
+            OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, YAMLError,
+            BadZipFile, EOFError, UnpicklingError, StructError, ZlibError, LZMAError,
+        ) as exc:
+            self.logger.error(f"Cannot load AI model {name} from {model_path} with configuration {config_path}: {exc}")
+            MessageBox.warning(self, translate("警告"), translate("无法加载模型，请重新选择。"))
+            return False
 
-        This method queries the database for all model names and constructs a list containing these names.
-        If the query is successful, it iterates through the query results and appends each model name to the list.
+        lines = []
+        summary = getattr(getattr(model, "model", None), "summary", None)
+        if callable(summary):
+            summary(print_fn=lines.append)
 
-        Returns:
-            list: A list of model names.
-        """
-        model_list = []
-        query_code, query_result = TrainingModelManagement().get_all_model_name_from_db()
-        if query_code == error_code.OK:
-            for idx, name in enumerate(query_result):
-                query_result_idx = query_result[idx]
-                model_list.append(query_result_idx[0])
-        return model_list
+        if save:
+            # Keep the registered path so a junction cannot change which configuration is restored.
+            registered_path = Path(os.path.normpath(model_path))
+            try:
+                value = registered_path.relative_to(Path(os.path.normpath(DEFAULT_DIR)))
+            except ValueError:
+                value = registered_path
+            if not _save_path_preference(self, "model_path.txt", value.as_posix()):
+                return False
+            model_path = registered_path.as_posix()
 
-    def load_model_structure(self, selected_model):
-        """
-        Load the structure of the selected model.
-
-        This function retrieves the model path from the database based on the selected model name,
-        initializes the model using the configuration file, and loads the model.
-
-        Parameters:
-        selected_model (str): The name of the selected model.
-
-        Returns:
-        model: If the model is successfully loaded, returns the model object; otherwise, returns None.
-        """
-        query_code, query_result = TrainingModelManagement().get_model_path_from_db(selected_model)
-        model = None
-        if query_code == error_code.OK:
-            self.model_path, config_path = query_result[0]
-            self.model_path = resolve_data_path(self.model_path, DEFAULT_DIR)
-            really_config_path = resolve_data_path(config_path, DEFAULT_DIR)
-            kwargs = {"config_path": really_config_path}
-            model = init_model_from_config(**kwargs)
-            model.load_model(self.model_path)
-        return model
-
-    def save_model_path_to_config(self):
-        """
-           Save the model path to the configuration file.
-
-           This method saves the model path (self.model_path) of the current instance to a specific configuration file.
-           It first ensures that the save directory exists, creating it if necessary, and then writes the model path to
-        a text file within that directory.
-        """
-        dir_path = DEFAULT_DIR + "ui/ui_config"
-        file_path = dir_path + "/" + "model_path.txt"
-        FileOps.ensure_directory_exists(file_path)
-        with open(file_path, "w") as f:
-            model_path = FileOps.get_relative_path(self.model_path, DEFAULT_DIR)
-            f.write(model_path)
+        self.model_name = name
+        self.model_path = model_path
+        self.summary_text = "\n".join(lines) if lines else None
+        return True
 
 
 class TrainEvaluateThread(QThread):
