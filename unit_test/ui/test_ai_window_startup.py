@@ -69,7 +69,11 @@ def dialog(app, tmp_path, monkeypatch):
     monkeypatch.setattr(ai_window, "TrainingModelManagement", ModelRegistry)
     monkeypatch.setattr(ai_window, "init_model_from_config", lambda **kwargs: TestModel())
     monkeypatch.setattr(ai_window, "TrainEvaluateThread", TestWorker)
-    monkeypatch.setattr(ai_window, "Process_Widget", lambda: SimpleNamespace(show_widget=lambda: None, exec=lambda: True))
+    monkeypatch.setattr(
+        ai_window,
+        "Process_Widget",
+        lambda parent: SimpleNamespace(show_widget=lambda: None, exec=lambda: True, deleteLater=lambda: None),
+    )
     monkeypatch.setattr(ai_window, "MessageBox", SimpleNamespace(warning=lambda _, title, text: warnings.append(text)))
     monkeypatch.setattr(ai_window, "QEventLoop", lambda: SimpleNamespace(exec_=lambda: None, quit=lambda: None))
 
@@ -167,6 +171,31 @@ def test_restores_saved_paths_without_rewriting_preferences(dialog, absolute_mod
     assert dialog.started[0]["model_path"] == model.as_posix()
     assert dialog.started[0]["train_data"] == train.as_posix()
     assert dialog.started[0]["test_data"] == test.as_posix()
+
+
+def test_progress_window_failure_restores_output(dialog, monkeypatch):
+    dialog.add_model("selected")
+    (dialog.prefs / "model_path.txt").write_text("models/selected.keras")
+    sample_directory(dialog.root, "evaluation")
+    (dialog.prefs / "evaluate_data_path.txt").write_text("evaluation")
+    window = dialog.open()
+    original_stdout = sys.stdout
+
+    def create_progress_window(parent):
+        assert parent is window
+
+        def run_progress_window():
+            assert sys.stdout is not original_stdout
+            raise RuntimeError("Could not open the progress window")
+
+        return SimpleNamespace(show_widget=lambda: None, exec=run_progress_window)
+
+    monkeypatch.setattr(dialog.module, "Process_Widget", create_progress_window)
+    with pytest.raises(RuntimeError, match="Could not open the progress window"):
+        window.evaluate_btn_clicked()
+    assert sys.stdout is original_stdout
+    assert window.train_btn.isEnabled()
+    assert window.evaluate_btn.isEnabled()
 
 
 @pytest.mark.parametrize("removed", ["model", "config", "registration"])
