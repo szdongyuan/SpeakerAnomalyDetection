@@ -1,3 +1,4 @@
+from contextlib import redirect_stdout
 import locale
 from lzma import LZMAError
 import os
@@ -423,7 +424,7 @@ class AiWindow(QDialog):
             return
 
         model_path, config_path = model_paths
-        process = Process_Widget()
+        process = Process_Widget(parent=self)
         t = TrainEvaluateThread(
             train_data=self.train_dir if self.train_model_with_dir else self.train_audio_data,
             test_data=self.test_dir if self.evaluate_model_with_dir else self.evaluate_audio_data,
@@ -435,23 +436,16 @@ class AiWindow(QDialog):
         )
         process.current_thread = t
         t.signalForText.connect(lambda text: self.on_update_text(text, process))
-        self.train_btn.setEnabled(False)
-        self.evaluate_btn.setEnabled(False)
-        previous_stdout = sys.stdout
-        try:
-            sys.stdout = t
+        with redirect_stdout(t):
             print(action_str)
             t.start()
             process.show_widget()
             process.exec()
-        finally:
-            sys.stdout = previous_stdout
-            self.train_btn.setEnabled(True)
-            self.evaluate_btn.setEnabled(True)
 
         loop = QEventLoop()
         QTimer.singleShot(2000, loop.quit)
         loop.exec_()
+        process.deleteLater()
 
     def train_btn_clicked(self):
         self.train_or_evaluate_model("train", "start training model...")
@@ -812,8 +806,8 @@ class AiBrainModelStructure(QDialog):
 
 
 class Process_Widget(QDialog):
-    def __init__(self, thread: TrainEvaluateThread = None):
-        super().__init__()
+    def __init__(self, thread: TrainEvaluateThread = None, parent=None):
+        super().__init__(parent)
 
         self.model_structure_texteditor = QTextEdit()
         self.current_thread = thread
