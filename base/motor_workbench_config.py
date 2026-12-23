@@ -1,4 +1,5 @@
 """Manage the source identity of successfully loaded workbench configurations."""
+import logging
 from pathlib import Path
 from base import workbench_configuration_loader as loader
 from consts.running_consts import DEFAULT_DIR, PRODUCT_TEST_PROGRAM_REGISTRY_PATH, SEQUENCE_CONFIG_REGISTRY_PATH
@@ -21,6 +22,15 @@ class MotorWorkbenchConfigRepository:
     @property
     def source_identity(self):
         return self._source_identity
+
+    def load_waveform_colors(self):
+        """Allow history review even without an active product or a usable layout."""
+        try:
+            layout = loader._load_plot_layout(self._plot_layout_path)
+        except loader.WorkbenchConfigurationError as exc:
+            logging.getLogger("core").warning("Using default waveform colors: %s", exc)
+            return None
+        return layout.waveform_channel_colors if layout is not None else None
 
     def load_product_catalog(self) -> tuple[tuple[str, str], ...]:
         registry = loader._read_product_registry(self._program_registry_path)

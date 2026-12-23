@@ -6,6 +6,7 @@ import numpy as np
 import soundfile as sf
 from PyQt5.QtCore import QObject, Qt, QThreadPool, pyqtSignal
 
+from base.recorded_waveform import read_waveform_samples, waveform_columns
 from ui.sequence.record_analysis_results import RecordAnalysisChannelResult
 
 
@@ -39,18 +40,17 @@ class RecordWaveform:
     samples: np.ndarray
     indices: tuple
     channels: tuple
+    units: tuple = ()
 
 
 def read_waveform(reference):
-    samples, rate = sf.read(reference.wav_path, dtype='float32', always_2d=True)
-    if not len(samples) or not np.isfinite(samples).all():
-        raise ValueError('录音为空或包含无效采样值')
-    if samples.shape[1] != len(reference.channels):
-        raise ValueError('录音通道数与记录不一致')
+    columns = waveform_columns(reference.wav_path, reference.channels)
+    samples, rate = read_waveform_samples(reference.wav_path, columns)
     channels = tuple(RecordAnalysisChannelResult(i, i + 1, ch.channel_name, '')
                      for i, ch in enumerate(reference.channels))
     return RecordWaveform(rate, np.arange(len(samples)) / rate, samples,
-                          tuple(m4_indices(column) for column in samples.T), channels)
+                          tuple(m4_indices(column) for column in samples.T), channels,
+                          tuple(column.unit for column in columns))
 
 
 class WaveformReader(QObject):

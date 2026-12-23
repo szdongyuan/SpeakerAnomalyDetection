@@ -166,7 +166,7 @@ class SegmentSummaryTable(QTableWidget):
 class ArchiveAudioAnalysisDialog(ConfigDialogBase):
     _MAX_SCALAR_HEIGHT = 100
 
-    def __init__(self, wav_path, parent=None):
+    def __init__(self, wav_path, parent=None, *, waveform_colors=None):
         super().__init__(parent)
         self.wav_path = str(wav_path)
         self.results = None
@@ -192,11 +192,11 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.resize(960, 680)
         screen = self.screen().availableGeometry()
         self.resize(min(self.width(), screen.width() - 40), min(self.height(), screen.height() - 60))
-        self._build_ui()
+        self._build_ui(waveform_colors)
         install_dialog_enter_policy(self, None)
         QTimer.singleShot(0, self._discover)
 
-    def _build_ui(self):
+    def _build_ui(self, waveform_colors):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
@@ -235,7 +235,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.image_view = AnalysisImageView()
         self.stack.addWidget(self.status_label)
         self.stack.addWidget(self.image_view)
-        self.plot_view = SavedAnalysisPlotView()
+        self.plot_view = SavedAnalysisPlotView(waveform_colors=waveform_colors)
         self.stack.addWidget(self.plot_view)
         self.ai_page = QWidget()
         ai_layout = QVBoxLayout(self.ai_page)
@@ -364,6 +364,13 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             for item in result.items:
                 self.item_combo.addItem(saved_item_name(item.name, item.analysis_type), item)
             self.item_combo.blockSignals(False)
+            if result.items[0].waveform is not None:
+                # With only waveforms available, wait for an explicit choice before decoding.
+                self.item_combo.setPlaceholderText(tr("请选择波形"))
+                self.item_combo.setCurrentIndex(-1)
+                self.item_combo.setEnabled(True)
+                self._show_status(tr("请选择波形"))
+                return
             self.item_combo.setEnabled(len(result.items) > 1)
             self._item_changed()
         elif kind == "selection":
@@ -428,7 +435,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         artifacts = tuple(a for a in item.artifacts if not a.channel_id or a.channel_id == channel)
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
-        if artifacts:
+        if item.waveform:
+            self.source_combo.addItem(tr("时域波形"), "wav")
+        elif artifacts:
             self.source_combo.addItem(tr("CSV 结果"), "csv")
         if self.images:
             self.source_combo.addItem(tr("历史图片"), "image")
@@ -440,7 +449,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self._update_navigation()
         self.source_label.hide()
         self._show_status(tr("正在加载…"))
-        if artifacts:
+        if artifacts or item.waveform:
             self.source_combo.setEnabled(False)
             self._request("selection", (item, channel))
         else:
@@ -469,7 +478,8 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.stack.setCurrentWidget(self.ai_page)
             return
         if self._selection is not None and self._selection.curves:
-            if self.item_combo.currentData().analysis_type == "VIBRATION_RMS":
+            if self.item_combo.currentData().analysis_type == "VIBRATION_RMS" or (
+                    self.item_combo.currentData().waveform and self.scalars):
                 self.source_label.setText(f"{tr('振动时域波形')} · {tr('整条录音')}")
                 self.source_label.show()
             if self.plot_view.result is not self._selection:
@@ -477,10 +487,12 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.image_view.clear_image()
             self.stack.setCurrentWidget(self.plot_view)
             self.restore_button.show()
-            self.limits_check.show()
+            self.limits_check.setVisible(self.item_combo.currentData().waveform is None)
             self.limits_check.setEnabled(bool(self.plot_view.limit_items))
         else:
             fallback = tr("未保存可用曲线，请查看读取提示") if self.scalar_issues else tr("未保存曲线")
+            if self.item_combo.currentData().waveform:
+                fallback = tr("无法显示波形")
             self._show_status(saved_message(self._selection_error) or fallback)
 
     @staticmethod

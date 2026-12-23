@@ -113,9 +113,9 @@ class RecordAnalysisCoordinator:
             session.connections.append((signal, callback))
         dialog.show_record(record)
         dialog.show()
+        if reference is not None:
+            presenter.enable_waveform(lambda: self._load_waveform(session_id), reference.channels)
         self._submit_view(session)
-        if reference is not None and session_id in self._sessions:
-            presenter.enable_waveform(lambda: self._load_waveform(session_id))
         return dialog
 
     def _acquire_file(self, session):

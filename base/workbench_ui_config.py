@@ -26,9 +26,13 @@ class WorkbenchPlotLayout(_SnapshotValue):
     columns: int
     cells: tuple[tuple[WorkbenchPlotCell, ...], ...]
     column_source: str = 'fixed'
+    waveform_channel_colors: Mapping[int, str] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "cells", tuple(tuple(row) for row in self.cells))
+        object.__setattr__(self, "waveform_channel_colors", _freeze_config(
+            self.waveform_channel_colors, "waveform_channel_colors",
+        ))
 
 
 @dataclass(frozen=True, eq=False)

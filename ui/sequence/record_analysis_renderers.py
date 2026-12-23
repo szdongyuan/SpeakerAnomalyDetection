@@ -2,6 +2,7 @@
 
 from ui.i18n import tr
 from ui.i18n.analysis_results import analysis_detail
+from ui.i18n.display import analysis_item_name
 from ui.appearance.typography import font_family, font_pixels
 from numbers import Real
 import re
@@ -12,7 +13,9 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from base.analysis_curve_style import resolve_channel_styles, resolve_curve_colors, show_threshold_lines
+from base.analysis_curve_style import (
+    resolve_channel_styles, resolve_curve_colors, show_threshold_lines, wav_channel_color,
+)
 from base.analysis_display_format import format_analysis_measurement
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.ai.result_summary import prediction_detail
@@ -43,6 +46,8 @@ class RecordAnalysisContent(QWidget):
         self.legends, self.title_labels = [], []
         self.summary_labels, self.card_labels, self.diagnostics = [], [], []
         self.judgement_cells = {}
+        self.summary_table = None
+        self.pending_rms = None
         self.display_units = {}
         self._connections = []
         self.disposed = False
@@ -59,10 +64,18 @@ class RecordAnalysisContent(QWidget):
         return '\n'.join(label.text() for label in self.diagnostics)
 
     def show_channel_summary(self, rows):
+        if self.summary_table is not None:
+            self.content_layout.removeWidget(self.summary_table)
+            self.summary_table.hide()
+            self.summary_table.deleteLater()
+            self.summary_table = None
+            self.summary_labels.clear()
+            self.judgement_cells.clear()
         columns = list(dict.fromkeys(key for _, values in rows for key in values))
         if not columns:
             return
         table = QWidget()
+        self.summary_table = table
         table.setObjectName('channelSummary')
         table.setStyleSheet(
             'QWidget#channelSummary QLabel { padding:3px 8px; color:#293b4d; }'
@@ -202,21 +215,27 @@ def _bind_curve_sampling(content, widget, curves):
     refresh()
 
 
-def render_waveform(waveform, channel_index):
-    numbers = tuple(ch.wav_channel for ch in waveform.channels)
+def render_waveform(waveform, channels, channel_index, *, waveform_colors=None):
+    numbers = tuple(ch.wav_channel for ch in channels)
     content = RecordAnalysisContent(numbers)
-    panel = RecordAnalysisPanel('waveform', 'curve', 's', '幅值')
+    selected = channels[0].channel_index if channel_index is None else channel_index
+    unit = waveform.units[selected] if waveform.units else '幅值'
+    if unit == 'V':
+        content.diagnostics.append(content.label(tr('未配置灵敏度')))
+        return content
+    panel = RecordAnalysisPanel('waveform', 'curve', 's', unit,
+                                y_label=tr('数字幅值') if unit == 'FS' else '')
     content.display_units[id(panel)] = panel.y_unit
     widget = _plot(content, panel)
     widget.setMaximumHeight(480)
     plot = widget.getPlotItem()
-    styles = resolve_channel_styles({}, numbers)
     entries = []
-    for index, number in enumerate(numbers):
+    for channel in channels:
+        index, number = channel.channel_index, channel.wav_channel
         if channel_index is not None and index != channel_index:
             continue
         label = f'CH{number}'
-        pen = pg.mkPen(styles[number].color, width=1)
+        pen = pg.mkPen(wav_channel_color(number, waveform_colors), width=1)
         entries.append((label, pen))
         curve = renderers.draw_curve(
             plot, waveform.times, waveform.samples[:, index], name=label, pen=pen,
@@ -306,9 +325,8 @@ class BandRenderer:
         plot.getAxis('bottom').setTicks([list(enumerate(panel.band_labels))])
         width = .7 / len(panels)
         colors = resolve_curve_colors(parameters)
-        normal_pen = renderers.analysis_curve_pen('curve', colors)
+        styles = resolve_channel_styles(parameters, content.channel_numbers, analysis_type='FBA')
         exceeded_pen = renderers.analysis_curve_pen('exceedance', colors)
-        normal = normal_pen.color()
         exceeded_color = exceeded_pen.color()
         limits_visible = show_threshold_lines(parameters)
         for index, current in enumerate(panels):
@@ -316,6 +334,8 @@ class BandRenderer:
             series = {raw.get('role', 'curve'): data for raw, data in zip(current.series, checked)}
             main = series['curve']
             channel = next(raw['wav_channel'] for raw in current.series if raw.get('role') == 'curve')
+            normal_pen = renderers.analysis_curve_pen('curve', dict(colors, main_curve_color=styles[channel].color))
+            normal = normal_pen.color()
             centers = positions - .35 + width * (index + .5)
             finite = np.isfinite(main['y'])
             exceeded = np.zeros(positions.size, dtype=bool)
@@ -467,6 +487,41 @@ def _threshold_values(kind, basis, unit):
 def _measurement_text(label, value, unit):
     measurement = f'{value} {unit}'.rstrip()
     return tr('{label}：{value}').format(label=tr(label), value=measurement)
+
+
+def update_rms_summary(content, keys, results, status):
+    """Refresh interval measurements without rebuilding or resetting the WAV plot."""
+    rows = []
+    for key in keys:
+        result = results.get(key)
+        if result is None:
+            continue
+        for channel in result.channels:
+            values = {('分析项', ''): analysis_item_name(key)}
+            metrics = channel.metrics or {}
+            start, end = metrics.get('analysis_start_time_sec'), metrics.get('analysis_end_time_sec')
+            if isinstance(start, Real) and isinstance(end, Real):
+                values['分析区间', 's'] = f'{start:g}–{end:g}'
+            if channel.judgement_status == 'completed' and channel.judgement_basis:
+                for label, value, unit in _threshold_values(
+                        'VIBRATION_RMS', channel.judgement_basis, metrics.get('unit', 'm/s²')):
+                    values[label, unit] = value
+            elif channel.summary_cards:
+                card = channel.summary_cards[0]
+                values[card['label'], card['unit']] = format_analysis_measurement(card['value'], 'VIBRATION_RMS')
+            if channel.diagnostic:
+                values['提示', ''] = analysis_detail(channel.diagnostic)
+            rows.append((channel, values))
+    content.show_channel_summary(rows)
+    if any(key not in results for key in keys):
+        message = ' · '.join(tr(text) for text in status if text)
+        if content.pending_rms is None:
+            content.pending_rms = content.label('')
+        content.pending_rms.setText(f'{tr("振动 RMS")} · {message}')
+    elif content.pending_rms is not None:
+        content.pending_rms.hide()
+        content.pending_rms.deleteLater()
+        content.pending_rms = None
 
 
 class RecordAnalysisRenderer:

@@ -72,7 +72,7 @@ class Dialog:
 
 
 class Presenter:
-    def enable_waveform(self, load):
+    def enable_waveform(self, load, channels):
         self.load_waveform = load
 
     def __init__(self):

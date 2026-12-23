@@ -109,7 +109,7 @@ def test_native_entry_routes_view_only_and_preserves_details_and_production(wav_
     assert view.parentWidget() is details and view.windowModality() == Qt.WindowModal
     assert QApplication.activeModalWidget() is view
     assert view.navigation.count() == 2 and view.navigation.currentRow() == 0
-    assert view.navigation.item(1).text() == '时域波形'
+    assert view.navigation.item(1).text() == '麦克风时域波形'
     assert len(s.service.submissions) == 2
     task = s.service.submissions[-1]["tasks"][0]
     assert task["persist_artifacts"] is False

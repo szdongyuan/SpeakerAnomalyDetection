@@ -5,6 +5,7 @@ from dataclasses import replace
 import math
 import re
 
+from base.analysis_curve_style import wav_channel_color
 from base.workbench_ui_config import WorkbenchPlotCell, WorkbenchPlotLayout
 
 
@@ -173,7 +174,26 @@ def _downsampling(data, field):
     return dict(data)
 
 
-def _cell(data, style, conditions, field):
+def parse_waveform_channel_colors(data):
+    """An absent palette preserves legacy local colors. An empty one uses shared defaults."""
+    if 'waveform_channel_colors' not in data:
+        return None
+    entries = data['waveform_channel_colors']
+    if not isinstance(entries, dict):
+        raise ValueError('waveform_channel_colors: 必须是对象')
+    colors = {}
+    for key, color in entries.items():
+        if key == '_comment':
+            _text(color, 'waveform_channel_colors._comment')
+            continue
+        if not isinstance(key, str) or not re.fullmatch(r'[1-9][0-9]*', key):
+            raise ValueError(f'waveform_channel_colors.{key}: 通道号必须是从 1 开始的正整数')
+        _color(color, f'waveform_channel_colors.{key}')
+        colors[int(key)] = color.upper()
+    return colors
+
+
+def _cell(data, style, conditions, field, waveform_colors):
     _object(data, field, CELL_FIELDS,
             CELL_FIELDS - {"plot_style", "condition_display", "display_downsampling", "spectrogram", "value_unit", "data_source", "show_rms"})
     for key in ("title", "analysis_item_name"):
@@ -212,6 +232,13 @@ def _cell(data, style, conditions, field):
     waveform = source == "recording_waveform"
     if waveform != (data["analysis_type"] == "VIBRATION_WAVEFORM"):
         raise ValueError(f"{field}: recording_waveform requires VIBRATION_WAVEFORM")
+    if waveform and waveform_colors is not None:
+        # A global palette supersedes local colors, including defaults for omitted channels.
+        entries = {entry['wav_channel']: entry for entry in resolved_style['channel_curve_styles']}
+        resolved_style['channel_curve_styles'] = [
+            dict(entries.get(number, {}), wav_channel=number, curve_color=wav_channel_color(number, waveform_colors))
+            for number in sorted(entries.keys() | waveform_colors.keys())
+        ]
     if waveform:
         # Accept legacy layouts. Valid RMS results from the queue are always shown.
         if "show_rms" in data:
@@ -260,8 +287,10 @@ def parse_plot_templates(data):
     """Expand defaults -> named template -> position override into immutable cells."""
     if isinstance(data, dict) and 'schema_version' in data:
         return _parse_station_templates(data)
-    _object(data, "$", ("rows", "columns", "cells", "plot_templates", "default_plot_style", "default_condition_display"),
+    _object(data, "$", ("rows", "columns", "cells", "plot_templates", "default_plot_style",
+                        "default_condition_display", "waveform_channel_colors"),
             ("rows", "columns", "cells", "plot_templates"))
+    waveform_colors = parse_waveform_channel_colors(data)
     rows = _number(data["rows"], "rows", 1, integer=True)
     columns = _number(data["columns"], "columns", 1, integer=True)
     if rows > 3 or columns > 4:
@@ -277,7 +306,7 @@ def parse_plot_templates(data):
         raise ValueError("plot_templates: 必须包含至少一个模板")
     for name, template in templates.items():
         _text(name, "plot_templates key")
-        _cell(template, style, conditions, f"plot_templates.{name}")
+        _cell(template, style, conditions, f"plot_templates.{name}", waveform_colors)
     cell_rows = _array(data["cells"], "cells")
     if len(cell_rows) != rows:
         raise ValueError("cells: 行数与 rows 不一致")
@@ -299,22 +328,22 @@ def parse_plot_templates(data):
             template["plot_style"] = {
                 **templates[name].get("plot_style", {}), **overrides.get("plot_style", {}),
             }
-            resolved_row.append(_cell(template, style, conditions, field))
+            resolved_row.append(_cell(template, style, conditions, field, waveform_colors))
         resolved.append(tuple(resolved_row))
-    return WorkbenchPlotLayout(rows, columns, tuple(resolved))
+    return WorkbenchPlotLayout(rows, columns, tuple(resolved), waveform_channel_colors=waveform_colors)
 
 
 def _parse_station_templates(data):
     """V2 stores one cell per row; projection repeats it for actual stations."""
     fields = ('schema_version', 'column_source', 'row_templates', 'plot_templates',
-              'default_plot_style', 'default_condition_display')
+              'default_plot_style', 'default_condition_display', 'waveform_channel_colors')
     _object(data, '$', fields, fields[:4])
     if type(data['schema_version']) is not int or data['schema_version'] != 2:
         raise ValueError('schema_version: 仅支持版本 2')
     _choice(data['column_source'], ('product_stations',), 'column_source')
     rows = _array(data['row_templates'], 'row_templates')
     normalized = {key: value for key, value in data.items()
-                  if key in ('plot_templates', 'default_plot_style', 'default_condition_display')}
+                  if key in ('plot_templates', 'default_plot_style', 'default_condition_display', 'waveform_channel_colors')}
     normalized.update(rows=len(rows), columns=1, cells=[[row] for row in rows])
     # Reject competing threshold policies rather than silently ignoring them.
     styles = [('default_plot_style', data.get('default_plot_style', {}))]
