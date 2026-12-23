@@ -13,8 +13,8 @@ from librosa.core import spectrum
 from librosa.feature import spectral
 from librosa.sequence import dtw
 from pyqtgraph import mkPen
-from PyQt5.QtCore import Qt, QModelIndex, QTimer
-from PyQt5.QtGui import QTextCursor, QTextCharFormat, QColor, QFont
+from PyQt5.QtCore import QEvent, Qt, QModelIndex, QPointF, QRectF, QTimer
+from PyQt5.QtGui import QTextCursor, QTextCharFormat, QColor, QFont, QPainter, QPalette, QPicture
 from PyQt5.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QWidget,
     QTableWidgetItem,
     QHeaderView,
+    QLabel,
     QSplitter,
 )
 from scipy.signal import find_peaks
@@ -4500,12 +4501,186 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
 
     def __init__(self, title_name):
         super().__init__()
+        self._fba_tick_labels = []
+        self._fba_ticks_dirty = False
+        self._fba_tick_timer = QTimer(self)
+        self._fba_tick_timer.setSingleShot(True)
+        self._fba_tick_timer.timeout.connect(self._refresh_fba_view)
+        self._fba_hover_data = None
+        self._fba_pointer_pos = None
+        self._fba_viewport = self.analysis_plot.viewport()
+        self._fba_tooltip = QLabel(
+            self._fba_viewport,
+            Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus,
+        )
+        self._fba_tooltip.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._fba_tooltip.setAttribute(Qt.WA_ShowWithoutActivating)
+        self._fba_tooltip.setTextFormat(Qt.PlainText)
+        self._fba_tooltip.setWordWrap(True)
+        self._fba_tooltip.setForegroundRole(QPalette.ToolTipText)
+        self._fba_tooltip.setBackgroundRole(QPalette.ToolTipBase)
+        self._fba_tooltip.setAutoFillBackground(True)
+        self._fba_tooltip.setFrameShape(QLabel.Box)
+        self._fba_tooltip.setMargin(3)
+        self._fba_tooltip.hide()
+
+        view = self.analysis_plot.getViewBox()
+        self._fba_menu = view.getMenu(None)
+        self._fba_viewport.installEventFilter(self)
+        if self._fba_menu is not None:
+            self._fba_menu.installEventFilter(self)
+        view.sigResized.connect(self._queue_fba_axis_ticks)
+        view.sigXRangeChanged.connect(self._queue_fba_axis_ticks)
+        view.sigYRangeChanged.connect(self._queue_fba_hover)
+        self.analysis_plot.getAxis("bottom").geometryChanged.connect(self._queue_fba_axis_ticks)
+
         self.data_struct = DataDealStruct()
         self.v2pa_factor = None
         self.analysis_config = None
         self.result = {}
         self.title_name = title_name
         self.setWindowTitle(title_name)
+
+    def _queue_fba_axis_ticks(self, *_args):
+        self._fba_ticks_dirty = True
+        self._queue_fba_hover()
+
+    def _queue_fba_hover(self, *_args):
+        self._fba_tick_timer.start(0)
+
+    def _refresh_fba_view(self):
+        if self._fba_ticks_dirty:
+            self._fba_ticks_dirty = False
+            self._update_fba_axis_ticks()
+        self._update_fba_hover()
+
+    def _update_fba_axis_ticks(self):
+        axis = self.analysis_plot.getAxis("bottom")
+        view = self.analysis_plot.getViewBox()
+        candidates = []
+        if self._fba_tick_labels and view.width() > 0 and axis.width() > 0:
+            xmin, xmax = view.viewRange()[0]
+            picture = QPicture()
+            painter = QPainter(picture)
+            try:
+                tick_font = axis.style["tickFont"]
+                if tick_font is not None:
+                    painter.setFont(tick_font)
+                # Match AxisItem's text bounds, which can exceed the glyph advance.
+                bounds = QRectF(0, 0, 100, 100)
+                for index, label in enumerate(self._fba_tick_labels):
+                    if not xmin <= index <= xmax:
+                        continue
+                    center = axis.mapFromScene(view.mapViewToScene(QPointF(index, 0))).x()
+                    half_width = painter.boundingRect(bounds, Qt.AlignCenter, label).width() / 2
+                    left, right = center - half_width, center + half_width
+                    if 0 <= left and right <= axis.width():
+                        candidates.append((left, right, index, label))
+            finally:
+                painter.end()
+
+        candidates.sort(key=lambda candidate: candidate[0] + candidate[1])
+        ticks = []
+        if candidates:
+            gap = 12
+            _, previous_right, index, label = candidates[0]
+            ticks.append((index, label))
+            last_left, _, last_index, last_label = candidates[-1]
+            reserve_last = len(candidates) > 1 and last_left >= previous_right + gap
+            middle = candidates[1:-1] if reserve_last else candidates[1:]
+            for left, right, index, label in middle:
+                if left < previous_right + gap:
+                    continue
+                if reserve_last and right + gap > last_left:
+                    continue
+                ticks.append((index, label))
+                previous_right = right
+            if reserve_last:
+                ticks.append((last_index, last_label))
+        axis.setTicks([ticks])
+
+    def eventFilter(self, watched, event):
+        event_type = event.type()
+        if watched is self._fba_viewport:
+            if event_type in (QEvent.MouseMove, QEvent.MouseButtonRelease):
+                menu_open = QApplication.activePopupWidget() is not None or (
+                    self._fba_menu is not None and self._fba_menu.isVisible()
+                )
+                can_hover = event.buttons() == Qt.NoButton and not menu_open
+                if event_type == QEvent.MouseMove:
+                    self._fba_pointer_pos = event.globalPos() if can_hover else None
+                    self._update_fba_hover()
+                elif can_hover:
+                    self._fba_pointer_pos = event.globalPos()
+                    self._queue_fba_hover()
+            elif event_type in (
+                QEvent.Leave,
+                QEvent.Hide,
+                QEvent.MouseButtonPress,
+                QEvent.ContextMenu,
+                QEvent.WindowDeactivate,
+            ):
+                self._clear_fba_hover()
+        elif watched is self._fba_menu and event_type == QEvent.Show:
+            # A queued mouse move can arrive before Qt registers the active popup.
+            self._clear_fba_hover()
+        return super().eventFilter(watched, event)
+
+    def _clear_fba_hover(self):
+        self._fba_pointer_pos = None
+        self._fba_tooltip.hide()
+
+    def _update_fba_hover(self):
+        tooltip = self._fba_tooltip
+        if self._fba_pointer_pos is None or self._fba_hover_data is None:
+            tooltip.hide()
+            return
+
+        plot = self.analysis_plot
+        view = plot.getViewBox()
+        viewport = self._fba_viewport
+        local_pos = viewport.mapFromGlobal(self._fba_pointer_pos)
+        scene_pos = plot.mapToScene(local_pos)
+        if not viewport.rect().contains(local_pos) or not view.sceneBoundingRect().contains(scene_pos):
+            tooltip.hide()
+            return
+
+        position = view.mapSceneToView(scene_pos)
+        bands, heights, width = self._fba_hover_data
+        index = int(np.floor(position.x() + 0.5))
+        if not 0 <= index < len(bands) or abs(position.x() - index) > width / 2:
+            tooltip.hide()
+            return
+
+        height = heights[index]
+        if height == 0 or not min(0, height) <= position.y() <= max(0, height):
+            tooltip.hide()
+            return
+
+        text = f"{bands[index].f_center:.12g} Hz"
+        if tooltip.text() != text:
+            tooltip.setText(text)
+
+        pointer = self._fba_pointer_pos
+        screen = QApplication.screenAt(pointer) or viewport.screen()
+        available = screen.availableGeometry()
+        tooltip_width = min(tooltip.sizeHint().width(), available.width())
+        tooltip_height = tooltip.heightForWidth(tooltip_width)
+        tooltip.resize(tooltip_width, tooltip_height)
+        offset = 12
+        max_x = available.right() + 1 - tooltip_width
+        max_y = available.bottom() + 1 - tooltip_height
+        x = pointer.x() + offset
+        y = pointer.y() + offset
+        if x > max_x:
+            x = pointer.x() - tooltip_width - offset
+        if y > max_y:
+            y = pointer.y() - tooltip_height - offset
+        tooltip.move(
+            max(available.left(), min(x, max_x)),
+            max(available.top(), min(y, max_y)),
+        )
+        tooltip.show()
 
     def calculate_fba(self):
         """执行频段能量分析并绘图"""
@@ -4684,12 +4859,16 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
         lower_limits: np.ndarray | None = None,
     ):
         """使用 pyqtgraph 绘制频段能量柱状图"""
+        self._clear_fba_hover()
+        self._fba_hover_data = None
         self.analysis_plot.clear()
 
         levels = np.asarray(result.band_levels_weighted_db, dtype=np.float64)
         labels = [b.label for b in result.bands]
+        self._fba_tick_labels = labels
         n = len(labels)
         if n == 0:
+            self._update_fba_axis_ticks()
             return
 
         x = np.arange(n)
@@ -4721,6 +4900,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
             pen=pg.mkPen("w", width=0.5),
         )
         self.analysis_plot.addItem(bar_item)
+        self._fba_hover_data = (result.bands, levels, bar_width)
 
         if upper_limits is not None:
             u = np.asarray(upper_limits, dtype=np.float64)
@@ -4755,9 +4935,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
                     text.setPos(int(idx), levels[int(idx)])
                     self.analysis_plot.addItem(text)
 
-        x_axis = self.analysis_plot.getAxis("bottom")
-        x_ticks = [(i, lbl) for i, lbl in enumerate(labels)]
-        x_axis.setTicks([x_ticks])
+        self._queue_fba_axis_ticks()
 
         weight_label = f"dB({weighting})" if weighting != "Z" else "dB"
         self.analysis_plot.setLabel("left", f"Sound Pressure Level [{weight_label}]")
