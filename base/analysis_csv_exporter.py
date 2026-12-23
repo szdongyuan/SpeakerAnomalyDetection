@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from itertools import islice, repeat
 import math
 
 import numpy as np
@@ -256,6 +257,16 @@ def _curve_values(curve, key):
     return () if value is None else value
 
 
+def _csv_column(values):
+    """Convert dense float columns in bounded blocks, keeping mixed cells on the scalar path."""
+    if type(values) is np.ndarray and values.ndim == 1 and values.dtype in (np.float32, np.float64):
+        block_size = 8192
+        for start in range(0, len(values), block_size):
+            yield from map(_format_csv_float, values[start:start + block_size].tolist())
+    else:
+        yield from map(_csv_number, values)
+
+
 def iter_curve_csv_table(
     config_item_name,
     x_name,
@@ -296,15 +307,16 @@ def iter_curve_csv_table(
             )
         curves.append(channel_y)
 
-    def rows():
-        for index, x_value in enumerate(x_values):
-            row = [_csv_number(x_value)]
-            row.extend(_csv_number(curve[index]) for curve in curves)
-            row.append(_csv_number(lower[index]) if len(lower) else "")
-            row.append(_csv_number(upper[index]) if len(upper) else "")
-            yield tuple(row)
+    def limit_column(values):
+        count = len(x_values)
+        return islice(_csv_column(values), count) if len(values) else repeat("", count)
 
-    return config_item_name, tuple(header), rows()
+    # A short limit column must fail the write, never truncate the measurement.
+    rows = zip(
+        _csv_column(x_values), *(_csv_column(curve) for curve in curves),
+        limit_column(lower), limit_column(upper), strict=True,
+    )
+    return config_item_name, tuple(header), rows
 
 
 def _csv_number(value):
@@ -314,6 +326,8 @@ def _csv_number(value):
         number = float(value)
     except (TypeError, ValueError):
         return ""
-    if not math.isfinite(number):
-        return ""
-    return f"{number:.10g}"
+    return _format_csv_float(number)
+
+
+def _format_csv_float(number):
+    return f"{number:.10g}" if math.isfinite(number) else ""
