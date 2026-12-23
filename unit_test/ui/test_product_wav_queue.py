@@ -6,12 +6,12 @@ import sys
 
 import pytest
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QComboBox, QFileDialog, QMessageBox, QPushButton
+from PyQt5.QtWidgets import QComboBox, QDialog, QFileDialog, QMessageBox, QPushButton
 
 from base.sequence_queue_references import QueueReferenceDraft, SequenceQueueReferenceScanner
 from base.product_test.config_model import new_channel
 from base.test_queue_catalog import load_queue_info
-from consts.acoustic_analysis.common_consts import VIBRATION_RMS_ITEM
+from consts.acoustic_analysis.common_consts import SUPPORTED_ANALYSIS_ITEMS, VIBRATION_RMS_ITEM
 from ui.operation_sequence import AnalysisModelSelect, VibrationRmsConfigWindow
 from ui.ui_analysis_config.common_widgets import MultiChannelSelectorWidget
 from unit_test.product_config_fixtures import make_manager, make_project
@@ -722,7 +722,45 @@ def test_first_queue_save_selects_registered_name_only_on_clicked_condition(
         parent.close()
 
 
-def test_product_acoustic_labels_keep_wav_indices_and_standalone_inputs(editor, monkeypatch):
+@pytest.mark.parametrize("item", SUPPORTED_ANALYSIS_ITEMS)
+def test_restore_defaults_keeps_wav_channel_labels(editor, monkeypatch, item):
+    from types import SimpleNamespace
+
+    widget, _, project = editor
+    for station in project["stations"]:
+        station["channels"].append(copy.deepcopy(station["channels"][0]))
+    monkeypatch.setattr("ui.operation_sequence.AiModelCatalog",
+                        lambda *_: SimpleNamespace(list_models=lambda: ()))
+    options = widget.select_list
+    options.add_queue_item(item)
+    name = options.config[0].display_sequence[-1]
+    expected = {1: "CH2"} if item == VIBRATION_RMS_ITEM else {0: "CH1", 2: "CH3"}
+    selected = max(expected)
+    config = options.config[0].analysis_list[name]
+    config["analysis_channel"] = selected
+    if config["type"] != "AI":
+        config["analysis_channels"] = [selected]
+    restored = []
+
+    def inspect(dialog):
+        for _ in range(2):
+            dialog.semantic_restore_btn.click()
+            selector = dialog.channel_selector
+            if isinstance(selector, MultiChannelSelectorWidget):
+                labels = {index: box.text() for index, box in selector.channel_checkboxes.items()}
+            else:
+                combo = selector.combo_box
+                labels = {combo.itemData(i): combo.itemText(i) for i in range(combo.count())}
+            restored.append((labels, selector.current_channel()))
+        return dialog.Rejected
+
+    monkeypatch.setattr(QDialog, "exec_", inspect)
+    options.show_dialog(name)
+    assert restored == [(expected, selected)] * 2
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_product_acoustic_labels_keep_wav_indices_and_standalone_inputs(editor, monkeypatch, restore):
     from ui.operation_sequence import SplConfigWindow
 
     widget, _, project = editor
@@ -731,6 +769,8 @@ def test_product_acoustic_labels_keep_wav_indices_and_standalone_inputs(editor, 
     labels = []
 
     def inspect(dialog):
+        if restore:
+            dialog.semantic_restore_btn.click()
         boxes = dialog.channel_selector.channel_checkboxes
         labels.append({index: box.text() for index, box in boxes.items()})
         return dialog.Rejected
@@ -743,7 +783,8 @@ def test_product_acoustic_labels_keep_wav_indices_and_standalone_inputs(editor, 
     assert labels == [{0: "CH1", 2: "CH3"}, {4: "In5", 7: "In8"}]
 
 
-def test_product_ai_channel_preserves_unavailable_selection(editor, monkeypatch):
+@pytest.mark.parametrize("restore", [False, True])
+def test_product_ai_channel_preserves_unavailable_selection(editor, monkeypatch, restore):
     from types import SimpleNamespace
     from ui.operation_sequence import AIConfigWindow
 
@@ -756,6 +797,8 @@ def test_product_ai_channel_preserves_unavailable_selection(editor, monkeypatch)
     items = []
 
     def inspect(dialog):
+        if restore:
+            dialog.semantic_restore_btn.click()
         combo = dialog.channel_selector.combo_box
         for row in range(combo.count()):
             items.append((combo.itemText(row), combo.itemData(row), combo.model().item(row).isEnabled()))

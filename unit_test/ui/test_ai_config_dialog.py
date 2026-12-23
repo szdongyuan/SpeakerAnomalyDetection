@@ -84,14 +84,17 @@ def test_catalog_failure_is_visible(ui_qapp):
 
 def test_queue_factory_opens_ai_dialog_without_model_framework(ui_qapp, monkeypatch):
     monkeypatch.setattr("ui.operation_sequence.AiModelCatalog", lambda *_: Mock(list_models=lambda: ()))
+    manager = SimpleNamespace(config={}, load_config=lambda: {})
     host = SimpleNamespace(
-        config=[SimpleNamespace(analysis_channel_basis="wav", mode="RECORD_ONLY")],
+        config=[SimpleNamespace(analysis_channel_basis="wav", mode="RECORD_ONLY", analysis_list=manager.config)],
         wav_channels=[0, 1], mic_channels=[],
     )
-    dialog = OptionList.create_config_dialog(host, None, SimpleNamespace(config={}), "AI 1", "AI", 100)
+    dialog = OptionList.create_config_dialog(host, None, manager, "AI 1", "AI", 100)
     try:
         assert isinstance(dialog, AIConfigWindow)
         assert dialog.get_default_config()["analyse_model_name"] == ""
+        dialog.semantic_restore_btn.click()
+        assert dialog.channel_selector.combo_box.currentText() == "CH1"
     finally:
         dialog.close()
 

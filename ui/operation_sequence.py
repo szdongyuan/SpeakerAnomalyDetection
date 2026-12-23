@@ -146,13 +146,15 @@ def _show_wav_channel_labels(dialog, saved):
     selector = getattr(dialog, "channel_selector", None)
     if isinstance(selector, MultiChannelSelectorWidget):
         selected = normalize_analysis_channels(saved) if saved else selector.selected_channels()
-        if set(selected).issubset(selector.available_channels):
-            for channel, checkbox in selector.channel_checkboxes.items():
-                checkbox.setText(f"CH{channel + 1}")
-            return
+        needs_reselection = not set(selected).issubset(selector.available_channels)
 
         def bind_selector():
             current = dialog.channel_selector
+            if not needs_reselection:
+                for channel, checkbox in current.channel_checkboxes.items():
+                    checkbox.setText(f"CH{channel + 1}")
+                return
+
             current.show_wav_selection(selected)
 
             def update_selection():
@@ -164,15 +166,20 @@ def _show_wav_channel_labels(dialog, saved):
             current.selection_changed.connect(update_selection)
             update_selection()
 
-        bind_selector()
-        # Restoring analysis defaults recreates the selector, but keeps the WAV mapping.
-        dialog.semantic_restore_btn.clicked.connect(bind_selector)
     elif isinstance(selector, ChannelSelectorWidget):
-        combo = selector.combo_box
-        for row in range(combo.count()):
-            channel = combo.itemData(row)
-            suffix = "" if channel in selector.available_channels else tr("（不可用）")
-            combo.setItemText(row, f"CH{channel + 1}{suffix}")
+        def bind_selector():
+            current = dialog.channel_selector
+            combo = current.combo_box
+            for row in range(combo.count()):
+                channel = combo.itemData(row)
+                suffix = "" if channel in current.available_channels else tr("（不可用）")
+                combo.setItemText(row, f"CH{channel + 1}{suffix}")
+    else:
+        return
+
+    # Restoring defaults rebuilds the selector, but keeps the WAV mapping.
+    bind_selector()
+    dialog.semantic_restore_btn.clicked.connect(bind_selector)
 
 
 def _missing_channels(parent, kind):
