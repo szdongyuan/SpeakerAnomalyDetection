@@ -121,10 +121,30 @@ def test_vk_unavailable_range_does_not_block_coefficient_editing(panel_factory, 
     assert widget.test_full_scale_peak_volts is None
     assert widget.calibration_available
     assert not widget.v2pa_factor_lineedit.isReadOnly()
-    tooltip = "当前测试量程不可用，无法换算量程上限；不影响输入校准。"
+    tooltip = "当前测试量程不可用，不影响输入校准。\n请在「产品测试配置 → 通道映射」中检查输入量程。"
     for control in (widget.full_scale_spl_label, widget.full_scale_spl_lineedit,
                     widget.full_scale_spl_unit_label):
         assert control.toolTip() == tooltip
+
+
+def test_vk_test_ranges_follow_physical_input_without_changing_calibration(panel_factory):
+    panel = panel_factory(vk=True, channels=(0, 1), factors={0: 10., 1: 10.},
+                          test_full_scale_peak_volts={0: .5, 1: 5.})
+    for channel, text, label in [(0, "104.95", "±0.5 V"), (1, "124.95", "±5 V")]:
+        panel.channel_combo_box.setCurrentIndex(panel.channel_combo_box.findData(channel))
+        assert panel.full_scale_spl_lineedit.text() == text
+        assert label in panel.full_scale_spl_lineedit.toolTip()
+    missing = panel_factory(vk=True, factors={0: 10.}, test_full_scale_peak_volts={})
+    assert missing.full_scale_spl_lineedit.text() == "—"
+
+
+def test_vk_range_hint_tracks_unmapped_channel(panel_factory):
+    missing = panel_factory(vk=True, channels=(0, 1), factors={0: 1., 1: 1.},
+                            test_full_scale_peak_volts={0: .1})
+    for channel in (0, 1, 0):
+        missing.channel_combo_box.setCurrentIndex(missing.channel_combo_box.findData(channel))
+        assert missing.full_scale_spl_lineedit.text() == ("—" if channel == 1 else "70.97")
+        assert ("通道映射" in missing.full_scale_spl_lineedit.toolTip()) == (channel == 1)
 
 
 def test_dialog_hands_test_range_to_child(panel_factory):

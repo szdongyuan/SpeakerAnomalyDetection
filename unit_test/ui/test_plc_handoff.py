@@ -494,8 +494,9 @@ def test_missing_calibration_can_retry_without_recording(plc, rounds, monkeypatc
     assert c.plc_start("forward", "r2")[0]
 
 
-def test_mixed_ve_channels_allow_different_direction_ranges(plc, tmp_path):
+def test_mixed_ve_channels_keep_per_input_ranges_in_both_directions(plc, tmp_path):
     from base.recording_process_protocol import FrozenConfig
+    from base.vkinging_input import channel_voltage_limits
     from base.vkinging_stores import VECalibrationStore
     from unit_test.base.vkinging_fakes import device_info
 
@@ -512,18 +513,21 @@ def test_mixed_ve_channels_allow_different_direction_ranges(plc, tmp_path):
     station = config.recording.context.stations[0]
     mic, = station.channels
     ref = replace(mic.hardware_channel, device_ref="vkinging:test-machine-1", physical_channel_index=7)
-    vib = replace(mic, channel_id="vib", signal_type="acceleration",
+    mic = replace(mic, hardware_channel=ref, ve_range_index=1)
+    vib = replace(mic, channel_id="vib", signal_type="acceleration", ve_range_index=4,
                   hardware_channel=replace(ref, physical_channel_index=1))
-    station = replace(station, channels=(replace(mic, hardware_channel=ref), vib))
+    station = replace(station, channels=(mic, vib))
     conditions = tuple(replace(cond, applicable_station_ids=(station.station_id,))
                        for cond in config.recording.context.conditions)
-    params = {cond.test_queue: dict(total_time=2, ve_range_index=i) for i, cond in enumerate(conditions)}
-    w.repository.result = configuration_with(config, stations=(station,), conditions=conditions, parameters=params)
+    w.repository.result = configuration_with(config, stations=(station,), conditions=conditions)
     c.refresh_configuration()
     start(w)
     capture(w, 0)
     assert c.plc_start("reverse", "r1")[0]
-    assert [req.device["input_config"]["range_max"] for req in w.requests] == [10, 5]
+    assert len(w.requests) == 2
+    for request in w.requests:
+        assert request.channels == (7, 1)
+        assert channel_voltage_limits(request.device, request.channels) == (5.0, 0.5)
 
 
 def test_change_between_directions_requires_new_init(plc, monkeypatch):

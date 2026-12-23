@@ -62,13 +62,14 @@ _PLC_REVERSE_WARNING_SECONDS = (1.0, 3.0)
 
 
 def _plc_calibration(request):
-    # The PCM voltage step follows the queue's range, not sensor calibration.
+    # Range and PCM step describe storage, independent of sensor calibration.
     calibration = []
     for station in request.station_group.stations:
         metadata = station.calibration_metadata
         channels = metadata.to_dict()["recorded_channels"] if metadata else []
         for channel in channels:
-            channel.pop("volts_per_count", None)
+            for field in ("volts_per_count", "range_min", "range_max"):
+                channel.pop(field, None)
         calibration.append(channels)
     return tuple(calibration)
 
@@ -1916,6 +1917,23 @@ class MotorWorkbenchController:
 
     def get_recording_config(self):
         return self._applied_config.recording if self._applied_config is not None else None
+
+    def test_input_ranges(self, device):
+        """Return only unambiguous physical input ranges from the active product."""
+        from consts.vkinging_consts import VE_RANGE_LIMITS
+
+        config = self.get_recording_config()
+        reference = recording_device_ref(device)
+        if not reference or not self._configuration_valid or config is None:
+            return {}
+        ranges = {}
+        for station in config.context.stations:
+            for channel in station.channels:
+                hardware = channel.hardware_channel
+                if hardware.device_ref == reference:
+                    ranges.setdefault(hardware.physical_channel_index, set()).add(channel.ve_range_index)
+        return {physical: VE_RANGE_LIMITS[next(iter(indices))] for physical, indices in ranges.items()
+                if len(indices) == 1 and None not in indices}
 
     def vibration_only_inputs(self, device):
         """Physical inputs used exclusively for acceleration in the active product."""

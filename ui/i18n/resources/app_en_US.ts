@@ -9334,5 +9334,28 @@ Recording path not synced. Current WAV location: {path}</translation>
       <translation>Show and save the specific loudness profile in sone/Bark along the Bark axis.</translation>
       <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="267" />
     </message>
-  </context>
+  <message>
+      <source>当前测试量程不可用，不影响输入校准。
+请在「产品测试配置 → 通道映射」中检查输入量程。</source>
+      <translation>The test range is unavailable. Input calibration is unaffected.
+Check the input range under Product Test Configuration → Channel Mapping.</translation>
+      <location filename="../../calibration_window.py" line="759" />
+    </message>
+    <message>
+      <source>输入量程</source>
+      <translation>Input range</translation>
+    </message>
+    <message>
+      <source>缺少振动通道满量程峰值电压</source>
+      <translation>Missing full-scale peak voltage for the vibration channel.</translation>
+    </message>
+    <message>
+      <source>缺少加速度计标称灵敏度</source>
+      <translation>Missing nominal accelerometer sensitivity.</translation>
+    </message>
+    <message>
+      <source>声学分析需要麦克风通道</source>
+      <translation>Acoustic analysis requires a microphone channel.</translation>
+    </message>
+    </context>
 </TS>

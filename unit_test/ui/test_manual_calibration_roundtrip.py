@@ -196,7 +196,7 @@ def test_ve_edit_round_trip_keeps_old_wav_snapshot(ui_qapp, tmp_path, windows):
     _assert_history_and_new_recording(tmp_path, first, second, 51200, k1, k2, a_bytes, expected_first)
     for snapshot in (first, second):
         metadata = snapshot.to_dict()
-        assert metadata["schema_version"] == 2
+        assert metadata["schema_version"] == 4
         calibrated, uncalibrated = metadata["recorded_channels"]
         assert [channel["physical_input_channel"] for channel in (calibrated, uncalibrated)] == [7, 1]
         assert calibrated["factor_source"] == "calibrated"

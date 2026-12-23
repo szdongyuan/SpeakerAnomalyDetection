@@ -21,7 +21,7 @@ from consts.wav_format_consts import PCM24_SCALE
 from ui.sequence.vibration_waveform import read_waveforms
 from unit_test.base.test_workbench_recording_request import recording_config, request_for, repository, config_files
 from unit_test.base.test_station_wav_capture import running_capture
-from unit_test.base.vkinging_fakes import wav_metadata_v2
+from unit_test.base.vkinging_fakes import wav_metadata
 from base import soundcard_calibration_manager as soundcard
 from base.recording_device_state import recording_device_ref
 from base.recording_process_protocol import FrozenConfig
@@ -64,14 +64,14 @@ def test_mixed_and_microphone_files_from_same_capture(recording_config, tmp_path
     full_scale = req.device["input_config"]["range_max"]
     np.testing.assert_array_equal(saved[:, 0], quantize_pcm24(data[3:, 1] / full_scale))
     np.testing.assert_array_equal(saved[:, 1], sf.read(mic.path, dtype="float32")[0])
-    np.testing.assert_array_equal(sf.read(mic.path, dtype="float32")[0], quantize_pcm24(data[3:, 7]))
-    old = read_wav_calibration_metadata(mic.path)
-    assert old["schema_version"] == 2
-    assert old["recorded_channels"][0]["v2pa_factor"] == 17
+    np.testing.assert_array_equal(sf.read(mic.path, dtype="float32")[0], quantize_pcm24(data[3:, 7] / full_scale))
+    mic_metadata = read_wav_calibration_metadata(mic.path)
+    assert mic_metadata["schema_version"] == 4
+    assert mic_metadata["recorded_channels"][0]["v2pa_factor"] == 17
     new = read_wav_calibration_metadata(mixed.path)
     assert new["storage_type"] == "PCM_24" and new["acquisition"]["unit"] == "V"
     assert new["recorded_channels"][0]["volts_per_count"] == full_scale / PCM24_SCALE
-    assert "volts_per_count" not in new["recorded_channels"][1]
+    assert new["recorded_channels"][1]["volts_per_count"] == full_scale / PCM24_SCALE
     assert new["recorded_channels"][0]["sensitivity"] == sensitivity
     assert new["recorded_channels"][1]["v2pa_factor"] == 17
     assert resolve_wav_channel_v2pa_factor(new, 1).factor == 17
@@ -158,8 +158,7 @@ def test_vibration_and_pressure_clear_independently(recording_config, tmp_path):
 def test_multiblock_csv_keeps_time_and_each_channels_unit_without_wav(tmp_path):
     path = tmp_path / "audio" / "OK" / "wave.wav"
     path.parent.mkdir(parents=True)
-    metadata = wav_metadata_v2(("none", "none"))
-    metadata.update(schema_version=3, storage_type="FLOAT")
+    metadata = wav_metadata(("none", "none"))
     channels = []
     for index, saved in enumerate(metadata["recorded_channels"]):
         saved.update(signal_type="acceleration", sensitivity=None if index else
@@ -168,7 +167,7 @@ def test_multiblock_csv_keeps_time_and_each_channels_unit_without_wav(tmp_path):
                                         physical_channel_index=saved["physical_input_channel"]))
     volts = np.linspace(-2, 2, 32771, dtype=np.float32)
     rate = metadata["acquisition"]["sample_rate"]
-    sf.write(path, np.column_stack((volts, -volts)), rate, subtype="FLOAT")
+    sf.write(path, np.column_stack((volts, -volts)) / 10, rate, subtype="PCM_24")
     assert append_owned_recording_calibration_metadata_result(path, metadata).appended
     save_vibration_csv(SimpleNamespace(path=path, channels=channels))
     path.unlink()
@@ -180,8 +179,8 @@ def test_multiblock_csv_keeps_time_and_each_channels_unit_without_wav(tmp_path):
     acc, voltage = saved.curves
     assert (acc.channel_id, acc.y_unit, voltage.channel_id, voltage.y_unit) == ("CH1", "m/s²", "CH2", "V")
     np.testing.assert_array_equal(acc.x, np.arange(len(volts)) / rate)
-    np.testing.assert_allclose(acc.y, volts.astype(np.float64) * 98.0665)
-    np.testing.assert_allclose(voltage.y, -volts)
+    np.testing.assert_allclose(acc.y, volts.astype(np.float64) * 98.0665, atol=10 * 98.0665 / PCM24_SCALE)
+    np.testing.assert_allclose(voltage.y, -volts, atol=10 / PCM24_SCALE)
 
 
 @pytest.mark.parametrize("peak,unit", [(None, "FS"), (10.0, "m/s²")])

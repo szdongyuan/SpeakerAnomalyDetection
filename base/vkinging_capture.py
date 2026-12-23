@@ -10,6 +10,7 @@ import numpy as np
 from base.log_manager import LogManager
 from base.vkinging_capture_timing import VeCaptureDeadline, VeCaptureProgress
 from base.vkinging_discovery import resolve_device
+from base.vkinging_input import iepe_channel_groups
 from base.vkinging_sdk import VkDaqClient, VkDaqError
 
 
@@ -186,10 +187,11 @@ class VkingingInputStream:
             if self.stop_event.is_set():
                 return
             stage = "create_iepe_voltage_channel"
-            routes = ",".join(f"{fresh['name']}/AIN{channel + 1}" for channel in self.request.channels)
-            config = self.request.device["input_config"]
-            self._sdk.create_iepe_voltage_channel(
-                self._task, routes, range_min=config["range_min"], range_max=config["range_max"])
+            for routes, limit in iepe_channel_groups(self.request, fresh["name"]):
+                if self.stop_event.is_set():
+                    return
+                self._sdk.create_iepe_voltage_channel(
+                    self._task, routes, range_min=-limit, range_max=limit)
             if self.stop_event.is_set():
                 return
             stage = "configure_sample_clock"

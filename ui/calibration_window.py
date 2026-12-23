@@ -270,7 +270,11 @@ class InputCalibration(QWidget):
         self.ve_calibration_store = ve_calibration_store
         self._ve_input = (input_device or {}).get("backend") == "vkinging"
         self.test_full_scale_peak_volts = test_full_scale_peak_volts
-        if self._ve_input:
+        self._test_input_ranges = None
+        if self._ve_input and isinstance(test_full_scale_peak_volts, dict):
+            self._test_input_ranges = dict(test_full_scale_peak_volts)
+            self.test_full_scale_peak_volts = None
+        elif self._ve_input:
             if type(test_full_scale_peak_volts) not in (int, float):
                 self.test_full_scale_peak_volts = None
             else:
@@ -401,6 +405,9 @@ class InputCalibration(QWidget):
             record = self._ve_calibration_records.get(self.current_channel)
             if record is None or record["status"] != "valid":
                 factor = None
+            if self._test_input_ranges is not None:
+                self.test_full_scale_peak_volts = self._test_input_ranges.get(self.current_channel)
+                self._update_full_scale_tooltip()
             peak = self.test_full_scale_peak_volts
         level = self._full_scale_spl_from_factor(factor, peak)
         self.full_scale_spl_lineedit.setText("—" if level is None else f"{level:.2f}")
@@ -799,6 +806,17 @@ class InputCalibration(QWidget):
         input_device_box.setLayout(input_device_layout)
         return input_device_box
 
+    def _update_full_scale_tooltip(self):
+        if not self._ve_input:
+            tooltip = tr('按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。')
+        elif self.test_full_scale_peak_volts is not None:
+            tooltip = (tr('按当前测试量程 ±{value0:g} V 的正弦波 RMS 换算，不代表设备实际无失真测量上限。').format(value0=self.test_full_scale_peak_volts))
+        else:
+            tooltip = tr("当前测试量程不可用，不影响输入校准。\n请在「产品测试配置 → 通道映射」中检查输入量程。")
+        for control in (self.full_scale_spl_label, self.full_scale_spl_lineedit,
+                        self.full_scale_spl_unit_label):
+            control.setToolTip(tooltip)
+
     def create_v2pa_factor_box(self):
         """
         Create a QGroupBox to display the sound pressure v2pa_factor.
@@ -818,15 +836,7 @@ class InputCalibration(QWidget):
         self.full_scale_spl_lineedit = QLineEdit("—")
         self.full_scale_spl_lineedit.setReadOnly(True)
         self.full_scale_spl_unit_label = QLabel("dB SPL")
-        if not self._ve_input:
-            tooltip = tr('按峰值为 1 的正弦波 RMS 换算，不代表设备实际无失真测量上限。')
-        elif self.test_full_scale_peak_volts is not None:
-            tooltip = (tr('按当前测试量程 ±{value0:g} V 的正弦波 RMS 换算，不代表设备实际无失真测量上限。').format(value0=self.test_full_scale_peak_volts))
-        else:
-            tooltip = tr("当前测试量程不可用，无法换算量程上限；不影响输入校准。")
-        for control in (self.full_scale_spl_label, self.full_scale_spl_lineedit,
-                        self.full_scale_spl_unit_label):
-            control.setToolTip(tooltip)
+        self._update_full_scale_tooltip()
         result_layout = QGridLayout()
         result_layout.setColumnStretch(1, 1)
         result_layout.addWidget(v2pa_factor_label, 0, 0)

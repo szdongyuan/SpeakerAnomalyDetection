@@ -9,10 +9,10 @@ import tempfile
 
 from base.log_manager import LogManager
 from base.recording_preview_config import validate_recording_preview_time_mode
-from base.vkinging_input import validate_range_index, validate_sample_rate
+from base.vkinging_input import validate_sample_rate
 from consts.recording_preview_consts import RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY
 from consts.running_consts import DEFAULT_DIR
-from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
+from consts.vkinging_consts import VE_BACKEND
 
 
 def recording_profile_key(mic):
@@ -33,8 +33,6 @@ def validated_recording_profile(profile_key, detail):
         raise ValueError(f"{profile_key} profile must be a mapping")
     fields = ("total_time", "sample_rate", "startup_trim_ms",
               "use_streaming_recording", RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY)
-    if profile_key == "vkinging":
-        fields += (VE_RANGE_INDEX_CONFIG_KEY,)
     profile = {key: detail[key] for key in fields if key in detail}
     if "total_time" in profile:
         value = profile["total_time"]
@@ -61,8 +59,6 @@ def validated_recording_profile(profile_key, detail):
             raise ValueError("use_streaming_recording must be a boolean")
     if RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY in profile:
         validate_recording_preview_time_mode(profile[RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY])
-    if VE_RANGE_INDEX_CONFIG_KEY in profile:
-        validate_range_index(profile[VE_RANGE_INDEX_CONFIG_KEY])
     return profile
 
 

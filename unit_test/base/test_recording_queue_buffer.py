@@ -154,7 +154,7 @@ def test_ve_recovers_one_second_of_backlog_with_exact_wav_content(tmp_path):
     saved, rate = sf.read(outcome.path, dtype="float32", always_2d=True)
     assert rate == 44100
     assert sf.info(outcome.path).subtype == "PCM_24"
-    np.testing.assert_array_equal(saved, quantize_pcm24(audio[trim:]))
+    np.testing.assert_array_equal(saved, quantize_pcm24(audio[trim:] / 10))
 
 
 @pytest.mark.parametrize("sample_rate,seconds,options,byte_count", [

@@ -20,8 +20,8 @@ def changed_request(tmp_path, change):
     if change == "rate":
         return capture_request(tmp_path / "B.wav", request_id="B", sample_rate=48000)
     config = input_config(range_min=-.5, range_max=.5)
-    metadata = wav_metadata(("none", "none"), sample_rate=51200)
-    metadata["acquisition"].update(config, machine_id="test-machine-1")
+    metadata = wav_metadata(("none", "none"), sample_rate=51200, range_max=.5)
+    metadata["acquisition"]["machine_id"] = "test-machine-1"
     return capture_request(tmp_path / "B.wav", request_id="B",
                            device=device_info(input_config=config), calibration_metadata=metadata)
 

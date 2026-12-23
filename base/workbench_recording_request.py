@@ -11,17 +11,17 @@ from base.file_ops import FileOps
 from base.workbench_audio_paths import UNLABELED, recording_project_folder_name as _safe_name
 from base.play_and_record import resolve_startup_trim_samples
 from base.product_model_validation import validate_product_model
+from base.product_test.config_validation import ve_signal_conflicts
 from base.recording_calibration_snapshot import build_recording_wav_calibration_metadata
 from base.recording_process_protocol import RecordingRequest
 from base.recording_device_state import RecordingDeviceState, legacy_soundcard_name
 from base.recording_settings import resolve_audio_validation_thresholds, resolve_startup_trim_ms
 from base.soundcard_calibration_manager import MicCalibrationError, load_soundcard_vibration_channels
-from base.vkinging_input import validate_sample_rate, voltage_limits_for_range
+from base.vkinging_input import validate_range_index, validate_sample_rate
 from base.workbench_recording_protocol import (
     StationRecordingGroup, StationRecordingPlan, StationWavChannel, StationWavName, validate_station_wav_length,
 )
-from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
-from consts.wav_format_consts import PCM24_SCALE, WAV_PCM24_SUBTYPE
+from consts.vkinging_consts import VE_BACKEND, VE_RANGE_LIMITS
 
 
 class WorkbenchRecordingRequestError(ValueError):
@@ -83,7 +83,7 @@ def _recording_options_key(detail):
     except ValueError as exc:
         # The operator can still click to see which field needs correction.
         thresholds = str(exc)
-    return detail["total_time"], detail.get("sample_rate"), trim, thresholds, detail.get(VE_RANGE_INDEX_CONFIG_KEY)
+    return detail["total_time"], detail.get("sample_rate"), trim, thresholds
 
 
 def recording_config_key(recording, *, source_identity):
@@ -145,6 +145,23 @@ def _channel_mappings(stations, physical_to_column, device_state):
                 device_state.device_ref, physical_index, wav_index,
             ))
         yield station, tuple(mapping)
+
+
+def _set_channel_ranges(device, stations, selected):
+    """A physical input shared by two stations can have only one effective gain."""
+    device.pop("channel_range_indices", None)
+    default = VE_RANGE_LIMITS.index(device["input_config"]["range_max"])
+    effective = {}
+    for station in stations:
+        for channel in station.channels:
+            physical = channel.hardware_channel.physical_channel_index
+            index = default if channel.ve_range_index is None else validate_range_index(channel.ve_range_index)
+            previous = effective.setdefault(physical, index)
+            if previous != index:
+                raise ValueError(f"AIN{physical + 1} 在不同工位的输入量程不一致，请统一后再录制。")
+    overrides = tuple((ch, effective[ch]) for ch in selected if ch in effective and effective[ch] != default)
+    if overrides:
+        device["channel_range_indices"] = overrides
 
 
 def _calibration_snapshot(device, channels, ve_calibration_store, condition_label):
@@ -263,10 +280,16 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
             sample_number=sample_number, serial_number=serial_number, station_barcodes=station_barcodes,
         ))
         thresholds = _workbench_validation_thresholds(detail)
-        if device.get("backend") == VE_BACKEND and VE_RANGE_INDEX_CONFIG_KEY in detail:
-            minimum, maximum = voltage_limits_for_range(detail[VE_RANGE_INDEX_CONFIG_KEY])
-            device["input_config"].update(range_min=minimum, range_max=maximum)
         mappings = tuple(_channel_mappings(applicable, device_snapshot.physical_to_column, RecordingDeviceState.from_device(device)))
+        if device.get("backend") == VE_BACKEND:
+            bindings = (
+                (ch.device_ref, ch.physical_channel_index, station.station_id, station.station_name, ch.signal_type)
+                for station, channels in mappings for ch in channels
+            )
+            conflict = next(ve_signal_conflicts(condition.condition_name, bindings), None)
+            if conflict:
+                raise ValueError(conflict)
+            _set_channel_ranges(device, applicable, device_snapshot.channels)
         metadata = _calibration_snapshot(device, device_snapshot.channels, ve_calibration_store, label)
         by_physical = {} if metadata is None else {
             entry["physical_input_channel"]: entry for entry in metadata["recorded_channels"]
@@ -288,13 +311,10 @@ def _build_recording_request(condition, stations, detail, device_snapshot, recor
                     for channel in channels
                 ],
             }
-            if device.get("backend") == VE_BACKEND and any(ch.signal_type == "acceleration" for ch in channels):
-                station_metadata.update(schema_version=3, storage_type=WAV_PCM24_SUBTYPE)
+            if device.get("backend") == VE_BACKEND:
                 for column, ch in zip(station_metadata["recorded_channels"], channels, strict=True):
-                    column.update(signal_type=ch.signal_type, sensitivity=None)
                     if ch.signal_type == "acceleration":
-                        column["volts_per_count"] = station_metadata["acquisition"]["range_max"] / PCM24_SCALE
-                        column.update(sensitivity=sensitivities.get(ch.physical_channel_index),
+                        column.update(signal_type="acceleration", sensitivity=sensitivities.get(ch.physical_channel_index),
                                       factor_source="none", calibrated=False, v2pa_factor=None, calibration=None)
             elif station_metadata is not None:
                 for column, ch in zip(station_metadata["recorded_channels"], channels, strict=True):

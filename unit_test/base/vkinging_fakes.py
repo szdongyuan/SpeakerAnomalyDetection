@@ -36,47 +36,36 @@ def device_info(**overrides):
     return deepcopy(device)
 
 
-def wav_metadata(sources=("measured", "none"), sample_rate=44100,
-                 physical_channels=None):
-    """Task 5's exact example, with independent data on every call."""
+def wav_metadata(sources=("calibrated", "none"), sample_rate=44100,
+                 physical_channels=None, *, range_max=10.0):
+    """Build a V4 microphone WAV independent of the production writer."""
     channels = []
     if physical_channels is None:
         physical_channels = (7, 1)[:len(sources)]
     if len(sources) != len(physical_channels):
         raise ValueError("factor sources must match physical channels")
     for index, (physical, source) in enumerate(zip(physical_channels, sources)):
-        measured = source == "measured"
+        calibrated = source == "calibrated"
         channels.append({
             "wav_channel_index": index, "physical_input_channel": physical,
-            "factor_source": source, "calibrated": measured,
-            "v2pa_factor": 10.0 if measured else None,
+            "signal_type": "sound_pressure", "sensitivity": None,
+            "range_min": -range_max, "range_max": range_max, "volts_per_count": range_max / (2 ** 23),
+            "factor_source": source, "calibrated": calibrated,
+            "v2pa_factor": 10.0 if calibrated else None,
             "calibration": {
                 "standard_spl": 94.0,
                 "calibrated_at": "2026-08-28T10:00:00+08:00",
                 "sample_rate": 51200, "duration_seconds": 10.0,
-            } if measured else None,
+            } if calibrated else None,
         })
     return {
-        "schema_version": 1, "backend": "vkinging",
+        "schema_version": 4, "backend": "vkinging", "storage_type": "PCM_24",
         "acquisition": {
-            "model": "VE3668N", "machine_id": "TEST-DEVICE",
-            **input_config(sample_rate),
+            "model": "VE3668N", "machine_id": "TEST-DEVICE", "input_mode": "IEPE",
+            "sample_rate": sample_rate, "unit": "V",
         },
         "recorded_channels": channels,
     }
-
-
-def wav_metadata_v2(sources=("calibrated", "none"), sample_rate=44100,
-                    physical_channels=None):
-    """Explicit current-version fixture; historical wav_metadata stays v1."""
-    payload = wav_metadata(
-        tuple("measured" if source == "calibrated" else source for source in sources),
-        sample_rate, physical_channels,
-    )
-    payload["schema_version"] = 2
-    for channel, source in zip(payload["recorded_channels"], sources):
-        channel["factor_source"] = source
-    return payload
 
 
 def capture_request(path, **overrides):

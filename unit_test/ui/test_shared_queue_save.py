@@ -610,7 +610,8 @@ def test_recording_load_preserves_owned_detail_for_repair_and_save(editor, rate)
         write_json(products / "one.json", project("Q"))
         window.select_list._notify_config_changed()
         saved = json.loads(target.read_text(encoding="utf-8"))[0]["seq1"]["acq"]["detail"]
-        assert all(saved[key] == value for key, value in detail.items())
+        assert "ve_range_index" not in saved
+        assert all(saved[key] == value for key, value in detail.items() if key != "ve_range_index")
 
 
 @pytest.mark.parametrize("overwrite", [False, True])

@@ -4,11 +4,13 @@ import ntpath
 from uuid import UUID
 
 from base.analysis_config_validation import acoustic_channel_mismatch
+from base.vkinging_input import validate_range_index
+from consts.vkinging_consts import VE_RANGE_INDEX_CONFIG_KEY
 from base.product_test.config_model import SIGNAL_TYPES, execution_settings
 from consts.product_test_project_consts import PRODUCT_CONDITION_FIELDS
 
 
-def validate_structure(project, *, allow_empty_name=False):
+def validate_structure(project, *, allow_empty_name=False, check_shared_ve_signals=False):
     errors = []
     ids = set()
 
@@ -78,7 +80,14 @@ def validate_structure(project, *, allow_empty_name=False):
             continue
         for col, channel in enumerate(station["channels"], 1):
             where = f"{loc} WAV第{col}通道"
-            if not fields(channel, ("channel_id", "channel_name", "signal_type", "hardware_channel"), where):
+            keys = ("channel_id", "channel_name", "signal_type", "hardware_channel")
+            if isinstance(channel, dict) and VE_RANGE_INDEX_CONFIG_KEY in channel:
+                keys += (VE_RANGE_INDEX_CONFIG_KEY,)
+                try:
+                    validate_range_index(channel[VE_RANGE_INDEX_CONFIG_KEY])
+                except ValueError:
+                    errors.append(f"{where}：输入量程无效")
+            if not fields(channel, keys, where):
                 continue
             identity(channel, "channel_id", where)
             text(channel, "channel_name", where)
@@ -112,7 +121,47 @@ def validate_structure(project, *, allow_empty_name=False):
             errors.append(f"{loc}必须选择适用工位")
         elif len(set(targets)) != len(targets) or not set(targets) <= station_ids:
             errors.append(f"{loc}的适用工位重复或不存在")
+    if not errors:
+        errors.extend(_input_conflicts(stations, conditions, check_shared_ve_signals=check_shared_ve_signals))
     return errors
+
+
+def ve_signal_conflicts(condition_name, bindings):
+    """Check all stations sharing a physical input during one capture."""
+    inputs = {}
+    for device_ref, physical, station_id, station_name, signal_type in bindings:
+        signals = inputs.setdefault((device_ref, physical), {})
+        # VE WAV metadata treats legacy non-acceleration channels as microphones.
+        kind = "acceleration" if signal_type == "acceleration" else "sound_pressure"
+        signals.setdefault(kind, {})[station_id] = station_name
+    for (_, physical), signals in inputs.items():
+        mics = signals.get("sound_pressure")
+        vibrations = signals.get("acceleration")
+        if mics and vibrations and len(mics.keys() | vibrations.keys()) > 1:
+            yield (f"工况「{condition_name}」：AIN{physical + 1} 的信号类型不一致，"
+                   f"工位「{'、'.join(mics.values())}」设为麦克风，工位「{'、'.join(vibrations.values())}」设为振动。")
+
+
+def _input_conflicts(stations, conditions, *, check_shared_ve_signals):
+    for condition in conditions:
+        ranges = {}
+        bindings = []
+        for station in stations:
+            if station["station_id"] not in condition["applicable_station_ids"]:
+                continue
+            for channel in station["channels"]:
+                hw = channel["hardware_channel"]
+                if not hw["device_ref"].startswith("vkinging:"):
+                    continue
+                physical = hw["physical_channel_index"]
+                binding = (hw["device_ref"], physical)
+                value = channel.get(VE_RANGE_INDEX_CONFIG_KEY, 0)
+                if ranges.setdefault(binding, value) != value:
+                    yield f"{condition['condition_name']}：同一硬件通道 In{physical + 1} 的输入量程不一致"
+                if check_shared_ve_signals:
+                    bindings.append((*binding, station["station_id"], station["station_name"], channel["signal_type"]))
+        if bindings:
+            yield from ve_signal_conflicts(condition["condition_name"], bindings)
 
 
 def selected_wav_channels(item):

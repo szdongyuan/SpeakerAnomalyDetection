@@ -19,7 +19,8 @@ def recording_config(repository):
     config = recording.context
     condition = replace(config.conditions[0], applicable_station_ids=("NUL", "../s:3"))
     channel = config.stations[0].channels[0]
-    channel = replace(channel, hardware_channel=replace(channel.hardware_channel, device_ref="vkinging:test-machine-1"))
+    channel = replace(channel, signal_type="sound_pressure",
+                      hardware_channel=replace(channel.hardware_channel, device_ref="vkinging:test-machine-1"))
     first = replace(channel, hardware_channel=replace(channel.hardware_channel, physical_channel_index=7))
     second = replace(channel, channel_id="second",
                      hardware_channel=replace(channel.hardware_channel, physical_channel_index=1))

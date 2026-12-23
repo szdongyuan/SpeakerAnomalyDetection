@@ -475,7 +475,9 @@ def test_ve_metadata_uses_wav_column_not_physical_channel(task):
     from base.wav_calibration_metadata import append_wav_calibration_metadata
     from unit_test.base.vkinging_fakes import wav_metadata
 
-    metadata = wav_metadata(("measured", "measured"), sample_rate=44100)
+    metadata = wav_metadata(("calibrated", "calibrated"), sample_rate=44100)
+    samples, rate = sf.read(task.wav_path)
+    sf.write(task.wav_path, samples, rate, subtype="PCM_24")
     # The VE fake uses physical indexes 7 and 1, whereas WAV indexes are 0/1.
     assert append_wav_calibration_metadata(task.wav_path, metadata)
     task = replace(task, channels=tuple(replace(c, v2pa_factor=None) for c in task.channels))

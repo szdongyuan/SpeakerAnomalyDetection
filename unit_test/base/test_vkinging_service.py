@@ -24,6 +24,7 @@ from base.recording_process_protocol import (
 )
 from base.streaming_waveform_accumulator import StreamingWaveformSnapshot
 from base.vkinging_capture_timing import VeCaptureProgress
+from base.wav_pcm24 import quantize_pcm24
 from base.recording_service import RecordingCallbacks, RecordingService, _Worker
 from consts.recording_preview_consts import (
     MAIN_RECORDING_LIVE_WINDOW_SECONDS,
@@ -1315,6 +1316,21 @@ def services(tmp_path, monkeypatch):
         assert service.worker_pid is None
 
 
+def _assert_saved_ve_result(audio, request):
+    # Main callbacks carry a bounded display envelope. Full samples live in the WAV.
+    frames = request.target_samples - request.trim_samples
+    assert audio.descriptor.final_frames == frames
+    assert audio.display_error is None and len(audio.waveforms) == 2
+    saved, rate = sf.read(request.path, dtype="float32", always_2d=True)
+    assert rate == request.sample_rate and sf.info(request.path).subtype == "PCM_24"
+    expected = quantize_pcm24(np.tile([8.25, 2.5], (frames, 1)) / 10.0)
+    np.testing.assert_array_equal(saved, expected)
+    for column, (times, values) in enumerate(audio.waveforms):
+        assert len(times) == len(values) > 0
+        np.testing.assert_array_equal(values, expected[0, column])
+    return saved
+
+
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("preview", ["none", "withheld"])
 @pytest.mark.parametrize("rate", [44100, 48000, 51200])
@@ -1349,11 +1365,8 @@ def test_spawn_progress_without_preview_consumption(tmp_path, services, streamin
     assert session.worker_pid != os.getpid()
     assert not any(item["operation"] in ("stop_task", "clear_task", "close")
                    for item in trace), "compatible native ownership remains retained"
-    expected = np.tile(np.array([8.25, 2.5], dtype=np.float32), (req.target_samples - 2, 1))
-    np.testing.assert_array_equal(audio.multi, expected)
-    saved, rate = sf.read(req.path, dtype="float32", always_2d=True)
-    assert rate == req.sample_rate and session.descriptor.raw_frames == req.target_samples
-    np.testing.assert_array_equal(saved, expected)
+    _assert_saved_ve_result(audio, req)
+    assert session.descriptor.raw_frames == req.target_samples
     assert session.state == "completed"
     assert events.failed.empty()
     if not streaming or preview == "none":
@@ -1754,7 +1767,7 @@ def test_spawn_broken_preview_reducer_cannot_hide_progress_or_lose_audio(tmp_pat
     session = service.start(capture_request(tmp_path / "preview.wav", target_samples=8192,
                                             streaming=streaming), events.callbacks)
     audio = events.results.get(timeout=10)
-    assert audio.multi.shape == (8190, 2)
+    _assert_saved_ve_result(audio, session.request)
     assert session._capture_deadline.complete
     assert any(event.kind == "progress" for _, event in received)
     assert any("preview disabled" in warning for warning in session.descriptor.warnings) is streaming
@@ -1797,7 +1810,7 @@ def test_spawn_all_preview_fault_phases_preserve_ve_progress_audio_and_success(
         assert session._capture_deadline.complete
         assert session._capture_deadline.snapshot().frames == request.target_samples
 
-        saved, rate = sf.read(request.path, dtype="float32", always_2d=True)
+        saved = _assert_saved_ve_result(audio, request)
         trace = read_trace(trace_path)
         session.accept_result()
         assert events.accepted.get(timeout=5) is audio
@@ -1809,11 +1822,10 @@ def test_spawn_all_preview_fault_phases_preserve_ve_progress_audio_and_success(
                 event.payload.frames for event in session_events
                 if event.kind == "progress"
             ),
-            multi=audio.multi.copy(),
-            mono=audio.mono.copy(),
+            waveforms=audio.waveforms,
             descriptor=audio.descriptor,
             saved=saved,
-            rate=rate,
+            rate=audio.descriptor.sample_rate,
             trace=trace,
         )
 
@@ -1821,8 +1833,8 @@ def test_spawn_all_preview_fault_phases_preserve_ve_progress_audio_and_success(
     for preview_fault in ("construct", "begin", "append", "snapshot"):
         actual = run(preview_fault)
         assert actual["progress_frames"][-1] == baseline["progress_frames"][-1] == 8192
-        np.testing.assert_array_equal(actual["multi"], baseline["multi"])
-        np.testing.assert_array_equal(actual["mono"], baseline["mono"])
+        for actual_pair, baseline_pair in zip(actual["waveforms"], baseline["waveforms"]):
+            np.testing.assert_array_equal(actual_pair, baseline_pair)
         np.testing.assert_array_equal(actual["saved"], baseline["saved"])
         assert actual["rate"] == baseline["rate"] == 51200
         assert (
@@ -1906,20 +1918,19 @@ def test_spawn_ordinary_fast_capture_forces_target_and_reuses_healthy_worker(tmp
 @pytest.mark.parametrize("phase", ["starting", "recording", "finalizing", "delivering"])
 @pytest.mark.parametrize("streaming", [False, True])
 def test_spawn_cooperative_cancel_releases_each_phase_without_success(tmp_path, services, phase, streaming):
-    options = dict(zero_reads=True) if phase == "recording" else (
-        dict(block_operation="stop_task") if phase == "finalizing" else {})
-    service, _, trace_path = services(options)
+    service, _, _ = services(dict(zero_reads=phase == "recording"))
     events = Events()
+    if phase == "finalizing":
+        # A reusable VK task stays open. Cancel at the callback instead of
+        # waiting for stop_task or polling a transient session state.
+        events.callbacks = replace(events.callbacks, finalizing=lambda session: session.cancel())
     session = service.start(capture_request(tmp_path / "cooperative.wav", streaming=streaming), events.callbacks)
     if phase == "recording":
         events.started.get(timeout=10)
-    elif phase == "finalizing":
-        eventually(lambda: session.state == "finalizing")
     elif phase == "delivering":
         events.results.get(timeout=10)
-    session.cancel()
-    if phase == "finalizing":
-        Path(str(trace_path) + ".release").touch()
+    if phase != "finalizing":
+        session.cancel()
     events.cancelled.get(timeout=5)
     assert session.released.wait(5)
     assert session.state == "cancelled" and not service.is_path_leased(session.request.path)
@@ -1953,7 +1964,7 @@ def test_spawn_full_control_pipe_does_not_block_native_audio_or_drop_final_count
     progress = [event for _, event in received if event.kind == "progress"]
     assert progress[-1].payload.frames == 40960
     assert len(progress) <= 2  # Coalescing keeps one pending update, plus forced final.
-    np.testing.assert_array_equal(audio.multi, np.tile([8.25, 2.5], (40958, 1)))
+    _assert_saved_ve_result(audio, session.request)
     session.accept_result()
     assert session.released.wait(5)
     assert events.failed.empty()
@@ -1961,11 +1972,10 @@ def test_spawn_full_control_pipe_does_not_block_native_audio_or_drop_final_count
 
 @pytest.mark.parametrize("operation", ["read_task_data"])
 def test_spawn_hung_native_calls_retire_before_healthy_new_request(
-        tmp_path, services, monkeypatch, operation):
-    from base import recording_service as module
-
+        tmp_path, services, operation):
+    offset = 0.0
     service, received, trace_path = services(dict(block_operation=operation, first_only=True),
-                                            terminate_timeout=.2)
+                                            terminate_timeout=.2, monotonic=lambda: time.monotonic() + offset)
     events = Events()
     session = service.start(capture_request(tmp_path / "hung.wav"), events.callbacks)
     events.started.get(timeout=10)
@@ -1975,7 +1985,7 @@ def test_spawn_hung_native_calls_retire_before_healthy_new_request(
         # The real owner is now stuck and cannot generate another timestamp.
         # Advance only the parent's elapsed-time probe, on the SAME monotonic
         # origin as the retained native start; no real five-second test sleep.
-        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: time.monotonic() + 5.1))
+        offset = 5.1
     failure = events.failed.get(timeout=5)
     assert failure.stage == ("capture_timeout" if operation == "read_task_data" else "close_stream")
     assert not session.released.is_set() or service.worker_pid is None
@@ -1990,7 +2000,7 @@ def test_spawn_hung_native_calls_retire_before_healthy_new_request(
     assert len({item["thread_id"] for item in native}) == 1
     assert all(item["thread_name"].startswith("VE_") for item in native)
     assert not any(item["operation"] in ("stop_task", "clear_task", "close") for item in trace)
-    monkeypatch.setattr(module, "time", time)
+    offset = 0.0
     fresh_events = Events()
     fresh = service.start(capture_request(tmp_path / "healthy.wav", request_id="healthy"), fresh_events.callbacks)
     fresh_events.results.get(timeout=10)

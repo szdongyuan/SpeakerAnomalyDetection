@@ -1,4 +1,4 @@
-"""VE voltage/provenance contracts; all WAVs are disposable FLOAT fixtures."""
+"""VE V4 metadata contracts, using disposable WAVs for generic RIFF I/O."""
 from copy import deepcopy
 import io
 import json
@@ -8,32 +8,28 @@ import sys
 
 import numpy as np
 import pytest
-from scipy.io import wavfile
+import soundfile as sf
 
 from base import wav_calibration_metadata as wav_metadata_io
 from base.recording_process_protocol import FrozenConfig
 from consts.vkinging_consts import VE_RANGE_LIMITS
-from unit_test.base.vkinging_fakes import wav_metadata, wav_metadata_v2
+from consts.wav_format_consts import PCM24_SCALE
+from unit_test.base.vkinging_fakes import wav_metadata
 from unit_test.base.test_wav_calibration_metadata import (
     _append_raw_chunk, _chunk, _install_bounded_open, _metadata_list_chunk,
 )
 
 
-@pytest.mark.parametrize("schema_version", [1, 2])
 @pytest.mark.parametrize("model", ["VK-TEST-12", "VK-TEST-OTHER", " vk-ß ", " ve3668n "])
-def test_actual_model_high_channel_wav_round_trip_preserves_file_provenance(
-    tmp_path, schema_version, model,
-):
-    factory = wav_metadata if schema_version == 1 else wav_metadata_v2
-    sources = ("measured", "measured") if schema_version == 1 else ("calibrated", "calibrated")
-    payload = factory(sources, physical_channels=(11, 8))
+def test_actual_model_high_channel_wav_round_trip_preserves_file_provenance(tmp_path, model):
+    payload = wav_metadata(("calibrated", "calibrated"), physical_channels=(11, 8))
     payload["acquisition"]["model"] = model
     factors = (12.3456789012345, 0.123456789012345)
     for channel, factor in zip(payload["recorded_channels"], factors):
         channel["v2pa_factor"] = factor
     path = tmp_path / "actual-model.wav"
-    audio = np.array([[2.5, -7.0], [-4.0, 1.5]], dtype=np.float32)
-    wavfile.write(path, 44100, audio)
+    audio = np.array([[0.25, -0.875], [-0.5, 0.125]], dtype=np.float32)
+    sf.write(path, audio, 44100, subtype="PCM_24")
     original = path.read_bytes()
 
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) == payload
@@ -49,15 +45,14 @@ def test_actual_model_high_channel_wav_round_trip_preserves_file_provenance(
         assert resolution.used_file_metadata
     assert written[8:len(original)] == original[8:]
     assert path.read_bytes() == written
-    rate, actual = wavfile.read(path)
+    actual, rate = sf.read(path, dtype="float32")
     assert rate == 44100
     np.testing.assert_array_equal(actual, audio)
 
 
 @pytest.mark.parametrize("model", [None, True, 12, "", " \t ", "VK-\x00X", "VK-\u0085X", "VK-\u009bX"])
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_wav_rejects_invalid_model_text(schema_version, model):
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+def test_wav_rejects_invalid_model_text(model):
+    payload = wav_metadata()
     payload["acquisition"]["model"] = model
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
@@ -74,24 +69,23 @@ def test_new_recording_builder_copies_canonical_actual_model_and_high_channel_fa
         calibrations.save_factor(device, physical, v2pa_factor=factor,
                                  calibrated_at="2026-11-03T10:00:00+08:00")
     payload = build_ve_recording_metadata(device, (11, 8), input_config(), calibrations)
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 4
+    assert payload["storage_type"] == "PCM_24"
     assert payload["acquisition"]["model"] == "VK-ß"
     assert [channel["physical_input_channel"] for channel in payload["recorded_channels"]] == [11, 8]
     assert [channel["v2pa_factor"] for channel in payload["recorded_channels"]] == list(factors)
     assert all(channel["factor_source"] == "calibrated" for channel in payload["recorded_channels"])
 
 
-def test_v2_nullable_calibration_round_trip_and_resolution(tmp_path):
+def test_nullable_calibration_round_trip_and_resolution(tmp_path):
     payload = wav_metadata()
-    payload["schema_version"] = 2
     channel = payload["recorded_channels"][0]
-    channel["factor_source"] = "calibrated"
     channel["calibration"].update(
         standard_spl=None, sample_rate=None, duration_seconds=None,
     )
     path = tmp_path / "nullable.wav"
-    audio = np.array([[2.5, -7.0], [-4.0, 1.5]], dtype=np.float32)
-    wavfile.write(path, 44100, audio)
+    audio = np.array([[0.25, -0.875], [-0.5, 0.125]], dtype=np.float32)
+    sf.write(path, audio, 44100, subtype="PCM_24")
     original = path.read_bytes()
 
     assert wav_metadata_io.append_wav_calibration_metadata(path, payload)
@@ -104,51 +98,61 @@ def test_v2_nullable_calibration_round_trip_and_resolution(tmp_path):
     assert resolution.used_file_metadata
     assert path.read_bytes() == written
     assert written[8:len(original)] == original[8:]
-    rate, actual = wavfile.read(path)
+    actual, rate = sf.read(path, dtype="float32")
     assert rate == 44100
     np.testing.assert_array_equal(actual, audio)
-    assert wav_metadata()["schema_version"] == 1
 
 
-@pytest.mark.parametrize("schema_version", [1, 2])
 @pytest.mark.parametrize("null_fields", [
     ("standard_spl",), ("sample_rate",), ("duration_seconds",),
     ("standard_spl", "sample_rate"), ("standard_spl", "duration_seconds"),
     ("sample_rate", "duration_seconds"),
 ])
-def test_partial_null_measurements_are_invalid(schema_version, null_fields):
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+def test_partial_null_measurements_are_invalid(null_fields):
+    payload = wav_metadata()
     payload["recorded_channels"][0]["calibration"].update(dict.fromkeys(null_fields))
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
 
-def test_v1_rejects_all_null_measurements():
-    payload = wav_metadata()
-    payload["recorded_channels"][0]["calibration"].update(
-        standard_spl=None, sample_rate=None, duration_seconds=None,
-    )
-    assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
-
-
-@pytest.mark.parametrize("schema_version,source", [(1, "calibrated"), (2, "measured")])
-def test_version_and_calibrated_source_cannot_be_mixed(schema_version, source):
+@pytest.mark.parametrize("schema_version", [1, 2, 3])
+def test_retired_ve_schemas_rejected_on_write_and_read(tmp_path, schema_version):
+    # Use each former on-disk shape so an old parser would actually accept it.
     payload = wav_metadata()
     payload["schema_version"] = schema_version
-    payload["recorded_channels"][0]["factor_source"] = source
+    payload["acquisition"].update(range_min=-10.0, range_max=10.0)
+    microphone, other = payload["recorded_channels"]
+    for channel in payload["recorded_channels"]:
+        del channel["range_min"], channel["range_max"]
+    del microphone["volts_per_count"]
+    if schema_version == 3:
+        other["signal_type"] = "acceleration"
+    else:
+        del payload["storage_type"], other["volts_per_count"]
+        for channel in payload["recorded_channels"]:
+            del channel["signal_type"], channel["sensitivity"]
+        if schema_version == 1:
+            microphone["factor_source"] = "measured"
+
+    path = tmp_path / "retired.wav"
+    sf.write(path, np.zeros((8, 2)), 44100, subtype="PCM_24")
+    original = path.read_bytes()
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
+    assert not wav_metadata_io.append_wav_calibration_metadata(path, payload)
+    assert path.read_bytes() == original
+    _append_raw_chunk(path, _metadata_list_chunk(json.dumps(payload).encode()))
+    _assert_invalid_ve(path)
 
 
-def test_v2_mixed_measurement_null_and_none_channels_resolve_without_rewriting(tmp_path):
+def test_mixed_measurement_null_and_none_channels_resolve_without_rewriting(tmp_path):
     from base.vkinging_wav_metadata import resolve_ve_wav_channel_v2pa_factor
 
-    payload = wav_metadata_v2(("calibrated", "calibrated", "none"),
-                              physical_channels=(7, 1, 3))
+    payload = wav_metadata(("calibrated", "calibrated", "none"), physical_channels=(7, 1, 3))
     payload["recorded_channels"][1]["calibration"].update(
         standard_spl=None, sample_rate=None, duration_seconds=None,
     )
     path = tmp_path / "mixed.wav"
-    audio = np.array([[2.5, -4.0, 1.5]], dtype=np.float32)
-    wavfile.write(path, 44100, audio)
+    audio = np.array([[0.25, -0.5, 0.125]], dtype=np.float32)
+    sf.write(path, audio, 44100, subtype="PCM_24")
     assert wav_metadata_io.append_wav_calibration_metadata(path, payload)
     original = path.read_bytes()
     result = wav_metadata_io.inspect_wav_calibration_metadata(path)
@@ -160,18 +164,17 @@ def test_v2_mixed_measurement_null_and_none_channels_resolve_without_rewriting(t
             "calibrated" if index < 2 else "none"
         )
     assert path.read_bytes() == original
-    np.testing.assert_array_equal(wavfile.read(path)[1], audio)
+    np.testing.assert_array_equal(sf.read(path, dtype="float32")[0], audio)
 
 
-@pytest.mark.parametrize("sources", [("none", "none"), ("measured", "measured"),
-                                     ("measured", "none")])
+@pytest.mark.parametrize("sources", [("none", "none"), ("calibrated", "calibrated"),
+                                     ("calibrated", "none")])
 @pytest.mark.parametrize("limit", VE_RANGE_LIMITS)
-def test_none_measured_mixed_round_trip_preserves_voltage_and_original_rate(tmp_path, sources, limit):
-    payload = wav_metadata(sources)
-    payload["acquisition"].update(range_min=-limit, range_max=limit)
+def test_pcm24_round_trip_preserves_voltage_and_original_rate(tmp_path, sources, limit):
+    payload = wav_metadata(sources, range_max=limit)
     path = tmp_path / "voltage.wav"
-    audio = np.array([[2.5, -7.0], [-4.0, 1.5], [0.125, 9.0]], dtype=np.float32)
-    wavfile.write(path, 44100, audio)  # IEEE FLOAT format 3, not Python wave PCM.
+    audio = np.array([[0.25, -0.75], [-1.0, 0.5], [0.125, 0.875]], dtype=np.float32)
+    sf.write(path, audio, 44100, subtype="PCM_24")
     original = path.read_bytes()
 
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) == payload
@@ -180,10 +183,12 @@ def test_none_measured_mixed_round_trip_preserves_voltage_and_original_rate(tmp_
     assert wav_metadata_io.read_wav_calibration_metadata(path) == payload
     assert path.read_bytes() == written
     assert path.read_bytes()[8:len(original)] == original[8:]
-    rate, actual = wavfile.read(path)
+    actual, rate = sf.read(path)
     assert rate == 44100
     np.testing.assert_array_equal(actual, audio)
     for channel in payload["recorded_channels"]:
+        assert (channel["range_min"], channel["range_max"]) == (-limit, limit)
+        assert channel["volts_per_count"] == limit / PCM24_SCALE
         if channel["calibrated"]:
             assert channel["v2pa_factor"] == 10.0
             assert channel["calibration"]["sample_rate"] == 51200
@@ -199,10 +204,9 @@ def _section(payload, section):
 
 
 @pytest.mark.parametrize("section", ["root", "acquisition", "channel", "calibration"])
-@pytest.mark.parametrize("field", ["unknown", "sensitivity", "nominal_factor"])
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_schema_rejects_unknown_fields_at_every_level(section, field, schema_version):
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+@pytest.mark.parametrize("field", ["unknown", "nominal_factor"])
+def test_schema_rejects_unknown_fields_at_every_level(section, field):
+    payload = wav_metadata()
     _section(payload, section)[field] = 1000.0
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
@@ -213,20 +217,27 @@ def test_schema_rejects_unknown_fields_at_every_level(section, field, schema_ver
     for field in _section(wav_metadata(), section)
     if field != "backend"  # A missing marker intentionally retains legacy semantics.
 ])
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_schema_requires_every_declared_field(section, field, schema_version):
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+def test_schema_requires_every_declared_field(section, field):
+    payload = wav_metadata()
     del _section(payload, section)[field]
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
 
 @pytest.mark.parametrize("section,field,value", [
-    *(('root', 'schema_version', value) for value in (0, 3, True, 1.0, '1', None)),
+    *(('root', 'schema_version', value) for value in (0, 1, 2, 3, 5, True, 4.0, '4', None)),
+    *(('root', 'storage_type', value) for value in ('FLOAT', 'PCM_16', None)),
     *(('root', 'recorded_channels', value) for value in (None, [], {}, 'channels')),
     *(('acquisition', field, value) for field, value in (
         ('model', 'VK-\u0085X'), ('model', None), ('machine_id', ''),
         ('machine_id', True), ('input_mode', 'voltage'), ('unit', 'Pa'),
+        ('range_min', -10.0), ('range_max', 10.0),
+    )),
+    *(('channel', field, value) for field, value in (
         ('range_min', -1.0), ('range_max', '10'), ('range_max', float('inf')),
+        ('signal_type', 'acceleration'), ('signal_type', 'unknown'), ('sensitivity', 1000.0),
+    )),
+    *(('channel', 'volts_per_count', value) for value in (
+        None, True, 0, -1, '10', float('inf'), float('nan'), 5.0 / PCM24_SCALE,
     )),
     *((section, 'sample_rate', value) for section in ('acquisition', 'calibration')
       for value in (0, -1, True, False, 44100.0, '51200', None)),
@@ -236,7 +247,7 @@ def test_schema_requires_every_declared_field(section, field, schema_version):
         None, 0, -10, float('nan'), float('inf'), float('-inf'), True, '10', 10**400,
     )),
     *(('channel', 'calibrated', value) for value in (False, 1, 'true', None)),
-    *(('channel', 'factor_source', value) for value in ('none', 'nominal', None, True)),
+    *(('channel', 'factor_source', value) for value in ('none', 'measured', 'nominal', None, True)),
     ('channel', 'calibration', None),
     *(('calibration', 'standard_spl', value) for value in (None, True, '94', float('nan'))),
     *(('calibration', 'duration_seconds', value) for value in (
@@ -246,9 +257,8 @@ def test_schema_requires_every_declared_field(section, field, schema_version):
         None, True, '', 'not-a-time', '2026-08-28', '2026-08-28T10:00:00',
     )),
 ])
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_schema_rejects_invalid_types_values_and_source_combinations(section, field, value, schema_version):
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+def test_schema_rejects_invalid_types_values_and_source_combinations(section, field, value):
+    payload = wav_metadata()
     _section(payload, section)[field] = value
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
@@ -256,19 +266,17 @@ def test_schema_rejects_invalid_types_values_and_source_combinations(section, fi
 @pytest.mark.parametrize("field,value", [
     ('calibrated', True), ('calibrated', 0), ('calibrated', None),
     ('v2pa_factor', 1.0), ('v2pa_factor', False),
-    ('calibration', {}), ('calibration', False), ('factor_source', 'measured'),
+    ('calibration', {}), ('calibration', False), ('factor_source', 'calibrated'),
 ])
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_none_is_exactly_false_null_null(field, value, schema_version):
-    payload = (wav_metadata if schema_version == 1 else wav_metadata_v2)(("none", "none"))
+def test_none_is_exactly_false_null_null(field, value):
+    payload = wav_metadata(("none", "none"))
     payload['recorded_channels'][0][field] = value
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
 
 @pytest.mark.parametrize("field", ['wav_channel_index', 'physical_input_channel'])
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_duplicate_channel_identity_is_rejected(field, schema_version):
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+def test_duplicate_channel_identity_is_rejected(field):
+    payload = wav_metadata()
     payload['recorded_channels'][1][field] = payload['recorded_channels'][0][field]
     assert wav_metadata_io.normalize_wav_calibration_metadata(payload) is None
 
@@ -279,7 +287,7 @@ def test_historical_positive_rates_are_not_new_acquisition_whitelist(tmp_path, c
     payload = wav_metadata(sample_rate=capture_rate)
     payload['recorded_channels'][0]['calibration']['sample_rate'] = calibration_rate
     path = tmp_path / 'historical.wav'
-    wavfile.write(path, capture_rate, np.zeros((8, 2), dtype=np.float32))
+    sf.write(path, np.zeros((8, 2)), capture_rate, subtype="PCM_24")
     assert wav_metadata_io.append_wav_calibration_metadata(path, payload)
     assert wav_metadata_io.read_wav_calibration_metadata(path) == payload
 
@@ -297,7 +305,7 @@ def test_frozen_mapping_is_serializable_and_normalized_snapshots_are_independent
     normalized['recorded_channels'][0]['calibration']['sample_rate'] = 22050
     assert frozen.to_dict() == expected
     path = tmp_path / 'frozen.wav'
-    wavfile.write(path, 44100, np.zeros((8, 2), dtype=np.float32))
+    sf.write(path, np.zeros((8, 2)), 44100, subtype="PCM_24")
     assert wav_metadata_io.append_wav_calibration_metadata(path, frozen)
     assert wav_metadata_io.read_wav_calibration_metadata(path) == expected
 
@@ -354,9 +362,32 @@ def test_read_result_two_argument_construction_remains_legacy_compatible():
     assert wav_metadata_io.resolve_wav_channel_v2pa_factor(None, 0).factor == 1.0
 
 
-def _float_wav(tmp_path):
+@pytest.mark.parametrize("subtype", ["FLOAT", "PCM_16", "PCM_32"])
+def test_ve_rejects_non_pcm24_storage_on_append_and_read(tmp_path, subtype):
+    path = tmp_path / "transcoded.wav"
+    sf.write(path, np.zeros((8, 2)), 44100, subtype=subtype)
+    original = path.read_bytes()
+    assert not wav_metadata_io.append_wav_calibration_metadata(path, wav_metadata())
+    assert path.read_bytes() == original
+
+    _append_raw_chunk(path, _metadata_list_chunk(json.dumps(wav_metadata()).encode()))
+    _assert_invalid_ve(path)
+
+
+@pytest.mark.parametrize("subtype", ["PCM_24", "FLOAT"])
+def test_ve_extensible_header_checks_pcm_subtype(tmp_path, subtype):
+    path = tmp_path / "extensible.wav"
+    sf.write(path, np.zeros((8, 2)), 44100, format="WAVEX", subtype=subtype)
+    _append_raw_chunk(path, _metadata_list_chunk(json.dumps(wav_metadata()).encode()))
+    if subtype == "PCM_24":
+        assert wav_metadata_io.inspect_wav_calibration_metadata(path).metadata == wav_metadata()
+    else:
+        _assert_invalid_ve(path)
+
+
+def _pcm24_wav(tmp_path):
     path = tmp_path / 'metadata.wav'
-    wavfile.write(path, 44100, np.zeros((8, 2), dtype=np.float32))
+    sf.write(path, np.zeros((8, 2)), 44100, subtype="PCM_24")
     return path
 
 
@@ -379,7 +410,7 @@ def _assert_invalid_ve(path):
 ])
 @pytest.mark.parametrize('legacy_position', ['before', 'after', 'same_list_before', 'same_list_after'])
 def test_invalid_ve_hint_cannot_be_masked_by_valid_legacy_comments(tmp_path, raw, legacy_position):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     legacy = json.dumps({'recorded_channels': [
         {'wav_channel_index': 0, 'calibrated': False},
     ]}).encode('utf-8')
@@ -396,7 +427,7 @@ def test_invalid_ve_hint_cannot_be_masked_by_valid_legacy_comments(tmp_path, raw
 
 @pytest.mark.parametrize('order', ['before', 'after'])
 def test_valid_ve_provenance_is_not_replaced_by_legacy_none(tmp_path, order):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     ve = _metadata_list_chunk(json.dumps(wav_metadata()).encode())
     legacy = _metadata_list_chunk(b'{"recorded_channels":[{"wav_channel_index":0}]}')
     for chunk in ((legacy, ve) if order == 'before' else (ve, legacy)):
@@ -408,7 +439,7 @@ def test_valid_ve_provenance_is_not_replaced_by_legacy_none(tmp_path, order):
 
 @pytest.mark.parametrize('corruption', ['chunk_overrun', 'list_overrun', 'bad_padding', 'trailing'])
 def test_recognized_ve_survives_later_scanner_structure_errors(tmp_path, corruption):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     ve_comment = _chunk(b'ICMT', b'mic_calibration=' + json.dumps(wav_metadata()).encode())
     if corruption == 'list_overrun':
         chunk = _chunk(b'LIST', b'INFO' + ve_comment + b'ICMT' + struct.pack('<I', 500) + b'x')
@@ -426,7 +457,7 @@ def test_recognized_ve_survives_later_scanner_structure_errors(tmp_path, corrupt
 @pytest.mark.parametrize('corruption', ['oversized_riff', 'truncated_tail', 'truncated_comment'])
 @pytest.mark.parametrize('backend', ['vkinging', None])
 def test_invalid_riff_end_retains_only_reachable_backend_provenance(tmp_path, corruption, backend):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     payload = wav_metadata() if backend else {'recorded_channels': [
         {'wav_channel_index': 0, 'calibrated': True, 'v2pa_factor': 10.0},
     ]}
@@ -466,7 +497,7 @@ def test_invalid_riff_end_retains_only_reachable_backend_provenance(tmp_path, co
 @pytest.mark.parametrize('hint_in_probe', [True, False])
 def test_invalid_riff_end_probes_only_bounded_comment_provenance(tmp_path, monkeypatch,
                                                               comment_size, hint_in_probe):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     body = b'{"backend":"vkinging",'
     if not hint_in_probe:
         body = b' ' * 65536 + body
@@ -537,7 +568,7 @@ def test_invalid_riff_end_never_scans_audio_or_out_of_bounds_markers(monkeypatch
 
 
 def test_oversized_ve_comment_only_probes_bounded_hint_and_cannot_fall_back(tmp_path, monkeypatch):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     oversized = b'mic_calibration={"backend":"vkinging",' + b'x' * (2 * 1024 * 1024)
     _append_raw_chunk(path, _chunk(b'LIST', b'INFO' + _chunk(b'ICMT', oversized)))
     _append_raw_chunk(path, _metadata_list_chunk(
@@ -549,7 +580,7 @@ def test_oversized_ve_comment_only_probes_bounded_hint_and_cannot_fall_back(tmp_
 
 
 def test_large_but_allowed_comment_uses_small_reads(tmp_path, monkeypatch):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     raw = b' ' * 70000 + json.dumps(wav_metadata()).encode()
     _append_raw_chunk(path, _metadata_list_chunk(raw))
     wrappers = _install_bounded_open(monkeypatch, path)
@@ -579,7 +610,7 @@ def test_large_but_allowed_comment_uses_small_reads(tmp_path, monkeypatch):
     (b'{"back\xffend":"vkinging"}', False),
 ])
 def test_backend_hint_respects_escaped_json_string_boundaries(tmp_path, body, recognized):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     _append_raw_chunk(path, _metadata_list_chunk(body))
     result = wav_metadata_io.inspect_wav_calibration_metadata(path)
     assert result.status is wav_metadata_io.WavCalibrationMetadataReadStatus.INVALID
@@ -594,7 +625,7 @@ def test_backend_hint_respects_escaped_json_string_boundaries(tmp_path, body, re
 
 @pytest.mark.parametrize('backend_last', [False, True])
 def test_complete_ve_json_with_escaped_strings_retains_exact_snapshot(tmp_path, backend_last):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     payload = wav_metadata()
     payload['acquisition']['machine_id'] = '"quoted" \\ device' * 2048
     if backend_last:
@@ -616,7 +647,7 @@ def test_complete_ve_json_with_escaped_strings_retains_exact_snapshot(tmp_path, 
     (b'"machine_id"', rb'"machine\u005fid"'),
 ])
 def test_escaped_duplicate_ve_keys_remain_invalid(tmp_path, key, escaped_key):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     body = json.dumps(wav_metadata()).encode()
     body = body.replace(key + b':', key + b': "ignored", ' + escaped_key + b':')
     _append_raw_chunk(path, _metadata_list_chunk(body))
@@ -624,7 +655,7 @@ def test_escaped_duplicate_ve_keys_remain_invalid(tmp_path, key, escaped_key):
 
 
 def test_quoted_backend_example_preserves_legacy_duplicate_key_normalization(tmp_path):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     body = (
         rb'{"example":"\"backend\":\"vkinging\"","nested":{"backend":"vkinging"},'
         rb'"recorded_channels":[{"wav_channel_index":"0","calibrated":true,'
@@ -640,7 +671,7 @@ def test_quoted_backend_example_preserves_legacy_duplicate_key_normalization(tmp
 @pytest.mark.parametrize('corruption', ['ordinary', 'oversized', 'truncated_riff',
                                       'truncated_comment'])
 def test_escaped_string_corruption_is_time_bounded(tmp_path, corruption):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     # An unclosed string used to restart the regex at every escaped quote,
     # taking over ten seconds even for a single bounded 64 KiB hint probe.
     body = b'{"x":"' + b'\\"' * 32750 + b'\\'
@@ -680,7 +711,7 @@ def test_escaped_string_corruption_is_time_bounded(tmp_path, corruption):
 
 @pytest.mark.parametrize('location', ['audio', 'outside_riff', 'unprefixed', 'other_list', 'nested'])
 def test_backend_hint_is_never_guessed_outside_prefixed_metadata(tmp_path, location):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     hint = b'mic_calibration={"backend":"vkinging",'
     if location == 'audio':
         _append_raw_chunk(path, _chunk(b'data', hint))
@@ -698,7 +729,7 @@ def test_backend_hint_is_never_guessed_outside_prefixed_metadata(tmp_path, locat
 
 @pytest.mark.parametrize('field,value', [('sample_rate', 48000), ('channels', 1)])
 def test_ve_header_mismatch_rejects_import_and_append_without_mutating_original(tmp_path, field, value):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     payload = wav_metadata()
     if field == 'sample_rate':
         payload['acquisition'][field] = value
@@ -714,9 +745,9 @@ def test_ve_header_mismatch_rejects_import_and_append_without_mutating_original(
 
 @pytest.mark.parametrize('fmt_case', ['missing', 'short', 'duplicate', 'after_metadata'])
 def test_ve_fmt_header_is_bounded_and_required_even_when_after_metadata(tmp_path, fmt_case):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     original = path.read_bytes()
-    # scipy writes fmt first; rebuild only these disposable test containers.
+    # The fixture writes fmt first; rebuild only these disposable test containers.
     fmt_size = struct.unpack('<I', original[16:20])[0]
     fmt_end = 20 + fmt_size + fmt_size % 2
     fmt = original[12:fmt_end]
@@ -737,14 +768,14 @@ def test_ve_fmt_header_is_bounded_and_required_even_when_after_metadata(tmp_path
 
 @pytest.mark.parametrize('prefix', [b'\xff', b'\xef\xbb\xbf'])
 def test_recognizable_backend_hint_survives_invalid_bytes_before_json(tmp_path, prefix):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     _append_raw_chunk(path, _metadata_list_chunk(prefix + b'{"backend":"vkinging",'))
     _assert_invalid_ve(path)
 
 
 @pytest.mark.parametrize('boundary', ['list', 'riff', 'padding'])
 def test_corrupt_comment_sizes_preserve_hint_only_inside_declared_bounds(tmp_path, boundary):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     body = b'mic_calibration={"backend":"vkinging",'
     if boundary == 'list':
         chunk = _chunk(b'LIST', b'INFO' + b'ICMT' + struct.pack('<I', 999999) + body)
@@ -761,7 +792,7 @@ def test_corrupt_comment_sizes_preserve_hint_only_inside_declared_bounds(tmp_pat
 def test_unrecognized_oversized_legacy_comment_retains_last_valid_compatibility(tmp_path,
                                                                            monkeypatch,
                                                                            legacy_last):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     legacy_payload = {'recorded_channels': [
         {'wav_channel_index': '0', 'calibrated': True, 'v2pa_factor': '3.5'},
     ]}
@@ -780,7 +811,7 @@ def test_unrecognized_oversized_legacy_comment_retains_last_valid_compatibility(
 @pytest.mark.parametrize('invalid_kind', ['header', 'schema'])
 def test_invalid_ve_cannot_be_masked_even_by_another_valid_ve_comment(tmp_path, invalid_first,
                                                                  invalid_kind):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     valid = wav_metadata()
     invalid = wav_metadata()
     if invalid_kind == 'header':
@@ -792,15 +823,15 @@ def test_invalid_ve_cannot_be_masked_even_by_another_valid_ve_comment(tmp_path, 
     _assert_invalid_ve(path)
 
 
-@pytest.mark.parametrize('source', ['measured', 'none'])
+@pytest.mark.parametrize('source', ['calibrated', 'none'])
 def test_two_argument_read_result_with_ve_payload_is_still_known_ve(source):
     result = wav_metadata_io.WavCalibrationMetadataReadResult(
         wav_metadata_io.WavCalibrationMetadataReadStatus.VALID, wav_metadata((source,)),
     )
     resolution = wav_metadata_io.resolve_wav_channel_v2pa_factor(result, 0)
-    assert resolution.factor == (10.0 if source == 'measured' else 1.0)
+    assert resolution.factor == (10.0 if source == 'calibrated' else 1.0)
     assert resolution.has_valid_metadata
-    assert resolution.used_file_metadata is (source == 'measured')
+    assert resolution.used_file_metadata is (source == 'calibrated')
 
 
 @pytest.mark.parametrize('stage', ['source', 'temporary', 'validation'])
@@ -808,7 +839,7 @@ def test_ve_append_close_failures_preserve_original_and_report_uncertain_ownersh
                                                                               monkeypatch, stage):
     from unit_test.base.recording_process_fakes import MetadataFileFaults
 
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     original = path.read_bytes()
     faults = MetadataFileFaults(stage)
     faults.install(monkeypatch)
@@ -827,7 +858,7 @@ def test_ve_append_close_failures_preserve_original_and_report_uncertain_ownersh
 ])
 def test_io_error_after_ve_identification_retains_backend_and_closes_reader(tmp_path, monkeypatch,
                                                                        boundary, oversized_riff):
-    path = _float_wav(tmp_path)
+    path = _pcm24_wav(tmp_path)
     body = json.dumps(wav_metadata()).encode()
     if boundary == 'comment_read':
         body += b' ' * 70000

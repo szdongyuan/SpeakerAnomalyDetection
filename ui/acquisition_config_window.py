@@ -16,7 +16,6 @@ from base.sound_device_manager import SoundDeviceManager
 from base.config_number_format import config_number_decimals
 from base.recording_defaults import RecordingDefaultsStore, recording_profile_key
 from base.recording_settings import resolve_startup_trim_ms
-from base.vkinging_input import validate_range_index
 from base.vkinging_recording_config import resolve_ve_recording_config
 from base.recording_preview_config import (
     resolve_recording_preview_time_mode,
@@ -29,7 +28,7 @@ from consts.recording_preview_consts import (
 )
 from consts.running_consts import DEFAULT_DIR
 from consts.vkinging_consts import (
-    VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY, VE_RANGE_LABELS,
+    VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY,
     VE_SAMPLE_RATE_MIN, VE_SAMPLE_RATE_MAX, VE_SAMPLE_RATES,
 )
 from ui.config_dialog_base import ConfigDialogBase
@@ -254,25 +253,8 @@ class RecordConfigWindow(BaseConfigWindow):
         advanced_layout.addWidget(self.preview_time_mode_combo, 1, 1)
         advanced_layout.addWidget(self.preview_time_mode_error_label, 2, 0, 1, 2)
         self._on_streaming_recording_toggled(self.streaming_recording_checkbox.isChecked())
-        self.ve_range_combo = QComboBox()
-        self.ve_range_combo.setObjectName("ve_range_combo")
-        for index, label in enumerate(VE_RANGE_LABELS):
-            self.ve_range_combo.addItem(label, index)
-        range_label = QLabel(tr('输入量程:'))
-        if self._is_vk:
-            try:
-                range_index = validate_range_index(self.input_data.get(VE_RANGE_INDEX_CONFIG_KEY, 0))
-            except ValueError as exc:
-                self.ve_range_combo.setCurrentIndex(-1)
-                self.ve_range_combo.setToolTip(str(exc))
-            else:
-                self.ve_range_combo.setCurrentIndex(self.ve_range_combo.findData(range_index))
-        advanced_layout.addWidget(range_label, 3, 0)
-        advanced_layout.addWidget(self.ve_range_combo, 3, 1)
-        range_label.setVisible(self._is_vk)
-        self.ve_range_combo.setVisible(self._is_vk)
-        advanced_layout.addWidget(label_startup_trim, 4, 0)
-        advanced_layout.addWidget(self.startup_trim_input, 4, 1)
+        advanced_layout.addWidget(label_startup_trim, 3, 0)
+        advanced_layout.addWidget(self.startup_trim_input, 3, 1)
         grid_layout.addWidget(self.recording_advanced_toggle, 3, 0, 1, 2, Qt.AlignLeft)
         grid_layout.addWidget(self.recording_advanced_panel, 4, 0, 1, 2)
 
@@ -307,15 +289,6 @@ class RecordConfigWindow(BaseConfigWindow):
                        if self._is_vk and self._sample_rate_load_error else str(exc))
             QMessageBox.warning(self, tr('设置警告'), message)
             return
-        if self._is_vk:
-            try:
-                range_index = validate_range_index(self.ve_range_combo.currentData())
-                resolve_ve_recording_config({
-                    "sample_rate": sample_rate, VE_RANGE_INDEX_CONFIG_KEY: range_index})
-            except ValueError as exc:
-                self._focus_advanced_field(self.ve_range_combo)
-                QMessageBox.warning(self, tr('设置警告'), str(exc))
-                return
         try:
             preview_time_mode = validate_recording_preview_time_mode(
                 self.preview_time_mode_combo.currentData()
@@ -337,8 +310,6 @@ class RecordConfigWindow(BaseConfigWindow):
             "use_streaming_recording": bool(self.streaming_recording_checkbox.isChecked()),
             RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY: preview_time_mode,
         }
-        if self._is_vk:
-            values[VE_RANGE_INDEX_CONFIG_KEY] = range_index
         return values
 
     def on_click_ok_btn(self):
@@ -349,6 +320,8 @@ class RecordConfigWindow(BaseConfigWindow):
         for key in tuple(result):
             if key.startswith("monitor_"):
                 del result[key]
+        if self._is_vk:
+            result.pop(VE_RANGE_INDEX_CONFIG_KEY, None)
         result.update(values)
         self.final_data = result
         self.accept()

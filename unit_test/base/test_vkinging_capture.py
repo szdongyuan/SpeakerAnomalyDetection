@@ -1,5 +1,6 @@
 """Task6 native and shared capture tests; every acquisition uses an injected SDK."""
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
+import hashlib
 import logging
 import os
 import re
@@ -8,6 +9,8 @@ import time
 
 import numpy as np
 import pytest
+
+from base.wav_pcm24 import quantize_pcm24
 import soundfile as sf
 
 from base.vkinging_capture import VkingingInputStream
@@ -57,14 +60,14 @@ def finish_stream(stream):
 
 
 def twelve_channel_capture_options(sdk, channels):
-    from unit_test.base.vkinging_fakes import device_info, discovery_record, wav_metadata_v2
+    from unit_test.base.vkinging_fakes import device_info, discovery_record, wav_metadata
 
     sdk.record = discovery_record(
         name="FreshDev", machine_id="test-machine-1", model="VK-TEST-12",
         channels=tuple(f"FreshDev/AIN{i}" for i in range(1, 13)))
     device = device_info(model="VK-TEST-12", physical_channels=list(range(12)),
                          max_input_channels=12)
-    metadata = wav_metadata_v2(tuple("none" for _ in channels), 51200,
+    metadata = wav_metadata(tuple("none" for _ in channels), 51200,
                                physical_channels=channels)
     metadata["acquisition"].update(model=device["model"], machine_id=device["machine_id"])
     return dict(device=device, channels=channels, calibration_metadata=metadata)
@@ -134,7 +137,7 @@ def test_twelve_channel_native_wav_preserves_selected_order(tmp_path, channels):
     assert outcome.metadata_appended and outcome.handles_released
     audio, rate = sf.read(outcome.path, dtype="float32", always_2d=True)
     assert rate == 51200
-    np.testing.assert_array_equal(audio, np.tile([(i + 1) / 16 for i in channels], (7, 1)))
+    np.testing.assert_array_equal(audio, quantize_pcm24(np.tile([(i + 1) / 16 for i in channels], (7, 1)) / 10))
     metadata = inspect_wav_calibration_metadata(outcome.path).metadata
     assert metadata["acquisition"]["model"] == "VK-TEST-12"
     assert [row["physical_input_channel"] for row in metadata["recorded_channels"]] == list(channels)
@@ -145,8 +148,8 @@ def test_single_capture_applies_requested_voltage_range(tmp_path, limit):
     from unit_test.base.vkinging_fakes import device_info, input_config
 
     config = input_config(range_min=-limit, range_max=limit)
-    metadata = wav_metadata(("none", "none"), sample_rate=51200)
-    metadata["acquisition"].update(config, machine_id="test-machine-1")
+    metadata = wav_metadata(("none", "none"), sample_rate=51200, range_max=limit)
+    metadata["acquisition"]["machine_id"] = "test-machine-1"
     stream, sdk, _, _, failures = make_stream(
         tmp_path, device=device_info(input_config=config), calibration_metadata=metadata)
     assert stream.start()
@@ -592,7 +595,7 @@ def test_shared_capture_exact_trim_pcm24_voltage_with_no_portaudio(
     assert isinstance(outcome, RecordingResult), outcome
     audio, actual = sf.read(outcome.path, dtype="float32", always_2d=True)
     assert (actual, outcome.raw_frames, outcome.final_frames) == (rate, raw, raw - trim)
-    np.testing.assert_array_equal(audio, np.full((raw - trim, 2), 8388607 / 8388608))
+    np.testing.assert_array_equal(audio, quantize_pcm24(np.tile([.825, .25], (raw - trim, 1))))
     assert sf.info(outcome.path).subtype == "PCM_24"
     assert outcome.metadata_appended and outcome.handles_released
     assert inspect_wav_calibration_metadata(outcome.path).metadata == capture.request.calibration_metadata.to_dict()
@@ -849,7 +852,7 @@ def test_main_metadata_is_required_and_cannot_damage_raw_audio(tmp_path, mode):
 
 
 @pytest.mark.parametrize("limit", [10.0, 5.0, 2.5, 1.0, 0.5, 0.1, 0.02])
-def test_quality_gate_uses_only_temporary_full_scale_and_leaves_raw_voltage(tmp_path, monkeypatch, limit):
+def test_quality_gate_uses_normalized_pcm_once(tmp_path, monkeypatch, limit):
     from base import recording_result_reader
     from unit_test.base.test_recording_finalization import read_result
     inspected = []
@@ -861,17 +864,23 @@ def test_quality_gate_uses_only_temporary_full_scale_and_leaves_raw_voltage(tmp_
     device = request.device.to_dict()
     device["input_config"].update(range_min=-limit, range_max=limit)
     metadata = request.calibration_metadata.to_dict()
-    metadata["acquisition"].update(range_min=-limit, range_max=limit)
-    capture, _, _, _ = start_capture(tmp_path, request_options={
-        "validation_thresholds": {"enabled": True},
+    for channel in metadata["recorded_channels"]:
+        channel.update(range_min=-limit, range_max=limit, volts_per_count=limit / 8388608)
+    sdk = CaptureSDK()
+    sdk.values = (limit * .75, -limit * .25)
+    capture, _, _, _ = start_capture(tmp_path, sdk, request_options={
+        "validation_thresholds": {"enabled": True, "min_variance": 0},
         "device": device, "calibration_metadata": metadata,
     })
     outcome = capture.wait(3)
     assert isinstance(outcome, RecordingResult)
-    expected = np.full((7, 2), 8388607 / 8388608, dtype=np.float32)
+    expected = quantize_pcm24(np.tile(sdk.values, (7, 1)).astype(np.float32) / limit)
+    # The standalone reader requires an explicit digest, unlike station publication.
+    outcome = replace(outcome, digest_algorithm="sha256-float32-le",
+                      sample_digest=hashlib.sha256(expected.astype("<f4").tobytes()).hexdigest())
     assert read_result(outcome, capture.request).error is None
     assert len(inspected) == 1
-    np.testing.assert_array_equal(inspected[0], expected / limit)
+    np.testing.assert_array_equal(inspected[0], expected)
     np.testing.assert_array_equal(sf.read(outcome.path, dtype="float32")[0], expected)
 
 
@@ -1109,7 +1118,7 @@ def test_measured_snapshot_never_applies_pa_gain_to_capture_or_preview(tmp_path)
         sample_rate=44100, streaming=True, calibration_metadata=metadata))
     outcome = capture.wait(3)
     assert isinstance(outcome, RecordingResult), outcome
-    np.testing.assert_array_equal(sf.read(outcome.path, dtype="float32")[0], np.full((7, 2), 8388607 / 8388608))
+    np.testing.assert_array_equal(sf.read(outcome.path, dtype="float32")[0], quantize_pcm24(np.tile([.825, .25], (7, 1))))
     preview = capture.snapshot(generation=1, sequence=1)
     assert preview.time_mode == PREVIEW_TIME_MODE_RELATIVE_LATEST
     assert preview.waveforms[0].time[-1] == 0.0
@@ -1305,7 +1314,7 @@ def test_uncalibrated_main_capture_preserves_voltage_and_cumulative_preview(tmp_
     assert outcome.final_frames == request.target_samples - request.trim_samples
     audio, rate = sf.read(request.path, dtype="float32", always_2d=True)
     assert rate == request.sample_rate
-    np.testing.assert_array_equal(audio, np.full((outcome.final_frames, 2), 8388607 / 8388608, dtype=np.float32))
+    np.testing.assert_array_equal(audio, quantize_pcm24(np.tile([.825, .25], (outcome.final_frames, 1))))
     preview = capture.snapshot(generation=1, sequence=1)
     if streaming:
         assert preview is not None
@@ -1335,6 +1344,10 @@ def test_reader_rejects_nonfinite_decoding_even_with_quality_disabled(tmp_path, 
             block = super().read(*args, **kwargs)
             block[0, 0] = np.nan
             return block
+    if purpose == "main":
+        data = sf.read(outcome.path, dtype="float32", always_2d=True)[0]
+        outcome = replace(outcome, digest_algorithm="sha256-float32-le",
+                          sample_digest=hashlib.sha256(data.astype("<f4").tobytes()).hexdigest())
     result = read_result(outcome, capture.request, opener=NonfiniteDecoder)
     assert result.audio is None and "non-finite" in result.error
     assert result.handles_released

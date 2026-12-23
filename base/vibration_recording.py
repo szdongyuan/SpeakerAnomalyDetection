@@ -12,6 +12,32 @@ from base.workbench_audio_paths import analysis_csv_directory, analysis_root
 from consts.wav_format_consts import PCM24_SCALE, WAV_PCM24_SUBTYPE
 
 
+def vibration_parameters(columns, index, channel):
+    """Resolve the frozen conversion for one WAV column, never the live device."""
+    saved = columns.get(index)
+    if (not saved or saved.get("signal_type") != "acceleration" or channel.signal_type != "acceleration"
+            or (channel.physical_channel_index is not None
+                and saved["physical_input_channel"] != channel.physical_channel_index)):
+        raise ValueError(f"CH{index + 1} 与录制的振动通道不匹配")
+    if "soundcard_vibration" in saved:
+        settings = saved["soundcard_vibration"] or {}
+        return settings.get("full_scale_peak_volts"), settings.get("sensitivity")
+    return PCM24_SCALE * saved["volts_per_count"], saved["sensitivity"]
+
+
+def acceleration_parameters(metadata, channel):
+    """Require both voltage and acceleration scales for a physical RMS measurement."""
+    if not metadata:
+        raise ValueError("缺少振动通道记录")
+    columns = {col["wav_channel_index"]: col for col in metadata["recorded_channels"]}
+    scale, sensitivity = vibration_parameters(columns, channel.channel_index, channel)
+    if scale is None:
+        raise ValueError("缺少振动通道满量程峰值电压")
+    if sensitivity is None:
+        raise ValueError("缺少加速度计标称灵敏度")
+    return scale, sensitivity
+
+
 def _waveform_blocks(path, channels, requested, block_size=None):
     metadata = inspect_wav_calibration_metadata(path)
     if not metadata.handles_released:
@@ -19,22 +45,15 @@ def _waveform_blocks(path, channels, requested, block_size=None):
             handle.close()
         raise OSError("振动 WAV 元数据读取未完成")
     if metadata.status != WavCalibrationMetadataReadStatus.VALID:
+        if metadata.declared_backend == "vkinging":
+            raise ValueError("VK 录音标定元数据损坏或版本不支持，请重新录制")
         raise ValueError("缺少振动通道记录")
     columns = {item["wav_channel_index"]: item for item in metadata.metadata["recorded_channels"]}
     selected = []
     for number, show_rms in requested.items():
         index = number - 1
-        saved, channel = columns[index], channels[index]
-        if (saved.get("signal_type") != "acceleration" or channel.signal_type != "acceleration"
-                or saved["physical_input_channel"] != channel.physical_channel_index):
-            raise ValueError(f"CH{number} 与录制的振动通道不匹配")
-        if "soundcard_vibration" in saved:
-            settings = saved["soundcard_vibration"] or {}
-            scale = settings.get("full_scale_peak_volts")
-            sensitivity = settings.get("sensitivity")
-        else:
-            scale = PCM24_SCALE * saved["volts_per_count"] if "volts_per_count" in saved else 1.0
-            sensitivity = saved["sensitivity"]
+        channel = channels[index]
+        scale, sensitivity = vibration_parameters(columns, index, channel)
         selected.append((number, channel.channel_name, scale, sensitivity, show_rms))
 
     with sf.SoundFile(path) as source:

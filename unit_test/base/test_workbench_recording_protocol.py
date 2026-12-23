@@ -24,7 +24,7 @@ SOUNDCARD = {"index": 0, "hostapi": 0, "name": "Test input", "max_input_channels
 
 def channel(physical, wav_index, device_ref="input"):
     return StationWavChannel(
-        f"ch-{physical}", f"Input {physical}", "sound", device_ref, physical, wav_index,
+        f"ch-{physical}", f"Input {physical}", "sound_pressure", device_ref, physical, wav_index,
     )
 
 
