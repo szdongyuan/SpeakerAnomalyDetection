@@ -10,9 +10,8 @@ from PyQt5.QtWidgets import QLabel, QMessageBox, QPushButton, QWidget
 
 from base.analysis_config_validation import ai_execution_issue
 from base.video.config import VideoConfig
-from ui import workbench_recording_archive_bridge as archive_bridge
 from ui.archive_audio_data_dialog import ConfigDialogBase, confirm_audio_manager_open
-from ui.i18n.recording import archive_error, deletion_error, recording_message
+from ui.i18n.recording import archive_error, deletion_error, recording_message, vibration_error
 from ui.operation_sequence import AnalysisModelSelect
 from ui.sequence.motor_station_test_panel import _DetailTable
 from ui.sequence.record_analysis_dialog import RecordAnalysisDialog
@@ -175,20 +174,10 @@ def test_nested_recording_errors(language, locale):
 
 
 @pytest.mark.parametrize("locale", ["zh_CN", "en_US"])
-def test_csv_error_preserves_registration(language, locale, monkeypatch):
+def test_vibration_error_preserves_channel(language, locale):
     language(locale)
-    archive = Mock()
-    bridge = archive_bridge.WorkbenchRecordingArchiveBridge(archive)
-    warnings = []
-    bridge.csv_failed.connect(warnings.append)
-    monkeypatch.setattr(archive_bridge, "save_vibration_csv", Mock(side_effect=ValueError("CH2 包含无效样本")))
-    station = SimpleNamespace(station_id=1, path="test.wav")
-    completion = SimpleNamespace(request_id="req", stations=[station])
-    bridge._write(completion, "产品", None)
-    archive.save.assert_called_once_with(completion, "产品", None)
-    assert warnings == [
-        "Station 1 failed to save the vibration CSV: CH2 contains invalid samples"
-        if locale == "en_US" else "工位 1 振动 CSV 保存失败：CH2 包含无效样本"]
+    assert vibration_error(ValueError("CH2 包含无效样本")) == (
+        "CH2 contains invalid samples" if locale == "en_US" else "CH2 包含无效样本")
 
 
 @pytest.mark.parametrize("locale", ["zh_CN", "en_US"])

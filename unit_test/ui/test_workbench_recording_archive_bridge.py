@@ -2,11 +2,13 @@ from datetime import date
 from threading import Event, get_ident
 from time import monotonic
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from PyQt5.QtCore import QTimer
 from PyQt5.QtTest import QSignalSpy, QTest
 
+from base import vibration_recording
 from base.workbench_recording_archive import WorkbenchRecordingArchiveError
 from ui import workbench_recording_archive_bridge as module
 
@@ -84,24 +86,22 @@ def test_thread_start_error_leaves_archive_bridge_idle(monkeypatch):
     assert not results
 
 
-def test_csv_failure_still_registers_wavs_and_exports_other_stations(qt_app, monkeypatch):
-    stations = tuple(SimpleNamespace(station_id=i, path=f"{i}.wav") for i in ("one", "two"))
-    completion = SimpleNamespace(request_id="request", stations=stations)
-    exported, registered, callbacks = [], [], []
-
-    def write_csv(station):
-        if station is stations[0]:
-            raise OSError("disk full")
-        exported.append(station)
-
-    monkeypatch.setattr(module, "save_vibration_csv", write_csv)
-    bridge = module.WorkbenchRecordingArchiveBridge(SimpleNamespace(save=lambda *args: registered.append(args[0])))
-    errors = QSignalSpy(bridge.csv_failed)
-    bridge.submit(completion, "电机", date.today(), lambda *args: callbacks.append(args))
+def test_mixed_recording_registers_without_reading_waveforms_or_writing_csv(qt_app, monkeypatch, tmp_path):
+    read, write = Mock(), Mock()
+    monkeypatch.setattr(vibration_recording, "inspect_wav_calibration_metadata", read)
+    monkeypatch.setattr(vibration_recording, "write_csv_atomic", write)
+    channels = tuple(SimpleNamespace(signal_type=kind) for kind in ("sound_pressure", "acceleration"))
+    station = SimpleNamespace(station_id="one", path=str(tmp_path / "audio" / "one.wav"), channels=channels)
+    completion = SimpleNamespace(request_id="request", stations=(station,))
+    archive, callbacks = Mock(), []
+    bridge = module.WorkbenchRecordingArchiveBridge(archive)
+    recorded_on = date.today()
+    bridge.submit(completion, "电机", recorded_on, lambda *args: callbacks.append(args))
     _wait_for_qt(lambda: not bridge.pending)
-    assert exported == [stations[1]] and registered == [completion]
+    archive.save.assert_called_once_with(completion, "电机", recorded_on)
+    read.assert_not_called()
+    write.assert_not_called()
     assert callbacks == [("request", None)]
-    assert len(errors) == 1 and "one" in errors[0][0] and "disk full" in errors[0][0]
 
 
 def test_another_recording_can_register_while_first_is_busy(qt_app):

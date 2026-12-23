@@ -44,7 +44,7 @@ def save_instance_artifacts(task, instance, result):
     if instance.analysis_type == "AI":
         return [_save_artifact("ai_summary_csv", _write_ai_summary, task, instance, result)]
     if instance.analysis_type == "VIBRATION_RMS":
-        # The recording archive already writes one full time-domain waveform per WAV.
+        # RMS is saved in the shared summary. The waveform stays in the WAV.
         return []
     if instance.analysis_type in SUMMARY_ARTIFACTS or instance.analysis_type in {"FFT", "FBA"}:
         artifacts = [_save_artifact("curve_csv", save_curve, task, instance, result)]
