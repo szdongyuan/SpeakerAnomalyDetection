@@ -565,6 +565,7 @@ def test_real_spl_scalar_bounds_keep_canonical_weighted_unit_without_limit_unit(
 def test_real_fba_grouped_bars_preserve_values_limits_labels_and_ng(qt_app, real_results, channel_count):
     from copy import deepcopy
     import pyqtgraph as pg
+    from unit_test.ui.test_station_plot_cell import axis_draw_specs
 
     task, items, _ = real_results
     original_item = next(item for item in items if item.config_key == 'FBA')
@@ -583,8 +584,15 @@ def test_real_fba_grouped_bars_preserve_values_limits_labels_and_ng(qt_app, real
         assert len(content.bars) == channel_count
         plot, = content.plots
         assert plot.record_band_labels == mapped.channels[0].panels[0].band_labels
-        assert plot.plotItem.getAxis('bottom')._tickLevels == [
-            list(enumerate(plot.record_band_labels))]
+        axis = plot.plotItem.getAxis('bottom')
+        assert axis.labels == plot.record_band_labels
+        content.resize(520, 400)
+        content.show()
+        qt_app.processEvents()
+        _, ticks, labels = axis_draw_specs(axis)
+        assert len(ticks) == len(plot.record_band_labels)
+        assert labels[0][2] == axis.labels[0] and labels[-1][2] == axis.labels[-1]
+        assert all(b[0].left() - a[0].right() >= 5 for a, b in zip(labels, labels[1:]))
         assert not plot.plotItem.ctrl.xGridCheck.isChecked()
         assert plot.plotItem.ctrl.yGridCheck.isChecked()
         assert plot.plotItem.legend is None
@@ -652,7 +660,7 @@ def test_fba_separates_different_band_domains(qt_app, real_results, difference):
         assert len(content.plots) == 2
         assert len(content.bars) == 2
         for plot, bar, channel in zip(content.plots, content.bars, mapped.channels):
-            assert plot.plotItem.getAxis('bottom')._tickLevels == [list(enumerate(channel.panels[0].band_labels))]
+            assert plot.plotItem.getAxis('bottom').labels == channel.panels[0].band_labels
             np.testing.assert_array_equal(bar.opts['x'], np.arange(len(channel.panels[0].band_labels)))
             assert bar.opts['width'] == .7
     finally:
