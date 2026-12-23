@@ -40,7 +40,10 @@ def test_audio_manager_menu_is_disabled_without_valid_role(window, access_lvl):
 
 @pytest.mark.parametrize("access_lvl", ["Operator", "Engineer", "Admin"])
 def test_audio_manager_opens_for_authenticated_roles(window, monkeypatch, access_lvl):
-    monkeypatch.setattr(main_window_module, "confirm_audio_manager_open", Mock(return_value=True))
+    window.workbench_controller = Mock(audio_tasks_pending=False, has_unfinished_round=False)
+    window.workbench_controller.get_waveform_colors.return_value = {3: '#BC6412'}
+    confirm = Mock(return_value=False)
+    monkeypatch.setattr(main_window_module, "confirm_audio_manager_open", confirm)
     dialog = Mock()
     monkeypatch.setattr(main_window_module, "ArchiveAudioDataDialog", dialog)
     window.access_lvl = access_lvl
@@ -49,7 +52,10 @@ def test_audio_manager_opens_for_authenticated_roles(window, monkeypatch, access
     assert window.function_audio_manager.isEnabled()
     window.function_audio_manager.trigger()
 
+    confirm.assert_not_called()
     dialog.assert_called_once()
+    assert dialog.call_args.kwargs['waveform_colors'] == {3: '#BC6412'}
+    dialog.return_value.show_test_interlock_notice.assert_called_once_with()
     dialog.return_value.exec.assert_called_once_with()
 
 
@@ -58,6 +64,8 @@ def test_audio_manager_opens_for_authenticated_roles(window, monkeypatch, access
 def test_audio_manager_requires_explicit_confirmation(window, ui_qapp, monkeypatch, incomplete, action):
     window.access_lvl = "Operator"
     window.workbench_controller = Mock(audio_tasks_pending=False, has_unfinished_round=incomplete)
+    window.sequence_window = Mock()
+    window.sequence_window.toolsbar.tcp_dialog.has_connected_client = not incomplete
     window.on_access_lvl_changed()
     factory = Mock()
     monkeypatch.setattr(main_window_module, "ArchiveAudioDataDialog", factory)

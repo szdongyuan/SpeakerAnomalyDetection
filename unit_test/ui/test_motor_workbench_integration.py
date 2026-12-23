@@ -1800,6 +1800,7 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
     client = QTcpSocket()
     client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
     assert client.waitForConnected(2000)
+    _wait_for_qt(lambda: tcp.has_connected_client)
 
     def execute():
         window._update_hardware_busy_state()
@@ -1832,6 +1833,44 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
             assert _start_plc_forward(client)["success"] is True
         assert len(r.requests) == 1
         assert not window.function_audio_manager.isEnabled()
+    finally:
+        if r.requests:
+            _cancel_test_capture(window, r.requests)
+        client.abort()
+        tcp.stop_service()
+
+
+def test_idle_audio_manager_blocks_starts_even_when_plc_connects_after_opening(
+        daily_round_window, config_files, monkeypatch):
+    _configure_plc_product(config_files)
+    r, window = daily_round_window, daily_round_window.window
+    window.on_workbench_configuration_committed()
+    button = window.sequence_window.player_btn
+    _wait_for_qt(lambda: button.isEnabled() and window.function_audio_manager.isEnabled())
+    tcp = window.sequence_window.toolsbar.tcp_dialog
+    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    client = QTcpSocket()
+    confirm = Mock(return_value=False)
+    monkeypatch.setattr(main_module, "confirm_audio_manager_open", confirm)
+
+    def execute():
+        assert not button.isEnabled()
+        window.workbench_controller.start_recording()
+        client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
+        assert client.waitForConnected(2000)
+        assert _start_plc_forward(client)["success"] is False
+        assert not r.requests
+
+    dialog = Mock()
+    dialog.exec.side_effect = execute
+    monkeypatch.setattr(main_module, "ArchiveAudioDataDialog", Mock(return_value=dialog))
+    try:
+        window.on_audio_manager_init()
+        confirm.assert_not_called()
+        dialog.exec.assert_called_once()
+        assert button.isEnabled() and window.function_audio_manager.isEnabled()
+        assert _start_plc_forward(client)["success"] is True
+        assert len(r.requests) == 1
     finally:
         if r.requests:
             _cancel_test_capture(window, r.requests)
@@ -1872,7 +1911,7 @@ def test_audio_manager_waits_for_analysis_then_warns_between_conditions(
     r.deliver(window, tasks)
     _wait_for_qt(window.function_audio_manager.isEnabled)
     window.on_audio_manager_init()
-    confirm.assert_called_with(window, False)
+    confirm.assert_called_once_with(window, True)
     assert dialog.call_count == 2
 
 
