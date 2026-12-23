@@ -8,7 +8,9 @@ import pytest
 
 from base.ai.result_summary import AI_HEADER, LEGACY_AI_HEADER, pass_condition
 from base.analysis.storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
-from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
+from base.audio_analysis_result_source import (
+    discover_recording_results, item_channels, read_item_scalars, read_saved_selection,
+)
 from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
 from base.saved_analysis_models import SAVED_SOUND_QUALITY_ANALYSES as SOUND_QUALITY_ANALYSES
 
@@ -60,6 +62,61 @@ def test_legacy_summary_preserves_explicit_limit_weighting(tmp_path):
                  ['通道', '总体声压级dB(Z)', '上限dB(A)', 'result'], [['CH1', 30, 40, 'OK']])
     metric = read(path).metrics[0]
     assert metric.unit == 'dB(Z)' and metric.limit_unit == 'dB(A)'
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_vibration_rms_saves_one_summary_and_reuses_recorded_waveform(tmp_path, checked):
+    wav = tmp_path / "audio" / "OK" / "mixed.wav"
+    config = {"limit_checked": checked, "lower_limit": None, "upper_limit": 0.5}
+    instances = tuple(SimpleNamespace(
+        config_key="振动 RMS 1", analysis_type="VIBRATION_RMS", channel_index=index, parameters=config,
+    ) for index in (2, 1))
+    task = SimpleNamespace(analysis_result_directory=str(tmp_path), wav_path=str(wav),
+                           instances=instances, task_id="rms")
+    group = []
+    for instance, rms in zip(instances, (0.6, 0.0000123456)):
+        result = {
+            "metrics": {"rms": rms, "unit": "m/s²", "analysis_start_time_sec": 0.2,
+                        "analysis_end_time_sec": 0.8},
+            "judgement": ("NG" if rms > 0.5 else "OK") if checked else None,
+        }
+        assert save_instance_artifacts(task, instance, result) == []
+        group.append((instance, result))
+
+    outcome = save_summary_artifacts(task, {"rms": group})["rms"]
+    assert outcome["status"] == "saved" and outcome["kind"] == "vibration_rms_summary_csv"
+    path = Path(outcome["path"])
+    assert path == tmp_path / "csv" / "OK" / "mixed" / "振动_RMS_1_振动RMS汇总.csv"
+    assert list(path.parent.iterdir()) == [path]
+    before = path.read_bytes()
+    write(path.parent / "振动_振动波形.csv",
+          ["时间 (s)", "CH2_振动加速度 m/s²", "CH3_振动加速度 m/s²", "CH4_振动加速度 m/s²"],
+          [[0, 1, 2, 3], [1, 4, 5, 6]])
+    found = discover_recording_results(wav)
+    assert not found.issues and len(found.items) == 2
+    item, = [i for i in found.items if i.analysis_type == "VIBRATION_RMS"]
+    assert [name for name, _ in item_channels(item)[0]] == ["CH2", "CH3"]
+    scalars = read_item_scalars(item)
+    assert not scalars.issues and [v.channel_id for v in scalars.values] == ["CH2", "CH3"]
+    for channel, rms, points, verdict in [("CH2", 0.0000123456, [1, 4], "OK"), ("CH3", 0.6, [2, 5], "NG")]:
+        selected = read_saved_selection(item, channel)
+        assert not selected.issues
+        curve, = selected.curves
+        np.testing.assert_array_equal(curve.y, points)
+        value, = selected.metrics
+        assert float(value.value) == rms and value.unit == "m/s²"
+        assert value.analysis_window == (0.2, 0.8)
+        assert value.lower is None and value.upper == (0.5 if checked else None)
+        assert value.judgement == (verdict if checked else "未启用")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("unit, end", [("V", 1.0), ("m/s²", 0.1)])
+def test_vibration_rms_rejects_incompatible_unit_or_window(tmp_path, unit, end):
+    path = write(tmp_path / "X_振动RMS汇总.csv",
+                 ["通道", "分析起始时间(s)", "分析结束时间(s)", f"振动 RMS {unit}", "下限m/s²", "上限m/s²", "判定结果"],
+                 [["CH1", 0.2, end, 1.25, "", "", "未启用"]])
+    assert not read(path).read_ok
 
 
 def current_artifacts(tmp_path, kind='SPL', channel=0):

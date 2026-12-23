@@ -447,7 +447,7 @@ def _threshold_values(kind, basis, unit):
     parts = []
     bound_prefix = ''
     if basis['measured'] is not None:
-        labels = {'overall_spl': '总体声压级', 'steady_state_average': '稳态平均响度',
+        labels = {'rms': '振动 RMS', 'overall_spl': '总体声压级', 'steady_state_average': '稳态平均响度',
                   'max_transient': '最大瞬态响度', 'specific_loudness_summed_exceedance': '特征响度超限总量'}
         labels.update(SOUND_QUALITY_ANALYSES.get(kind, {}).get('metrics', ()))
         measured = basis['measured']

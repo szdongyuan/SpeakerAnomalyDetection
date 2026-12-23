@@ -279,6 +279,24 @@ def test_failed_judgement_uses_only_the_selected_scalar(kind, metric, metrics, e
     assert not result.ng_ranges and not result.ok_ranges
 
 
+def test_rms_plot_uses_the_first_valid_station_value_for_each_condition_and_channel():
+    state = WorkbenchResultState()
+    open_round(state, stations=[("station-a", 1, ("窗口", "全段"))])
+    first = dict(instance("窗口", "VIBRATION_RMS", "NG", metric="rms",
+                          metrics={"rms": .0525912, "unit": "m/s²"}), channel_index=1)
+    second = instance("窗口", "VIBRATION_RMS", judgement=None, metrics={"rms": 0., "unit": "m/s²"})
+    entire = dict(instance("全段", "VIBRATION_RMS", judgement=None,
+                           metrics={"rms": 6.934, "unit": "m/s²"}), channel_index=1)
+    left = state.receive("round-1", "station-a", "forward", payload(items=[entire, first, second]))
+    assert left.rows[0][1] == "CH2: 0.05259 m/s²\nCH1: 0 m/s²"
+    assert left.vibration_rms["forward"] == {2: ("窗口", "0.05259 m/s²"), 1: ("窗口", "0 m/s²")}
+    reverse = state.receive("round-1", "station-a", "reverse",
+                            payload("reverse", [first, first, dict(second, execution_status="分析失败"), entire,
+                                                instance("全段", "VIBRATION_RMS", metrics={"rms": float("nan")})]))
+    assert reverse.vibration_rms["forward"] == left.vibration_rms["forward"]
+    assert reverse.vibration_rms["reverse"] == {2: ("全段", "6.934 m/s²")}
+
+
 def test_config_keys_keep_same_type_items_separate_in_frozen_order():
     state = WorkbenchResultState()
     keys = ["SPL-A", "SPL-B", "FFT"]

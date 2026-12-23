@@ -1,5 +1,6 @@
 """Product configuration service. Persistence reuses the existing JSON utilities."""
 import copy
+import logging
 import os
 from pathlib import PureWindowsPath
 
@@ -58,10 +59,12 @@ class ProductTestProjectConfigManager:
             errors = validate_structure(defaults, allow_empty_name=True)
             if not errors:
                 return copy_project(defaults, ""), ""
-            reason = "\n".join(errors)
+            logging.getLogger("core").warning("Invalid product defaults: %s", errors)
+            reason = "默认配置与当前版本不兼容"
         else:
-            reason = str(defaults)
-        return default_project(), f"默认配置无法读取，已使用基础配置。\n{reason}"
+            logging.getLogger("core").warning("Cannot read product defaults: %s", defaults)
+            reason = "默认配置无法读取"
+        return default_project(), f"{reason}，已使用基础配置。请重新配置并点击“设为默认”。"
 
     def load_registry(self):
         if not os.path.exists(self.registry_path):
@@ -132,7 +135,7 @@ class ProductTestProjectConfigManager:
                 and (queue_names is None or name in queue_names)}
 
     def validate_project(self, project, current_file=None, queue_catalog=None, *,
-                         check_acquisition_consistency=False, allow_empty_name=False):
+                         check_acquisition_consistency=False, allow_empty_name=False, channel_issues=None):
         # Existing files must remain editable so their conflicting bindings can be corrected.
         errors = validate_structure(project, allow_empty_name=allow_empty_name, check_shared_ve_signals=True)
         warnings = []
@@ -141,7 +144,7 @@ class ProductTestProjectConfigManager:
             if name_error:
                 errors.append(name_error)
             catalog = self.load_queue_catalog() if queue_catalog is None else queue_catalog
-            errors.extend(validate_references(project, catalog))
+            errors.extend(validate_references(project, catalog, channel_issues=channel_issues))
             state = self.get_hardware_state()
             for station in project["stations"]:
                 for col, channel in enumerate(station["channels"], 1):
@@ -156,8 +159,8 @@ class ProductTestProjectConfigManager:
                 "use_errors": errors + [RUNTIME_UNAVAILABLE], "use_warnings": warnings,
                 "test_mode_errors": [RUNTIME_UNAVAILABLE]}
 
-    def save_project(self, current_file, project_data, *, update_active=True):
-        validation = self.validate_project(project_data, current_file)
+    def save_project(self, current_file, project_data, *, update_active=True, channel_issues=None):
+        validation = self.validate_project(project_data, current_file, channel_issues=channel_issues)
         if validation["save_errors"]:
             return False, "\n".join(validation["save_errors"])
         if current_file and not self._is_safe_file_name(current_file):
@@ -258,11 +261,12 @@ class ProductTestProjectConfigManager:
         errors = validate_structure(project)
         return (False, "\n".join(errors)) if errors else (True, project)
 
-    def save_as(self, project, new_name):
+    def save_as(self, project, new_name, *, channel_issues=None):
         errors = validate_structure(project)
         if errors:
             return False, "\n".join(errors)
-        return self.save_project(None, copy_project(project, new_name), update_active=False)
+        return self.save_project(None, copy_project(project, new_name), update_active=False,
+                                 channel_issues=channel_issues)
 
     def existing_project_file(self, identity):
         for entry in self.load_registry()["configs"]:

@@ -628,8 +628,12 @@ class StationPlotGrid(QWidget):
             raise ValueError('当前图框未配置工况分区')
         cell.set_condition_curve_data(condition_id, series, status=status, detail=detail, summaries=summaries)
 
-    def set_vibration_data(self, row, column, condition_id, values, show_rms):
-        self._cell(row, column, "set_vibration_data").set_vibration_data(condition_id, values, show_rms)
+    def set_vibration_rms(self, row, column, condition_id, results):
+        self._cell(row, column, "set_vibration_rms").set_vibration_rms(condition_id, results)
+
+    def set_vibration_data(self, row, column, condition_id, values):
+        cell = self._cell(row, column, "set_vibration_data")
+        cell.set_vibration_data(condition_id, values)
 
     def set_condition_heatmap_data(self, row, column, condition_id, heatmap, *, status='', detail=''):
         cell = self._cell(row, column, 'set_condition_heatmap_data')

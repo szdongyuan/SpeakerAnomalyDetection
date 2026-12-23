@@ -370,6 +370,11 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
             background: $PRIMARY_HOVER;
             border-color: $PRIMARY_HOVER;
         }
+        PushButton#semanticPrimaryButton:disabled {
+            background: $FIELD_BG;
+            border-color: $BORDER;
+            color: $BORDER_STRONG;
+        }
         QGroupBox {
             background: $FIELD_BG;
             border: 1px solid $BORDER;
@@ -460,6 +465,9 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
 
     def accept_config(self, config: dict[str, Any]) -> None:
         """Capture validated form data before emitting the accepted signal."""
+        selector = getattr(self, "channel_selector", None)
+        if isinstance(selector, MultiChannelSelectorWidget) and selector.has_unavailable_selection():
+            return
         self._accepted_config = deepcopy(config)
         self.accept()
 
@@ -972,21 +980,59 @@ class MultiChannelSelectorWidget(QWidget):
         self.channel_grid.setVerticalSpacing(6)
         label = Label(tr("多通道:") if english_ui() else tr("通道:"))
         self.channel_grid.addWidget(label, 0, 0, Qt.AlignVCenter)
-        for index, channel in enumerate(self.available_channels):
-            checkbox = CheckBox(f"In{channel + 1}", self)
-            checkbox.setChecked(channel in selected)
-            checkbox.toggled.connect(partial(self._on_channel_toggled, channel))
-            self.channel_checkboxes[channel] = checkbox
-            self.channel_grid.addWidget(
-                checkbox,
-                index // self.CHANNELS_PER_ROW,
-                1 + index % self.CHANNELS_PER_ROW,
-            )
+        for channel in self.available_channels:
+            self._add_checkbox(channel, channel in selected)
+        self._layout_channels(self.CHANNELS_PER_ROW)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(self.channel_grid)
         layout.addStretch()
         self.setToolTip(tr('各通道共用参数和阈值；至少选择一个通道。'))
+
+    def _add_checkbox(self, channel, checked):
+        checkbox = CheckBox(f"In{channel + 1}", self)
+        checkbox.setChecked(checked)
+        checkbox.toggled.connect(partial(self._on_channel_toggled, channel))
+        self.channel_checkboxes[channel] = checkbox
+
+    def _layout_channels(self, columns):
+        for index, channel in enumerate(sorted(self.channel_checkboxes)):
+            row, column = divmod(index, columns)
+            self.channel_grid.addWidget(self.channel_checkboxes[channel], row, column + 1)
+
+    def has_unavailable_selection(self):
+        return bool(set(self.selected_channels()).difference(self.available_channels))
+
+    def show_wav_selection(self, selected):
+        """Keep stale WAV positions visible until the operator removes them."""
+        missing = sorted(set(selected).difference(self.available_channels))
+        for channel in missing:
+            self._add_checkbox(channel, True)
+        for channel, checkbox in self.channel_checkboxes.items():
+            checkbox.setText(f"CH{channel + 1}")
+        self.set_selected_channels(selected)
+        if not missing:
+            return
+
+        # Keep every choice reachable in the narrow WAV input panel.
+        self._layout_channels(columns=4)
+        hint = tr("请勾选可用通道，取消勾选不可用通道。")
+        default_tip = self.toolTip()
+        for channel in missing:
+            checkbox = self.channel_checkboxes[channel]
+            status = checkbox.text() + tr("（不可用）")
+            checkbox.setAccessibleName(status)
+            checkbox.setToolTip(status + "\n" + hint)
+            checkbox.setStyleSheet("QCheckBox:enabled { color: #ad5200; text-decoration: underline; }")
+
+        def update_unavailable():
+            for channel in missing:
+                checkbox = self.channel_checkboxes[channel]
+                checkbox.setEnabled(checkbox.isChecked())
+            self.setToolTip(hint if self.has_unavailable_selection() else default_tip)
+
+        self.selection_changed.connect(update_unavailable)
+        update_unavailable()
 
     def current_channel(self) -> int:
         return self.selected_channels()[0]

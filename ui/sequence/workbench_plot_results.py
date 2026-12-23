@@ -92,6 +92,14 @@ def build_condition_result(binding, segment, result):
         if not isinstance(payload, dict) or payload.get('kind') != 'curve':
             issues.append(f'{label}：没有折线绘图数据')
             continue
+        if (binding.analysis_type == "VIBRATION_RMS" and segment.y_unit == "g"
+                and payload.get("y_unit") == "m/s²"):
+            metrics = dict(instance["metrics"], unit="g")
+            for field in ("rms", "overall_lower_limit", "overall_upper_limit"):
+                if metrics.get(field) is not None:
+                    metrics[field] /= 9.80665
+            payload = dict(payload, y_unit="g", y=[value / 9.80665 for value in payload["y"]])
+            instance = dict(instance, metrics=metrics, display_payload=payload)
         if payload.get('x_unit') != segment.x_unit or not _unit_matches(payload.get('y_unit'), segment.y_unit):
             issues.append(f'{label}：绘图单位与当前坐标轴不一致')
             continue

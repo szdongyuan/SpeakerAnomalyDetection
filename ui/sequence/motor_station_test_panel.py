@@ -106,12 +106,15 @@ class _StationHeader(_ResultColumns, QPushButton):
             QApplication.style().drawPrimitive(QStyle.PE_IndicatorBranch, option, painter, self)
 
     def set_results(self, statuses, result):
-        incomplete = any("结果不完整" in status or status == "测试异常" for status in (*statuses, result))
-        self.setFixedHeight(max(34, self.fontMetrics().height() * (3 if incomplete else 1) + 14))
+        # The plot header shows the full station verdict. Keep actual NGs in the table.
+        lines = 3 if "测试异常" in (*statuses, result) else 1
+        self.setFixedHeight(max(34, self.fontMetrics().height() * lines + 14))
         for label, status in zip(self._labels[1:], (*statuses, result)):
-            label.setText(tr(status))
+            display = {"结果不完整": "", "NG（结果不完整）": "NG"}.get(status, status)
+            label.setText(tr(display) if display else "")
             label.setWordWrap(True)
             label.setToolTip(tr(status))
+            label.setAccessibleName(tr(status))
             # Local styles override ancestor rules and reset weight on every update.
             label.setStyleSheet(stylesheet(f"color: {MOTOR_STATION_STATUS_COLORS[status]}; font-weight: 400;"))
 

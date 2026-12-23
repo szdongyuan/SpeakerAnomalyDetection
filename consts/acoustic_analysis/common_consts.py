@@ -19,6 +19,7 @@ SHARPNESS_OUTPUT_TIME_RESOLUTION_MS = 2.0
 FLUCTUATION_METHOD = "ecma418_2_2025"
 
 # Persisted queue name prefixes include the separator before the item number.
+VIBRATION_RMS_ITEM = "振动 RMS "
 SUPPORTED_ANALYSIS_ITEMS = [
     "声压级 (SPL) ",
     "频谱分析 (Spec) ",
@@ -29,6 +30,7 @@ SUPPORTED_ANALYSIS_ITEMS = [
     "尖锐度 (SHRP) ",
     "粗糙度 (ROUGH) ",
     "波动度 (FLUC) ",
+    VIBRATION_RMS_ITEM,
 ]
 
 # Presentation names shared by configuration, exports and result consumers.

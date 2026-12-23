@@ -1,11 +1,30 @@
 """Execution requirements shared by analysis configuration and submission."""
 
+import math
 import re
 
 from consts.acoustic_analysis.common_consts import SHARPNESS_METHOD, SHARPNESS_OUTPUT_TIME_RESOLUTION_MS
 
 
 ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
+
+
+def vibration_rms_limits(parameters):
+    """Validate optional inclusive acceleration bounds in m/s²."""
+    enabled = parameters.get("limit_checked", False)
+    if type(enabled) is not bool:
+        raise ValueError("振动 RMS 判定开关无效")
+    if not enabled:
+        return None, None
+    lower, upper = parameters.get("lower_limit"), parameters.get("upper_limit")
+    if lower is None and upper is None:
+        raise ValueError("振动 RMS 至少需要一个判定限值")
+    for value in (lower, upper):
+        if value is not None and (type(value) not in (float, int) or value < 0 or not math.isfinite(value)):
+            raise ValueError("振动 RMS 限值必须是非负有限数值")
+    if lower is not None and upper is not None and lower > upper:
+        raise ValueError("下限不能大于上限")
+    return lower, upper
 
 
 def acoustic_channel_mismatch(analysis_type, signal_type):

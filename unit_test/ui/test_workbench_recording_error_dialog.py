@@ -8,17 +8,21 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QLabel, QMessageBox, QPushButton, QTextEdit, QWidget
 
 from base.workbench_recording_request import WorkbenchRecordingRequestError
-from ui.workbench_recording_error_dialog import RecordingMoveNotice, confirm_plot_warning, recording_error_dialog
+from ui.workbench_recording_error_dialog import (
+    RecordingMoveNotice, confirm_plot_warning, confirm_vibration_warning, recording_error_dialog,
+)
 
 
 @pytest.mark.parametrize('action', ['继续测试', '取消测试', Qt.Key_Escape, Qt.Key_Return])
-def test_plot_prompt_only_explicit_continue_accepts(ui_qapp, action):
+@pytest.mark.parametrize("prompt", [confirm_plot_warning, confirm_vibration_warning])
+def test_start_prompt_only_explicit_continue_accepts(ui_qapp, action, prompt):
     from consts.ui_style_const import main_window_base_style
 
     parent = QWidget()
     parent.setStyleSheet(main_window_base_style)
     seen = []
-    message = '「响度」请统一响度显示单位\n工况1 sone，工况2 phon'
+    message = ("工位1   AIN2, AIN4" if prompt is confirm_vibration_warning
+               else "「响度」请统一响度显示单位\n工况1 sone，工况2 phon")
 
     def decide():
         dialog = ui_qapp.activeModalWidget()
@@ -29,7 +33,7 @@ def test_plot_prompt_only_explicit_continue_accepts(ui_qapp, action):
             QTest.keyClick(dialog, action)
 
     QTimer.singleShot(0, decide)
-    assert confirm_plot_warning(parent, message) == (action == '继续测试')
+    assert prompt(parent, message) == (action == '继续测试')
     assert seen == [message]
     parent.close()
 

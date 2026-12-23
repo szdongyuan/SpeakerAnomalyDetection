@@ -174,13 +174,14 @@ def test_vibration_channel_selection_message(configuration, grid, qt_app, has_vi
 def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tmp_path):
     layout = template_layout()
     layout["plot_templates"]["spl"].update(analysis_type="VIBRATION_WAVEFORM", data_source="recording_waveform",
-        show_rms=True, channel_display={"show_all_analyzed_channels": True})
+        show_rms=False, channel_display={"show_all_analyzed_channels": True})
     context = configuration.analysis.context
     stations = tuple(replace(s, channels=tuple(replace(ch, signal_type="acceleration")
                      for ch in s.channels)) for s in context.stations)
     config = replace(configuration, analysis=replace(configuration.analysis, context=replace(context, stations=stations)),
                      ui=replace(configuration.ui, layout=parse_plot_templates(layout)))
     projection = show(grid, config, qt_app)
+    assert "show_rms" not in projection.cells[0][0].condition_plot.settings
     presenter = WorkbenchPlotPresenter(grid)
     presenter.configure(projection, invalidate_requests=True)
     cell = grid._cells[0, 0]
@@ -217,51 +218,60 @@ def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tm
     assert not presenter.waveforms.uses_path(path)
     for view in (cell, cell._detail_dialog.cell):
         assert view.empty_labels[condition].text() == ""
-        assert "6.934" in view.overall_labels[condition].text()
+        assert not view.overall_labels[condition].text()
+    assert cell._waveforms[condition][0][2] is None
+    identity = dict(station_id=station, condition_id=condition, request_id="first")
+    presenter.waveforms.show_rms(identity, {1: ("振动 RMS 1", "0.05259 m/s²")})
+    presenter.waveforms.show_rms(dict(identity, request_id="old"), {1: ("旧值", "99 m/s²")})
     detail = cell._detail_dialog.cell
-    detail.unit_selector.setCurrentText("V")
     second_condition = next(key for key in cell.conditions if key != condition)
-    cell.set_condition_state(second_condition, "采集中", clear=True)
-    assert detail.unit_selector.currentText() == "V"
-    values = cell._waveforms[condition][0]
-    cell.set_vibration_data(second_condition, values, show_rms=True)
-    assert detail.unit_selector.currentText() == "V"
-    assert [item["wav_channel"] for item in detail._condition_series[second_condition]] == [2]
-    assert cell.unit_selector.currentText() == "m/s²"
+    values = cell._waveforms[condition]
+    calibrated, uncalibrated = values
+    for view in (cell, detail):
+        assert [item["wav_channel"] for item in view._condition_series[condition]] == [1]
+        assert view.overall_labels[condition].text() == "CH1 RMS 0.05259 m/s²"
+        assert "CH2" in view.condition_labels[condition].toolTip()
+        assert "未配置灵敏度" in view.condition_labels[condition].toolTip()
+
+    # A relative-amplitude channel cannot share the acceleration axis.
+    cell.set_vibration_data(condition, [calibrated, (uncalibrated[0], "FS", None)])
+    for view in (cell, detail):
+        assert view.overall_labels[condition].text() == "CH1 RMS 0.05259 m/s²"
+    presenter.waveforms.show_rms(identity, {1: ("振动 RMS 1", "0.05259 m/s²")})
+    for view in (cell, detail):
+        assert "仅显示相对幅值" not in view.condition_labels[condition].toolTip()
+
+    # The first recording lacks sensitivity. The next has acceleration data.
+    cell.set_vibration_data(condition, [uncalibrated])
+    cell.set_vibration_rms(second_condition, {1: ("振动 RMS 2", "0.05066 m/s²")})
+    cell.set_vibration_data(second_condition, [calibrated])
+    for view in (cell, detail):
+        assert not view._condition_series[condition]
+        assert view.empty_labels[condition].text() == "未配置灵敏度"
+        assert not view.empty_labels[second_condition].text()
+        assert view.overall_labels[second_condition].text() == "CH1 RMS 0.05066 m/s²"
+        assert view.plot_widget.getPlotItem().getAxis("left").labelText == "m/s²"
+        assert len(view.plot_widget.listDataItems()) == 1
+    cell.set_vibration_data(condition, values)
     cell.set_condition_state(second_condition, "待采集", clear=True)
-    cell.set_vibration_data(condition, [item for item in values if item[1] == "m/s²"], show_rms=True)
-    assert detail.unit_selector.currentText() == "m/s²"
-    cell.set_vibration_data(condition, values, show_rms=True)
-    cell.close_detail()
-    qt_app.processEvents()
-    assert cell.unit_selector.count() == 2
-    assert cell.unit_selector.currentText() == "m/s²"
-    assert "6.934" in cell.overall_labels[condition].text()
-    cell.unit_selector.setCurrentText("V")
-    assert "未配置灵敏度" in cell.overall_labels[condition].text()
-    assert cell.plot_widget.getPlotItem().getAxis("left").labelText == "V"
-    assert [item["wav_channel"] for item in cell._condition_series[condition]] == [2]
+    for view in (cell, detail):
+        tooltip = view.condition_labels[condition].toolTip()
+        assert "CH1 · 振动 RMS 1 · 0.05259 m/s²" in tooltip and "未判定" not in tooltip
     presenter.cancel_round({station})
+    presenter.waveforms.show_rms(identity, {1: ("迟到", "99 m/s²")})
+    cell.close_detail()
     cell.open_detail()
     detail = cell._detail_dialog.cell
-    assert detail.unit_selector.currentText() == "V"
-    for view in (detail, cell):
-        for unit in ("m/s²", "V"):
-            view.unit_selector.setCurrentText(unit)
-            axis = view.plot_widget.getPlotItem().getAxis("left")
-            assert axis.labelText == unit
-            assert axis.label.toolTip() == ("未配置灵敏度" if unit == "V" else "")
-            assert "本轮已终止" in view.condition_labels[condition].text()
-            tooltip = view.condition_labels[condition].toolTip()
-            expected = "CH1 · RMS（去直流） 6.934 m/s²" if unit == "m/s²" else "CH2 · 未配置灵敏度"
-            assert expected in tooltip and "未判定" not in tooltip
-            assert "请修正配置" in tooltip
-    cell.set_vibration_data(condition, cell._waveforms[condition][0], show_rms=False)
+    for view in (cell, detail):
+        assert "本轮已终止" in view.condition_labels[condition].text()
+        tooltip = view.condition_labels[condition].toolTip()
+        assert not view.overall_labels[condition].text() and "m/s²" not in tooltip
+        assert "请修正配置" in tooltip
+    cell.set_vibration_data(condition, [calibrated])
     for view in (cell, detail):
         assert view.condition_labels[condition].toolTip() == view.conditions[condition].name
-        assert view.plot_widget.getPlotItem().getAxis("left").label.toolTip() == "未配置灵敏度"
     # An ordinary sound card with no voltage scale can only report digital amplitude.
-    cell.set_vibration_data(condition, [(values[1][0], "FS", None)], show_rms=True)
+    cell.set_vibration_data(condition, [(uncalibrated[0], "FS", None)])
     for view in (cell, detail):
         assert view.plot_widget.getPlotItem().getAxis("left").labelText == "Amplitude"
         assert "仅显示相对幅值" in view.overall_labels[condition].text()
@@ -274,6 +284,7 @@ def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tm
     # Results collected for an old request must never repopulate a newer round.
     presenter.recording_started(SimpleNamespace(request_id="req", condition_id=condition,
         analysis=config.analysis), starts_round=True)
+    assert not cell._rms and not cell.overall_labels[condition].text()
     presenter.waveforms.submit(SimpleNamespace(request_id="req", condition_id=condition,
         stations=(SimpleNamespace(station_id=station, path=str(path), channels=channels),)))
     presenter._request_ids[station, condition] = "next"
@@ -298,7 +309,7 @@ def test_cancel_round_updates_vibration_cells_and_discards_late_jobs(qt_app, mon
     waveforms = presenter.waveforms
     stations = [SimpleNamespace(station_id=name, path=name + ".wav", channels=())
                 for name in ("A", "B")]
-    waveforms.targets = [(0, col, station.station_id, condition, ((1, "CH1"),), False)
+    waveforms.targets = [(0, col, station.station_id, condition, ((1, "CH1"),))
                          for col, station in enumerate(stations) for condition in ("C1", "C2")]
     pool = Mock()
     monkeypatch.setattr(vibration_waveform, "QThreadPool", SimpleNamespace(globalInstance=lambda: pool))
@@ -321,7 +332,7 @@ def test_cancel_round_updates_vibration_cells_and_discards_late_jobs(qt_app, mon
     presenter.recording_state(old_context, "保存中")
     grid.set_condition_state.assert_called_once_with(0, 1, "C1", "保存中", "", clear=False)
     old_b.run()
-    grid.set_vibration_data.assert_called_once_with(0, 1, "C1", ["wave"], False)
+    grid.set_vibration_data.assert_called_once_with(0, 1, "C1", ["wave"])
     waveforms.submit(SimpleNamespace(request_id="old", condition_id="C2", stations=stations[:1]))
     assert pool.start.call_count == 2
     new_a, new_b = start("new")
@@ -331,6 +342,6 @@ def test_cancel_round_updates_vibration_cells_and_discards_late_jobs(qt_app, mon
     old_a.run()
     grid.set_vibration_data.assert_not_called()
     new_a.run()
-    grid.set_vibration_data.assert_called_once_with(0, 0, "C1", ["wave"], False)
+    grid.set_vibration_data.assert_called_once_with(0, 0, "C1", ["wave"])
     new_b.run()
     assert not waveforms.pending

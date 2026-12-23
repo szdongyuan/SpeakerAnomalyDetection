@@ -17,8 +17,21 @@ def _message_width_limit(dialog):
 
 
 def confirm_plot_warning(parent, message):
+    return _confirm_start_warning(
+        parent, tr("绘图配置提示"), message, tr("继续测试将跳过以上图表的绘制，不影响各工况的分析和判定。"),
+    )
+
+
+def confirm_vibration_warning(parent, message):
+    return _confirm_start_warning(
+        parent, tr("振动灵敏度未配置"), message,
+        tr("以上通道无加速度波形和 RMS 结果，是否继续录音？"),
+    )
+
+
+def _confirm_start_warning(parent, title, message, guidance):
     dialog = QDialog(parent)
-    dialog.setWindowTitle(tr("绘图配置提示"))
+    dialog.setWindowTitle(title)
     dialog.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
     dialog.setStyleSheet(
         ui_style_const.qdialog_style
@@ -41,7 +54,7 @@ def confirm_plot_warning(parent, message):
     height = int(details.document().size().height()) + 6
     details.setFixedHeight(min(height, dialog.screen().availableGeometry().height() // 2))
     layout.addWidget(details)
-    explanation = QLabel(tr("继续测试将跳过以上图表的绘制，不影响各工况的分析和判定。"), dialog)
+    explanation = QLabel(guidance, dialog)
     explanation.setWordWrap(True)
     layout.addWidget(explanation)
     actions = QHBoxLayout()

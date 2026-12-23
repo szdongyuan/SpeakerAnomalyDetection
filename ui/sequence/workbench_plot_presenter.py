@@ -33,8 +33,9 @@ class WorkbenchPlotPresenter:
                 if cell.condition_plot.settings.get("data_source") == "recording_waveform":
                     for segment in cell.condition_plot.conditions:
                         if segment.channels:
-                            self.waveforms.targets.append((row, column, cell.condition_plot.station_id,
-                                segment.condition_id, segment.channels, cell.condition_plot.settings["show_rms"]))
+                            self.waveforms.targets.append((
+                                row, column, cell.condition_plot.station_id, segment.condition_id, segment.channels,
+                            ))
                     continue
                 if cell.condition_plot.settings.get('data_source') == 'simulated':
                     for index, segment in enumerate(cell.condition_plot.conditions):
@@ -74,7 +75,7 @@ class WorkbenchPlotPresenter:
         if self._started_request == context.request_id:
             return
         self._started_request = context.request_id
-        for row, column, _, condition, _, _ in self.waveforms.targets:
+        for row, column, _, condition, _ in self.waveforms.targets:
             if starts_round or condition == context.condition_id:
                 self._grid.set_condition_state(row, column, condition,
                     "采集中" if condition == context.condition_id else "待采集", clear=True)
@@ -92,7 +93,7 @@ class WorkbenchPlotPresenter:
         targets = list(self._state_targets())
         if status in ("保存中", "采集失败", "已取消"):
             targets.extend((row, column, station, condition)
-                           for row, column, station, condition, _, _ in self.waveforms.targets
+                           for row, column, station, condition, _ in self.waveforms.targets
                            if station not in self.waveforms.cancelled_stations)
         for row, column, station_id, condition_id in targets:
             if (condition_id == context.condition_id
@@ -110,7 +111,7 @@ class WorkbenchPlotPresenter:
                 self._grid.set_condition_state(row, column, condition_id, Status.ROUND_ABORTED,
                                                '请修正配置后重新开始检测')
         self.waveforms.cancelled_stations.update(station_ids)
-        for row, column, station, condition, _, _ in self.waveforms.targets:
+        for row, column, station, condition, _ in self.waveforms.targets:
             if station in station_ids:
                 self._grid.set_condition_state(row, column, condition, '本轮已终止',
                                                '请修正配置后重新开始检测')
@@ -146,6 +147,8 @@ class WorkbenchPlotPresenter:
         if kind == 'task_started':
             self._station_state(event, Status.ANALYZING)
             return
+        if event.get("vibration_rms"):
+            self.waveforms.show_rms(event, event["vibration_rms"])
         self._display_demo_result(event)
         for row, column, binding, segment in self._targets:
             if (binding.station_id, binding.condition_id) != (event['station_id'], event['condition_id']):
