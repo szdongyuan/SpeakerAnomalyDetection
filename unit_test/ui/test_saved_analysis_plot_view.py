@@ -93,6 +93,61 @@ def test_native_view_uses_shared_renderers_and_saved_values(qt_app, tmp_path, mo
     assert view.result is None and not view.curves and not view._connections
 
 
+def test_saved_fba_labels_fit_viewport_and_follow_zoom(qt_app):
+    import pyqtgraph as pg
+    from unit_test.ui.test_station_plot_cell import axis_draw_specs
+
+    x = np.array([20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500,
+                  630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000,
+                  10000, 12500, 16000, 20000])
+    y = np.linspace(-50, -10, len(x))
+    curve = SavedCurve('CH1', '', '', 'FBA', x, y, '中心频率 (Hz)', 'Hz', '频段值', 'dB(A)')
+    view = SavedAnalysisPlotView()
+    try:
+        view.set_result(SavedSelectionResult('test', 'CH1', (curve,)))
+        view.show()
+        plot, = view.plots
+        axis = plot.getAxis('bottom')
+        bar, = [item for item in plot.plotItem.items if isinstance(item, pg.BarGraphItem)]
+        for width in (920, 500, 1440):
+            view.resize(width, 360)
+            qt_app.processEvents()
+            _, ticks, labels = axis_draw_specs(axis)
+            assert len(ticks) == len(x)
+            assert labels[0][2] == '20' and labels[-1][2] == '20k'
+            assert all(b[0].left() - a[0].right() >= 5 for a, b in zip(labels, labels[1:]))
+        plot.setXRange(16.5, 20.5, padding=0)
+        qt_app.processEvents()
+        assert [label for _, _, label in axis_draw_specs(axis)[2]] == ['1k', '1.25k', '1.6k', '2k']
+        plot.getViewBox().invertX(True)
+        qt_app.processEvents()
+        reversed_labels = sorted(axis_draw_specs(axis)[2], key=lambda spec: spec[0].left())
+        assert [label for _, _, label in reversed_labels] == ['2k', '1.6k', '1.25k', '1k']
+        view.restore_view()
+        qt_app.processEvents()
+        assert len(axis_draw_specs(axis)[1]) == len(x)
+        np.testing.assert_array_equal(bar.opts['x'], np.arange(len(x)))
+        np.testing.assert_array_equal(bar.opts['height'], y)
+        assert curve.x[-1] == 20000
+    finally:
+        view.dispose()
+        view.close()
+
+
+def test_saved_fba_already_in_khz_keeps_its_unit(qt_app):
+    curve = SavedCurve('CH1', '', '', 'FBA', np.array([1., 1.25, 20.]), np.ones(3),
+                       '中心频率 (kHz)', 'kHz', '频段值', 'dB')
+    view = SavedAnalysisPlotView()
+    try:
+        view.set_result(SavedSelectionResult('test', 'CH1', (curve,)))
+        axis = view.plots[0].getAxis('bottom')
+        assert axis.labels == ('1', '1.25', '20')
+        assert axis.labelText == '中心频率 (kHz)'
+    finally:
+        view.dispose()
+        view.close()
+
+
 def test_large_curve_sampling_retains_spike_gap_and_restores_zoom(qt_app):
     x = np.linspace(0, 10, 200000)
     y = np.zeros_like(x)
@@ -368,7 +423,8 @@ def test_configured_styles_flow_through_loader_without_replacing_saved_limits(qt
         assert dialog.plot_view.curves[0].opts['pen'].color().name().upper() == '#ABCDEF'
         dialog.channel_combo.setCurrentIndex(2)
         wait_until(lambda: dialog.loader._thread is None)
-        assert dialog.plot_view.curves[0].opts['pen'].color().name().upper() == '#33C44D'
+        assert dialog.channel_combo.currentData() == 'CH4'
+        assert dialog.plot_view.curves[0].opts['pen'].color().name().upper() == '#9A63C3'
         assert '未匹配此 WAV 通道' in dialog.limits_check.toolTip()
     finally:
         close_view(dialog)

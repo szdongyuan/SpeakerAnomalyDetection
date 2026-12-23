@@ -22,6 +22,7 @@ from base.ai.result_summary import prediction_detail
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME, MOTOR_STATION_STATUS_COLORS
 from ui.plot_view import apply_plot_view_range
 from ui.plotting import heatmap, renderers
+from ui.sequence.frequency_band_axis import FrequencyBandAxis
 from ui.sequence.record_analysis_results import RecordAnalysisPanel
 from ui.sequence.spectrogram_data import bin_edges
 from ui.sequence.station_plot_cell import _BottomAxis
@@ -143,8 +144,9 @@ class RecordAnalysisContent(QWidget):
 
 
 def _plot(content, panel):
+    bottom = FrequencyBandAxis(panel.band_labels) if panel.kind == 'bands' else _BottomAxis('bottom')
     widget = pg.PlotWidget(background='w', axisItems={
-        'bottom': _BottomAxis('bottom'), 'left': StyledGridAxis('left')})
+        'bottom': bottom, 'left': StyledGridAxis('left')})
     widget.setMinimumSize(240, 220)
     # Let a single canvas use the viewport instead of imposing PlotWidget's
     # large preferred height through word-wrapped labels' height-for-width.
@@ -322,7 +324,6 @@ class BandRenderer:
         plot.showGrid(x=False, y=True, alpha=.15)
         widget.record_band_labels = panel.band_labels
         positions = np.arange(len(panel.band_labels), dtype=float)
-        plot.getAxis('bottom').setTicks([list(enumerate(panel.band_labels))])
         width = .7 / len(panels)
         colors = resolve_curve_colors(parameters)
         styles = resolve_channel_styles(parameters, content.channel_numbers, analysis_type='FBA')

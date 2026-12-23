@@ -14,6 +14,7 @@ from base.analysis_curve_style import resolve_curve_colors, wav_channel_color
 from base.analysis_display_format import format_analysis_measurement
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting import renderers
+from ui.sequence.frequency_band_axis import FrequencyBandAxis
 from ui.sequence.station_plot_legend import StationPlotLegend
 from ui.sequence.toolbar_eliding_widgets import ElidingLabel
 
@@ -142,7 +143,12 @@ class SavedAnalysisPlotView(QScrollArea):
                 title = QLabel(saved_segment(curve.segment_label))
                 title.setTextFormat(Qt.PlainText)
                 self._layout.addWidget(title)
-            widget = pg.PlotWidget(background='w')
+            axes = {}
+            if curve.analysis_type == 'FBA':
+                labels = [f'{v / 1000:g}k' if curve.x_unit == 'Hz' and v >= 1000 else f'{v:g}'
+                          for v in curve.x]
+                axes['bottom'] = FrequencyBandAxis(labels)
+            widget = pg.PlotWidget(background='w', axisItems=axes)
             widget.setMinimumHeight(200 if len(result.curves) > 1 else 120)
             plot = widget.getPlotItem()
             font = QFont(MAIN_UI_SMALL_FONT_FAMILY_NAME)
@@ -171,7 +177,6 @@ class SavedAnalysisPlotView(QScrollArea):
                 bars = renderers.draw_bars(plot, x=x[finite], height=curve.y[finite], width=.7,
                                            brush=channel_style.color if channel_style else colors['main_curve_color'], pen=None)
                 entries.append((bars, tr('频段值'), False))
-                plot.getAxis('bottom').setTicks([[(i, f'{v:g}') for i, v in enumerate(curve.x)]])
                 for i in np.flatnonzero(~finite):
                     renderers.draw_text(plot, tr('缺失'), (float(i), 0), anchor=(.5, 1), color='#596b82')
             else:
