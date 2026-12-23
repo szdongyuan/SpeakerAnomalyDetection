@@ -7,7 +7,9 @@ from PyQt5.QtCore import QObject, QThread, Qt, pyqtSignal
 from PyQt5.QtGui import QImageReader
 from PyQt5.QtWidgets import QApplication
 
-from base.audio_analysis_result_source import discover_recording_results, read_item_scalars, read_saved_selection
+from base.audio_analysis_result_source import (
+    SavedWaveform, discover_recording_results, read_item_scalars, read_saved_selection, read_saved_waveform,
+)
 from base.saved_analysis_csv_reader import check_cancel, file_signature, read_saved_csv
 from base.saved_analysis_plot_style import apply_saved_plot_styles
 
@@ -24,17 +26,18 @@ class SavedCsvCache:
     def read(self, descriptor, cancel_requested):
         check_cancel(cancel_requested)
         key = descriptor
+        reader = read_saved_waveform if isinstance(descriptor, SavedWaveform) else read_saved_csv
         try:
             signature = file_signature(descriptor.path)
         except OSError:
             self._remove(key)
-            return read_saved_csv(descriptor, cancel_requested=cancel_requested)
+            return reader(descriptor, cancel_requested=cancel_requested)
         cached = self.entries.get(key)
         if cached is not None and cached[0] == signature:
             self.entries.move_to_end(key)
             return cached[1]
         self._remove(key)
-        result = read_saved_csv(descriptor, cancel_requested=cancel_requested)
+        result = reader(descriptor, cancel_requested=cancel_requested)
         check_cancel(cancel_requested)
         # Errors remain retryable, and metadata is validated again on every hit.
         if result.read_ok and result.array_bytes <= self.max_bytes:
@@ -113,7 +116,13 @@ class AudioAnalysisResultLoader(QObject):
             payload = (*payload, self.cache)
         self.pending = (self.generation, kind, payload)
         if self._thread is not None:
-            self._thread.requestInterruption()
+            # The same WAV supplies both tabs. Let its decode finish and populate the
+            # cache; the generation check still discards the old channel selection.
+            _, active_kind, active = self._thread.request
+            reuse = (kind == active_kind == "selection" and payload[0].waveform is not None
+                     and payload[0].waveform == active[0].waveform)
+            if not reuse:
+                self._thread.requestInterruption()
         else:
             self._start_pending()
         return self.generation

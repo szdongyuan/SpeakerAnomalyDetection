@@ -145,7 +145,10 @@ def test_fba_legend_includes_actual_visible_roles_and_shared_bar_pens(qt_app, vi
         assert [name for name, _ in legend.entries] == names
         colors = resolve_curve_colors(parameters)
         roles = ['curve', 'upper', 'lower', 'exceedance'] if visible else ['curve', 'exceedance']
-        assert [pen for _, pen in legend.entries] == [analysis_curve_pen(role, colors) for _ in range(2) for role in roles]
+        expected = [analysis_curve_pen(role, dict(colors, main_curve_color=color))
+                    for color in ('#33C44D', '#2563EB') for role in roles]
+        assert [pen for _, pen in legend.entries] == expected
+        assert [bar.opts['brush'].color().name() for bar in content.bars] == ['#33c44d', '#2563eb']
         assert all(plot.plotItem.legend is None for plot in content.plots)
     finally:
         content.dispose()

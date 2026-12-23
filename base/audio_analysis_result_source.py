@@ -2,9 +2,13 @@
 
 import csv
 from dataclasses import dataclass, replace
+import logging
 import math
 import os
 from pathlib import Path
+
+import numpy as np
+import soundfile as sf
 
 from base.analysis_artifact_names import (
     CHANNEL_ARTIFACT_RE, CHANNEL_IMAGE_RE, VIBRATION_RMS_SUMMARY, parse_csv_artifact,
@@ -14,7 +18,8 @@ from base.audio_record_filter import natural_sort_key, parse_audio_filter_metada
 from base.workbench_audio_paths import classified_audio_root, saved_csv_directory
 from base.spl_csv_schema import resolve_overall_spl_csv_columns
 from base.saved_analysis_csv_reader import describe_saved_csv, file_signature, read_saved_csv
-from base.saved_analysis_models import SavedPlotStyle, SavedSelectionResult
+from base.recorded_waveform import read_waveform_samples, waveform_columns
+from base.saved_analysis_models import SavedCurve, SavedFileResult, SavedPlotStyle, SavedSelectionResult
 from consts.running_consts import DEFAULT_DIR
 
 
@@ -23,6 +28,13 @@ class SavedImage:
     path: str
     channel_id: str = ""
     channel_label: str = ""
+
+
+@dataclass(frozen=True)
+class SavedWaveform:
+    path: str
+    signature: tuple
+    columns: tuple
 
 
 @dataclass(frozen=True)
@@ -36,6 +48,7 @@ class SavedAnalysisItem:
     analysis_type: str = ""
     plot_style: SavedPlotStyle | None = None
     style_note: str = ""
+    waveform: SavedWaveform | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +106,67 @@ def item_channels(item, scalars=()):
             issues.append(f"{channel} 的已保存通道名称不一致，按通道编号显示")
         result.append((channel, f"{channel}({label})" if label else channel or "未记录通道"))
     return tuple(result), tuple(issues)
+
+
+def _waveform_items(wav, items):
+    """Use only the recorded channel map. Keep legacy CSV items if it is unavailable."""
+    if not wav.is_file():
+        return items
+    try:
+        signature = file_signature(wav)
+        columns = waveform_columns(wav)
+    except (OSError, ValueError) as error:
+        logging.getLogger("core").warning("Cannot read saved WAV channel metadata: %s", error)
+        return items
+    if not columns:
+        return items
+    source = SavedWaveform(str(wav), signature, columns)
+    for signal, kind, title in (
+        ("sound_pressure", "MICROPHONE_WAVEFORM", "麦克风时域波形"),
+        ("acceleration", "VIBRATION_WAVEFORM", "振动时域波形"),
+    ):
+        channels = tuple((f"CH{i}", "") for i, col in enumerate(columns, 1) if col.signal_type == signal)
+        if not channels:
+            continue
+        summaries = []
+        if signal == "acceleration":
+            # Join matching RMS summaries by WAV column, never by user-assigned names.
+            numbers = {number for number, _ in channels}
+            retained = []
+            for item in items:
+                if (item.analysis_type in ("VIBRATION_WAVEFORM", "VIBRATION_RMS") and not item.images
+                        and item.channels and all(ch in numbers for ch, _ in item.channels)):
+                    summaries.extend(a for a in item.artifacts if a.analysis_type == "VIBRATION_RMS")
+                else:
+                    retained.append(item)
+            items = retained
+        items.append(SavedAnalysisItem(kind, title, channels=channels, analysis_type=kind,
+                                       artifacts=tuple(summaries), waveform=source))
+    return items
+
+
+def read_saved_waveform(source, cancel_requested=None):
+    """Decode all WAV columns together for reuse when switching signal or channel."""
+    try:
+        _check_cancel(cancel_requested)
+        if file_signature(source.path) != source.signature:
+            raise ValueError("文件在读取期间发生变化，请重新打开")
+        samples, rate = read_waveform_samples(source.path, source.columns)
+        if file_signature(source.path) != source.signature:
+            raise ValueError("文件在读取期间发生变化，请重新打开")
+    except InterruptedError:
+        raise
+    except (OSError, ValueError, sf.SoundFileError, MemoryError) as error:
+        return SavedFileResult(issues=(str(error) or "录音过大，内存不足",), read_ok=False)
+    _check_cancel(cancel_requested)
+    times = np.arange(len(samples)) / rate
+    curves = []
+    for i, column in enumerate(source.columns):
+        vibration = column.signal_type == "acceleration"
+        kind = "VIBRATION_WAVEFORM" if vibration else "MICROPHONE_WAVEFORM"
+        curves.append(SavedCurve(f"CH{i + 1}", "", "", kind, times, samples[:, i],
+                                 "时间（s）", "s", "", column.unit, source_path=source.path))
+    return SavedFileResult(curves=tuple(curves))
 
 
 def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
@@ -185,7 +259,8 @@ def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
             if item.analysis_type == "VIBRATION_RMS" else item
             for item in items
         ]
-    return SavedRecordingResults(str(wav), tuple(directories), tuple(items), tuple(issues))
+    _check_cancel(cancel_requested)
+    return SavedRecordingResults(str(wav), tuple(directories), tuple(_waveform_items(wav, items)), tuple(issues))
 
 
 def _saved_number(value):
@@ -240,6 +315,15 @@ def read_saved_selection(item, channel_id, *, cancel_requested=None, read_file=N
     """Read only selected files and preserve partial results, without changing data."""
     curves, metrics, issues = [], [], []
     groups, versions = {}, {}
+    if item.waveform is not None:
+        result = (read_file or read_saved_waveform)(item.waveform, cancel_requested)
+        issues.extend(result.issues)
+        for curve in result.curves:
+            if curve.channel_id == channel_id and curve.analysis_type == item.analysis_type:
+                if curve.y_unit == "V":
+                    issues.append("未配置灵敏度")
+                else:
+                    curves.append(curve)
     for artifact in item.artifacts:
         if artifact.channel_id and artifact.channel_id != channel_id:
             continue
@@ -255,7 +339,12 @@ def read_saved_selection(item, channel_id, *, cancel_requested=None, read_file=N
         for value in selected:
             if value.channel_id == channel_id:
                 # Time and Bark profiles are distinct even for the same LOUD channel.
-                group = groups.setdefault((artifact.role, value.segment_label, artifact.schema_kind == "profile"), {})
+                segment = value.segment_label
+                if item.waveform and len(item.artifacts) > 1 and value.analysis_window:
+                    start, end = value.analysis_window
+                    segment = f"{artifact.item_key} · {start:g}–{end:g} s"
+                    value = replace(value, segment_label=segment)
+                group = groups.setdefault((artifact.role, segment, artifact.schema_kind == "profile"), {})
                 group.setdefault(artifact.path, []).append(value)
     for (role, segment, _profile), files in groups.items():
         if len(files) > 1:

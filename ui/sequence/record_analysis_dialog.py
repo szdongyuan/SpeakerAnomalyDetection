@@ -1,6 +1,6 @@
 """Native, modeless-to-the-event-loop child view for one saved record."""
 
-from ui.appearance.typography import stylesheet
+from enum import Enum
 from html import escape
 
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.i18n import tr
+from ui.appearance.typography import stylesheet
 from ui.i18n.display import analysis_item_name
 from consts.ui_style_const import MOTOR_STATION_STATUS_COLORS, MOTOR_WORKBENCH_SCROLLBAR_STYLE
 from ui.sequence.workbench_scrollbar import WorkbenchHorizontalScrollBar
@@ -20,8 +21,13 @@ def _result_token(value):
     return f'<span style="color:{color}">{escape(tr(value))}</span>'
 
 
+class WaveformGroup(Enum):
+    MICROPHONE = 'sound_pressure'
+    VIBRATION = 'acceleration'
+
+
 class RecordAnalysisDialog(QDialog):
-    item_selected = pyqtSignal(str)
+    item_selected = pyqtSignal(object)
     channel_selected = pyqtSignal(object)
     view_closed = pyqtSignal()
     retry_requested = pyqtSignal()
@@ -113,6 +119,7 @@ class RecordAnalysisDialog(QDialog):
         right.addWidget(self.condition_selector, 0, Qt.AlignLeft)
         self.retry_button = QPushButton(tr('重试'))
         self._analysis_retry = False
+        self._waveform_retry = False
         self.retry_button.setAutoDefault(False)
         self.retry_button.clicked.connect(self._request_retry)
         self.retry_button.hide()
@@ -141,16 +148,19 @@ class RecordAnalysisDialog(QDialog):
 
     def _showing_waveform(self):
         row = self.navigation.currentItem()
-        return row is not None and row.data(Qt.UserRole) == ''
+        return row is not None and isinstance(row.data(Qt.UserRole), WaveformGroup)
 
     def _request_retry(self):
-        if self._showing_waveform():
+        if self._showing_waveform() and self._waveform_retry:
             self.waveform_retry_requested.emit()
         else:
             self.retry_requested.emit()
 
-    def set_retry_available(self, available, *, waveform=False):
-        if not waveform:
+    def set_retry_available(self, available, *, waveform=False, include_analysis=False):
+        if waveform:
+            self._waveform_retry = available
+            available = available or (include_analysis and self._analysis_retry)
+        else:
             self._analysis_retry = available
         if waveform == self._showing_waveform():
             self.retry_button.setVisible(available)
@@ -195,10 +205,11 @@ class RecordAnalysisDialog(QDialog):
         body_width = self.contentsRect().width() - margins.left() - margins.right() - layout.spacing()
         nav.setFixedWidth(min(max(250, preferred), max(120, body_width // 3)))
 
-    def add_waveform_item(self):
-        # Analysis config keys are non-empty. Keep this view out of the queue.
-        row = QListWidgetItem(tr('时域波形'))
-        row.setData(Qt.UserRole, '')
+    def add_waveform_item(self, group):
+        # Keep preview keys distinct from user-defined analysis names.
+        title = tr('麦克风时域波形') if group is WaveformGroup.MICROPHONE else tr('振动时域波形')
+        row = QListWidgetItem(title)
+        row.setData(Qt.UserRole, group)
         self.navigation.addItem(row)
         self._fit_navigation()
 

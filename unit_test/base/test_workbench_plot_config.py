@@ -5,9 +5,74 @@ import sys
 import pytest
 
 from base.workbench_plot_config import parse_plot_templates
+from base.motor_workbench_config import MotorWorkbenchConfigRepository
 from base.workbench_configuration_loader import WorkbenchConfigurationError, load_workbench_configuration
-from unit_test.base.workbench_config_fixtures import write_json, write_workbench_files
+from unit_test.base.workbench_config_fixtures import workbench_source, write_json, write_workbench_files
 from unit_test.base.workbench_plot_fixtures import template_layout
+
+
+@pytest.mark.parametrize('colors', [None, [], {'0': '#123456'}, {'02': '#123456'},
+                                    {'CH1': '#123456'}, {'1': 'green'}, {'2': 123}])
+def test_reject_invalid_waveform_colors(colors):
+    with pytest.raises(ValueError, match='waveform_channel_colors'):
+        parse_plot_templates(dict(template_layout(), waveform_channel_colors=colors))
+
+
+def test_waveform_color_comment_does_not_change_layout():
+    data = dict(template_layout(), waveform_channel_colors={'2': '#2563EB'})
+    original = parse_plot_templates(data)
+    data['waveform_channel_colors']['_comment'] = 'CH2 蓝色'
+    assert parse_plot_templates(data) == original
+
+
+def test_waveform_palette_is_immutable_and_does_not_change_analysis_styles():
+    layout = template_layout()
+    before = parse_plot_templates(layout)
+    layout['waveform_channel_colors'] = {'2': '#112233', '8': '#abcdef'}
+    after = parse_plot_templates(layout)
+    layout['waveform_channel_colors']['2'] = '#000000'
+    assert after.cells == before.cells
+    assert after != before
+    assert after.waveform_channel_colors == {2: '#112233', 8: '#ABCDEF'}
+    with pytest.raises(TypeError):
+        after.waveform_channel_colors[2] = '#000000'
+
+
+def test_partial_palette_preserves_legacy_line_style_but_uses_shared_default_for_missing_channel():
+    data = template_layout()
+    data['plot_templates']['spl'].update(analysis_type='VIBRATION_WAVEFORM', data_source='recording_waveform')
+
+    def second_channel():
+        style = parse_plot_templates(data).cells[0][0].display_settings['plot_style']
+        return next(entry for entry in style['channel_curve_styles'] if entry['wav_channel'] == 2)
+
+    assert second_channel()['curve_color'] == '#3B82F6'
+    data['waveform_channel_colors'] = {'3': '#224488'}
+    assert second_channel() == {'wav_channel': 2, 'curve_color': '#2563EB', 'curve_line_style': 'dashed'}
+
+
+def test_legacy_layout_uses_same_waveform_palette_for_review(tmp_path):
+    files = write_workbench_files(tmp_path)
+    data = workbench_source()['layout']
+    data['waveform_channel_colors'] = {'2': '#abc123'}
+    write_json(files['layout'], data)
+    config = load_workbench_configuration(files['programs'], files['queues'], files['layout'])
+    assert config.ui.layout.waveform_channel_colors == {2: '#ABC123'}
+    data['waveform_channel_colors'] = {'2': 'bad'}
+    write_json(files['layout'], data)
+    with pytest.raises(WorkbenchConfigurationError, match='waveform_channel_colors.2'):
+        load_workbench_configuration(files['programs'], files['queues'], files['layout'])
+
+
+def test_history_palette_without_product_or_valid_layout(tmp_path, caplog):
+    path = tmp_path / 'layout.json'
+    repository = MotorWorkbenchConfigRepository(plot_layout_path=path)
+    assert repository.load_waveform_colors() is None
+    write_json(path, dict(template_layout(), waveform_channel_colors={'4': '#425789'}))
+    assert repository.load_waveform_colors() == {4: '#425789'}
+    write_json(path, dict(template_layout(), waveform_channel_colors={'4': 'invalid'}))
+    assert repository.load_waveform_colors() is None
+    assert 'waveform_channel_colors.4' in caplog.text
 
 
 @pytest.mark.parametrize('setting', [

@@ -2012,6 +2012,12 @@ class MotorWorkbenchController:
     def get_ui_config(self):
         return self._applied_config.ui if self._applied_config is not None else None
 
+    def get_waveform_colors(self):
+        ui = self.get_ui_config()
+        if ui is None:
+            return self._repository.load_waveform_colors()
+        return ui.layout.waveform_channel_colors if ui.layout is not None else None
+
     def bind_analysis_input(self, callback: Callable[[WorkbenchAnalysisInput], None] | None) -> None:
         """Observe completed inputs; the bound service already owns task submission."""
         self._analysis_input_ready = callback

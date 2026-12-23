@@ -479,6 +479,8 @@ def test_english_tcp_settings_preserve_server_endpoint(language):
 
 
 def test_english_record_view_translates_archive_wait(language):
+    from types import SimpleNamespace
+
     from ui.sequence.record_analysis_dialog import RecordAnalysisDialog
     from ui.sequence.record_analysis_presenter import RecordAnalysisPresenter
     from ui.sequence.workbench_status import WorkbenchStatus
@@ -486,7 +488,9 @@ def test_english_record_view_translates_archive_wait(language):
     language("en_US")
     dialog = RecordAnalysisDialog()
     presenter = RecordAnalysisPresenter(dialog)
-    presenter.enable_waveform(lambda: None)
+    presenter.enable_waveform(lambda: None, tuple(SimpleNamespace(signal_type=kind)
+                                                   for kind in ('sound_pressure', 'acceleration')))
+    assert [dialog.navigation.item(i).text() for i in range(2)] == ['Microphone Waveform', 'Vibration Waveform']
     dialog.navigation.setCurrentRow(0)
     presenter.show_waveform(None, WorkbenchStatus.ARCHIVING)
     assert dialog.status.text() == "Cannot display waveform"

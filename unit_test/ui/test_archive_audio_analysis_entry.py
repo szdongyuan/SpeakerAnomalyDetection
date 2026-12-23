@@ -75,7 +75,8 @@ def test_open_csv_view_holds_wav_until_loader_closes(ui_qapp, tmp_path, monkeypa
     ledger = CsvTaskLedger()
     notice = Mock()
     monkeypatch.setattr(QMessageBox, "information", notice)
-    window = ArchiveAudioDataDialog(Mock(), raw_audio_csv_service=ledger, is_relocating=lambda record_id: queued)
+    window = ArchiveAudioDataDialog(Mock(), raw_audio_csv_service=ledger, is_relocating=lambda record_id: queued,
+                                    waveform_colors={2: '#224488'})
     window.recording_manager.db_path = str(database)
     try:
         if queued:
@@ -92,6 +93,7 @@ def test_open_csv_view_holds_wav_until_loader_closes(ui_qapp, tmp_path, monkeypa
         window._show_saved_analysis(window.model().index(0, window._analysis_btn_col))
         dialog = window._analysis_dialog
         assert dialog is not None
+        assert dialog.plot_view._waveform_colors == {2: '#224488'}
         notice.assert_not_called()
         assert ledger.try_acquire_mutation((str(wav),)) is None
         close_view(dialog)

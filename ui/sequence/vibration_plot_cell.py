@@ -1,5 +1,6 @@
 """Plot acceleration without mixing uncalibrated voltages into the shared axis."""
 
+from base.analysis_curve_style import WAV_CHANNEL_COLORS
 from ui.i18n import tr
 from ui.i18n.recording import vibration_error
 from ui.sequence.condition_plot_cell import ConditionPlotCell
@@ -11,6 +12,7 @@ class VibrationPlotCell(ConditionPlotCell):
         self._waveforms = {}
         self._rms = {}
         super().__init__(*args, **kwargs)
+        self._curve_colors = WAV_CHANNEL_COLORS
         self._render_waveforms()
 
     def set_vibration_data(self, condition_id, values):

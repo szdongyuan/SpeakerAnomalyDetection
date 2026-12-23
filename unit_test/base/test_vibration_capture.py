@@ -8,7 +8,7 @@ import soundfile as sf
 
 from base.core_algorithm.vibration.acceleration import vibration_waveform
 from base.recording_process_protocol import RecordingFailure, RecordingResult
-from base.audio_analysis_result_source import discover_recording_results
+from base.audio_analysis_result_source import discover_recording_results, read_saved_selection
 from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
 from base.vibration_recording import save_vibration_csv
 from base.vkinging_stores import VECalibrationStore
@@ -87,8 +87,16 @@ def test_mixed_and_microphone_files_from_same_capture(recording_config, tmp_path
     assert path == tmp_path / "csv" / "not_labeled" / Path(mixed.path).stem / "振动_振动波形.csv"
     results = discover_recording_results(mixed.path)
     assert not results.issues
-    item, = results.items
-    artifact, = item.artifacts
+    mic_item, vibration_item = results.items
+    assert mic_item.channels == (("CH2", ""),) and vibration_item.channels == (("CH1", ""),)
+    pressure, = read_saved_selection(mic_item, "CH2").curves
+    acceleration, = read_saved_selection(vibration_item, "CH1").curves
+    assert pressure.y_unit == "Pa" and acceleration.y_unit == "m/s²"
+    np.testing.assert_allclose(pressure.y, saved[:, 1] * full_scale * 17, rtol=2e-7)
+    np.testing.assert_allclose(acceleration.y, curve["y"], rtol=2e-7)
+    # The old file format must still be readable for historical recordings.
+    artifact, _, issues = describe_saved_csv(path)
+    assert not issues
     saved = read_saved_csv(artifact)
     assert not saved.issues
     archived, = saved.curves
@@ -218,6 +226,11 @@ def test_ordinary_capture_uses_frozen_vibration_parameters(recording_config, tmp
     assert physical_unit == unit
     expected = samples[:, 1] if peak is None else samples[:, 1].astype(float) * peak * 98.0665
     np.testing.assert_allclose(series["y"], expected)
+    mic_item, vibration_item = discover_recording_results(mixed.path).items
+    assert read_saved_selection(mic_item, "CH2").curves[0].y_unit == "FS"
+    vibration, = read_saved_selection(vibration_item, "CH1").curves
+    assert vibration.y_unit == unit
+    np.testing.assert_allclose(vibration.y, expected, rtol=2e-7)
     if peak is None:
         assert rms is None
     else:

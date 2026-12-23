@@ -136,7 +136,8 @@ def confirm_audio_manager_open(parent, incomplete: bool) -> bool:
 class ArchiveAudioDataDialog(AudioDataManageDialog):
 
     def __init__(self, logger: LogManager, *, raw_audio_csv_service=None, recording_service=None,
-                 is_relocating=None, is_saving=None, label_changed=None):
+                 is_relocating=None, is_saving=None, label_changed=None, waveform_colors=None):
+        self._waveform_colors = waveform_colors
         # Standalone managers explicitly have no application recording/CSV owner.
         self.raw_audio_csv_service = raw_audio_csv_service
         self.recording_service = recording_service
@@ -468,7 +469,7 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
                 QMessageBox.information(self, tr("提示"), tr("录音文件正在使用，请稍后查看分析结果。"))
                 return
         try:
-            dialog = ArchiveAudioAnalysisDialog(wav_path, self)
+            dialog = ArchiveAudioAnalysisDialog(wav_path, self, waveform_colors=self._waveform_colors)
         except Exception:
             if permit is not None:
                 ownership.release_mutation(permit)
@@ -1201,6 +1202,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
 
 if __name__ == "__main__":
+    from base.motor_workbench_config import MotorWorkbenchConfigRepository
+
     app = QApplication(sys.argv)
-    dialog = ArchiveAudioDataDialog(LogManager.set_log_handler("core"))
+    dialog = ArchiveAudioDataDialog(LogManager.set_log_handler("core"),
+                                    waveform_colors=MotorWorkbenchConfigRepository().load_waveform_colors())
     dialog.exec()
