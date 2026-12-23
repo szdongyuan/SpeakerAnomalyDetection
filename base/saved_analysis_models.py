@@ -48,6 +48,7 @@ class SavedMetric:
     source_path: str = ""
     limit_metric: str = ""
     loudness_profile: SavedLoudnessProfile | None = None
+    analysis_window: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True, eq=False)

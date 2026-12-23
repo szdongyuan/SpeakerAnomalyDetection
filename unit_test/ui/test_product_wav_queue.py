@@ -6,10 +6,14 @@ import sys
 
 import pytest
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QFileDialog, QMessageBox, QPushButton
+from PyQt5.QtWidgets import QComboBox, QFileDialog, QMessageBox, QPushButton
 
 from base.sequence_queue_references import QueueReferenceDraft, SequenceQueueReferenceScanner
-from ui.operation_sequence import AnalysisModelSelect
+from base.product_test.config_model import new_channel
+from base.test_queue_catalog import load_queue_info
+from consts.acoustic_analysis.common_consts import VIBRATION_RMS_ITEM
+from ui.operation_sequence import AnalysisModelSelect, VibrationRmsConfigWindow
+from ui.ui_analysis_config.common_widgets import MultiChannelSelectorWidget
 from unit_test.product_config_fixtures import make_manager, make_project
 
 
@@ -50,7 +54,8 @@ def test_item_dialog_uses_wav_positions_instead_of_physical_input_numbers(editor
     widget, _, _ = editor
     monkeypatch.setattr("ui.operation_sequence.SplConfigWindow", lambda *_, **kwargs: kwargs)
     options = widget.select_list.create_config_dialog(None, None, "声压级", "SPL", 3)
-    assert options["available_channels"] == [0, 1]
+    # The second WAV position carries acceleration on both stations.
+    assert options["available_channels"] == [0]
     assert options["allow_multiple_channels"] is True
 
 
@@ -64,6 +69,257 @@ def test_new_queue_uses_original_format_and_station_local_default_channel(editor
     assert "analysis_channel_basis" not in sequence
     item_name = sequence["analysis_list"]["display_sequence"][0]
     assert sequence["analysis_list"][item_name]["analysis_channels"] == [0]
+
+
+def test_unavailable_wav_channel_keeps_all_eight_choices_visible(ui_qapp):
+    selector = MultiChannelSelectorWidget(available_channels=range(7))
+    selector.show_wav_selection([7])
+    grid = selector.channel_grid
+    assert grid.rowCount() == 2
+    for channel in range(8):
+        row, column = divmod(channel, 4)
+        assert grid.itemAtPosition(row, column + 1).widget() is selector.channel_checkboxes[channel]
+    selector.channel_checkboxes[0].click()
+    selector.channel_checkboxes[7].click()
+    assert selector.selected_channels() == [0]
+
+
+@pytest.mark.parametrize("kind, saved, target", [
+    ("SPL", [0], 1), ("SPL", [0, 1], 1), ("SPL", [0, 1], 2), ("VIBRATION_RMS", [0], 1),
+])
+def test_changed_signal_requires_explicit_channel_reselection(editor, monkeypatch, kind, saved, target):
+    widget, path, project = editor
+    widget.confirm_shared_save = lambda *_: True
+    options = widget.select_list
+    name = "声压级" if kind == "SPL" else VIBRATION_RMS_ITEM + "1"
+    for station in project["stations"]:
+        first, second = station["channels"]
+        third = new_channel(3)
+        third["hardware_channel"] = second["hardware_channel"].copy()
+        third["hardware_channel"]["physical_channel_index"] += 1
+        third["signal_type"] = "sound_pressure"
+        station["channels"].append(third)
+        if kind == "SPL":
+            second["signal_type"] = "sound_pressure"
+        else:
+            first["signal_type"] = "acceleration"
+    if kind == "VIBRATION_RMS":
+        options.config[0].analysis_list["声压级"].update(analysis_channel=2, analysis_channels=[2])
+        options.add_queue_item(VIBRATION_RMS_ITEM)
+    item = options.config[0].analysis_list[name]
+    item.update(analysis_channel=0, analysis_channels=saved, limit_checked=False)
+    widget._persist_current_config_silently()
+    before = path.read_bytes()
+    assert json.loads(before)[0]["seq1"]["analysis_list"][name]["analysis_channels"] == saved
+    for station in project["stations"]:
+        for channel in station["channels"][:target]:
+            channel["signal_type"] = "acceleration" if kind == "SPL" else "sound_pressure"
+
+    def cancel(dialog):
+        selector = dialog.channel_selector
+        assert selector.selected_channels() == saved
+        grid = selector.channel_grid
+        assert grid.rowCount() == 1
+        # CH3 is a microphone and only appears in the SPL selector.
+        expected = [0, 1, 2] if kind == "SPL" else [0, 1]
+        assert sorted(selector.channel_checkboxes) == expected
+        for channel in expected:
+            box = selector.channel_checkboxes[channel]
+            assert grid.itemAtPosition(0, channel + 1).widget() is box
+            assert box.text() == f"CH{channel + 1}"
+            if channel < target:
+                assert box.accessibleName() == f"CH{channel + 1}（不可用）"
+                assert "不可用" in box.toolTip()
+        assert not dialog.semantic_ok_btn.isEnabled()
+        assert not dialog.semantic_default_btn.isEnabled()
+        dialog.semantic_ok_btn.click()
+        dialog.semantic_cancel_btn.click()
+        return dialog.result()
+
+    def repair(dialog):
+        dialog.semantic_restore_btn.click()
+        selector = dialog.channel_selector
+        assert selector.selected_channels() == saved
+        assert not dialog.semantic_ok_btn.isEnabled()
+        if target not in saved:
+            selector.channel_checkboxes[target].click()
+        for channel in range(target):
+            assert not dialog.semantic_ok_btn.isEnabled()
+            selector.channel_checkboxes[channel].click()
+        assert selector.selected_channels() == [target]
+        assert dialog.semantic_ok_btn.isEnabled()
+        dialog.semantic_ok_btn.click()
+        return dialog.result()
+
+    dialog_type = "SplConfigWindow" if kind == "SPL" else "VibrationRmsConfigWindow"
+    monkeypatch.setattr(f"ui.operation_sequence.{dialog_type}.exec_", cancel)
+    options.show_dialog(name)
+    assert item["analysis_channels"] == saved and path.read_bytes() == before
+    monkeypatch.setattr(f"ui.operation_sequence.{dialog_type}.exec_", repair)
+    options.show_dialog(name)
+    assert item["analysis_channels"] == [target] and item["analysis_channel"] == target
+    assert json.loads(path.read_bytes())[0]["seq1"]["analysis_list"][name]["analysis_channels"] == [target]
+
+
+def test_mixed_queue_shows_all_items_after_add_edit_and_reopen(editor, ui_qapp, monkeypatch):
+    widget, path, project = editor
+    widget.confirm_shared_save = lambda *_: True
+    widget.show()
+    ui_qapp.processEvents()
+    for station in project["stations"]:
+        station["channels"].append(copy.deepcopy(station["channels"][1]))
+    group = widget.analysis_model.item(2)
+    assert group.text() == "振动分析"
+    assert group.child(0).data(Qt.UserRole) == VIBRATION_RMS_ITEM
+    widget.analysis_list.setCurrentIndex(group.child(0).index())
+    button = next(b for b in widget.findChildren(QPushButton) if b.toolTip() == "添加分析")
+    button.click()
+    options = widget.select_list
+    key = VIBRATION_RMS_ITEM + "1"
+    assert options.config[0].display_sequence == ["声压级", key]
+    assert options.config[0].analysis_list[key]["analysis_channels"] == [1]
+    assert not options.config[0].analysis_list[key]["limit_checked"]
+    assert not any(box.findText("全部分析") >= 0 for box in widget.findChildren(QComboBox))
+    assert widget.auto_analysis_box.isVisible()
+    assert options.model().rowCount() == 3
+    assert not any(options.isRowHidden(i) for i in range(3))
+
+    def edit(dialog):
+        assert dialog.channel_selector.available_channels == [1, 2]
+        assert dialog.channel_selector.channel_checkboxes[1].text() == "CH2"
+        dialog.channel_selector.channel_checkboxes[2].click()
+        dialog.analysis_time_range_widget.enabled_checkbox.click()
+        dialog.analysis_time_range_widget.start_spin.setValue(0.25)
+        dialog.limit_checkbox.click()
+        upper, value = dialog.limit_controls["upper_limit"]
+        upper.click()
+        value.setValue(3.25)
+        dialog.semantic_ok_btn.click()
+        return dialog.result()
+
+    monkeypatch.setattr(VibrationRmsConfigWindow, "exec_", edit)
+    options.show_dialog(key)
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert len(stored) == 1 and list(stored[0]) == ["seq1"]
+    items = stored[0]["seq1"]["analysis_list"]
+    assert items["display_sequence"] == ["声压级", key]
+    assert items[key] == dict(
+        type="VIBRATION_RMS", analysis_channel=1, analysis_channels=[1, 2],
+        limit_checked=True, lower_limit=None, upper_limit=3.25,
+        analysis_time_range_enabled=True, analysis_start_time_sec=0.25, analysis_end_time_sec=0.0,
+    )
+    options.load_model_config(str(path))
+    assert options.config[0].analysis_list[key] == items[key]
+    assert options.model().rowCount() == 3
+    assert not any(options.isRowHidden(i) for i in range(3))
+    options.delete_item(options.model().index(1, 0))
+    assert load_queue_info(str(path))["can_auto_judge"]
+    options.delete_item(options.model().index(1, 0))
+    assert load_queue_info(str(path))["analysis_items"] == []
+    assert key not in load_queue_info(str(path))["analysis_list"]
+
+
+def test_signal_choices_follow_applicable_stations_and_reject_mismatch(editor, monkeypatch):
+    widget, _, project = editor
+    first = project["stations"][0]
+    first["channels"].reverse()
+    options = widget.select_list
+    messages = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _, title, message: messages.append(message))
+    options.add_queue_item(VIBRATION_RMS_ITEM)
+    assert "振动通道" in messages[-1]
+    options.add_queue_item("声压级 (SPL) ")
+    assert "麦克风通道" in messages[-1]
+    assert options.config[0].display_sequence == ["声压级"]
+    project["conditions"][0]["applicable_station_ids"] = [first["station_id"]]
+    options.add_queue_item(VIBRATION_RMS_ITEM)
+    options.add_queue_item("声压级 (SPL) ")
+    assert options.config[0].analysis_list[VIBRATION_RMS_ITEM + "1"]["analysis_channels"] == [0]
+    assert options.config[0].analysis_list["声压级 (SPL) 1"]["analysis_channels"] == [1]
+
+
+def test_standalone_queue_filters_against_saved_station_positions(ui_qapp, tmp_path, monkeypatch):
+    from ui.operation_sequence import SplConfigWindow
+
+    labels = []
+
+    def inspect(dialog):
+        labels.append(dialog.channel_selector.channel_checkboxes[0].text())
+        return dialog.Rejected
+
+    monkeypatch.setattr(SplConfigWindow, "exec_", inspect)
+    manager = make_manager(tmp_path)
+    assert manager.save_project(None, make_project(tmp_path))[0]
+    scanner = SequenceQueueReferenceScanner(manager.program_dir, manager.registry_path, manager.queue_registry_path)
+    path = manager.load_queue_catalog()["测试队列A"]["path"]
+    widget = AnalysisModelSelect(path, mic_channels=[4, 7], reference_scanner=scanner)
+    try:
+        assert widget._channel_choices("sound_pressure") == [0]
+        assert widget._channel_choices("acceleration") == [1]
+        widget.select_list.show_dialog("声压级")
+        assert labels == ["CH1"]
+    finally:
+        widget._allow_close = True
+        widget.close()
+
+
+def test_new_queue_uses_clicked_condition_when_several_rows_have_no_queue(ui_qapp, tmp_path):
+    from base.product_test.queue_context import queue_signal_channels
+    from ui.product_test_project_config_dialog import ProductTestProjectConfigDialog
+
+    manager = make_manager(tmp_path)
+    project = make_project(tmp_path, condition_count=2)
+    project["stations"][1]["channels"].reverse()
+    for station, condition in zip(project["stations"], project["conditions"]):
+        condition.update(test_queue="", applicable_station_ids=[station["station_id"]])
+    observed = []
+
+    def edit(path, provider):
+        observed.append(queue_signal_channels(path, None, provider(), "acceleration"))
+
+    parent = ProductTestProjectConfigDialog(manager=manager, contextual_queue_editor_callback=edit)
+    try:
+        parent._show_project(project, None)
+        for row in (1, 0):
+            parent.condition_editor.table.cellWidget(row, 4).findChild(QPushButton).click()
+        assert observed == [[0], [1]]
+        assert [c["test_queue"] for c in parent.collect_project()["conditions"]] == ["", ""]
+    finally:
+        parent._dirty = False
+        parent.close()
+
+
+def test_rms_dialog_validates_threshold_and_time_range_and_can_cancel(editor, monkeypatch):
+    widget, path, _ = editor
+    options = widget.select_list
+    options.add_queue_item(VIBRATION_RMS_ITEM)
+    before = path.read_bytes()
+    warnings = []
+    monkeypatch.setattr("ui.ui_analysis_config.vibration_rms_config_dialog.MessageBox.warning",
+                        lambda _, title, message: warnings.append(message))
+
+    def reject_invalid(dialog):
+        dialog.limit_checkbox.click()
+        dialog.semantic_ok_btn.click()
+        assert "至少" in warnings.pop()
+        for key, bound in (("upper_limit", 1), ("lower_limit", 2)):
+            toggle, value = dialog.limit_controls[key]
+            toggle.click()
+            value.setValue(bound)
+        dialog.semantic_ok_btn.click()
+        assert "下限" in warnings.pop()
+        dialog.limit_checkbox.click()
+        dialog.analysis_time_range_widget.enabled_checkbox.click()
+        dialog.analysis_time_range_widget.start_spin.setValue(3.5)
+        dialog.semantic_ok_btn.click()
+        assert "时间范围" in warnings.pop()
+        dialog.semantic_cancel_btn.click()
+        assert dialog.get_accepted_config() is None
+        return dialog.result()
+
+    monkeypatch.setattr(VibrationRmsConfigWindow, "exec_", reject_invalid)
+    options.show_dialog(VIBRATION_RMS_ITEM + "1")
+    assert before == path.read_bytes()
 
 
 def test_channel_styles_survive_item_confirmation_queue_save_as_and_wav_view(editor, monkeypatch, tmp_path):
@@ -384,3 +640,128 @@ def test_unreadable_product_does_not_bypass_other_product_validation(
         widget.close()
         widget.deleteLater()
         ui_qapp.processEvents()
+
+
+def test_shared_queue_uses_intersection_with_saved_products(editor, tmp_path):
+    from base.product_test.queue_context import queue_signal_channels
+    from base.product_test.config_model import new_channel
+
+    widget, path, draft = editor
+    manager = make_manager(tmp_path)
+    saved = make_project(tmp_path, project_name="另一产品")
+    for project in (draft, saved):
+        for station in project["stations"]:
+            third = new_channel(3)
+            third.update(signal_type="acceleration", hardware_channel=dict(
+                device_ref="vkinging:TEST", physical_channel_index=station["channels"][1]["hardware_channel"]["physical_channel_index"] + 1))
+            station["channels"].append(third)
+    for station in saved["stations"]:
+        station["channels"][1]["signal_type"] = "sound_pressure"
+    assert manager.save_project(None, saved)[0]
+    scanner = SequenceQueueReferenceScanner(manager.program_dir, manager.registry_path, manager.queue_registry_path)
+    assert queue_signal_channels(str(path), scanner, (QueueReferenceDraft(draft),), "acceleration") == [2]
+
+
+def test_shortening_recording_cannot_save_out_of_range_rms(editor):
+    widget, path, _ = editor
+    before = path.read_bytes()
+    seq = widget.select_list.config[0]
+    seq.detail["total_time"] = 2
+    seq.analysis_list["RMS"] = dict(type="VIBRATION_RMS", analysis_channels=[1],
+                                    analysis_time_range_enabled=True,
+                                    analysis_start_time_sec=1., analysis_end_time_sec=3.)
+    seq.display_sequence.append("RMS")
+    assert widget._save_queue_once(str(path), explicit=False) == "failed"
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("rows, clicked", [(1, 0), (2, 1)])
+def test_first_queue_save_selects_registered_name_only_on_clicked_condition(
+        ui_qapp, tmp_path, monkeypatch, rows, clicked):
+    from types import SimpleNamespace
+    import main_window
+    from ui.product_test_project_config_dialog import ProductTestProjectConfigDialog
+
+    manager = make_manager(tmp_path)
+    project = make_project(tmp_path, condition_count=rows)
+    for condition in project["conditions"]:
+        condition["test_queue"] = ""
+    scanner = SequenceQueueReferenceScanner(manager.program_dir, manager.registry_path, manager.queue_registry_path)
+    target = tmp_path / "queues" / "MixQueue.json"
+    host = SimpleNamespace(
+        mic=None, mic_channels=[4, 7], _configuration_deletion_error="", _closing=False,
+        _configuration_editor_open=True, _configuration_deletion_busy=lambda: False,
+        _configuration_deletion_failed=pytest.fail, _on_configuration_deleted=lambda _: None,
+        on_workbench_configuration_committed=lambda: None,
+        workbench_controller=SimpleNamespace(refresh_recording_state=lambda: None),
+    )
+
+    def open_editor(path, **kwargs):
+        editor = AnalysisModelSelect(path, reference_scanner=scanner, **kwargs)
+        editor.select_list.set_sound_item("录制音频")
+        editor.select_list.set_new_analysis_config("声压级 (SPL) ")
+        editor._explicit_target_path = lambda: str(target)
+        editor.exec = editor.ok_btn_clicked
+        return editor
+
+    monkeypatch.setattr(main_window, "AnalysisModelSelect", open_editor)
+    monkeypatch.setattr(QMessageBox, "warning", lambda _, title, text: pytest.fail(text))
+    parent = ProductTestProjectConfigDialog(
+        manager=manager,
+        contextual_queue_editor_callback=lambda *args: main_window.MainWindow._open_analysis_model_select(host, *args),
+    )
+    try:
+        parent._show_project(project, None)
+        parent.condition_editor.table.cellWidget(clicked, 4).findChild(QPushButton).click()
+        assert parent.queue_catalog["默认配置"]["path"] == parent.queue_catalog["MixQueue"]["path"]
+        assert [c["test_queue"] for c in parent.collect_project()["conditions"]] == [
+            "MixQueue" if i == clicked else "" for i in range(rows)]
+        assert parent._dirty
+    finally:
+        parent._dirty = False
+        parent.close()
+
+
+def test_product_acoustic_labels_keep_wav_indices_and_standalone_inputs(editor, monkeypatch):
+    from ui.operation_sequence import SplConfigWindow
+
+    widget, _, project = editor
+    for station in project["stations"]:
+        station["channels"].append(copy.deepcopy(station["channels"][0]))
+    labels = []
+
+    def inspect(dialog):
+        boxes = dialog.channel_selector.channel_checkboxes
+        labels.append({index: box.text() for index, box in boxes.items()})
+        return dialog.Rejected
+
+    monkeypatch.setattr(SplConfigWindow, "exec_", inspect)
+    widget.select_list.show_dialog("声压级")
+    widget.select_list.channel_provider = None
+    widget.select_list.wav_channels = None
+    widget.select_list.show_dialog("声压级")
+    assert labels == [{0: "CH1", 2: "CH3"}, {4: "In5", 7: "In8"}]
+
+
+def test_product_ai_channel_preserves_unavailable_selection(editor, monkeypatch):
+    from types import SimpleNamespace
+    from ui.operation_sequence import AIConfigWindow
+
+    widget, _, _ = editor
+    seq = widget.select_list.config[0]
+    seq.analysis_list["AI 1"] = {"type": "AI", "analysis_channel": 1}
+    seq.display_sequence.append("AI 1")
+    monkeypatch.setattr("ui.operation_sequence.AiModelCatalog",
+                        lambda *_: SimpleNamespace(list_models=lambda: ()))
+    items = []
+
+    def inspect(dialog):
+        combo = dialog.channel_selector.combo_box
+        for row in range(combo.count()):
+            items.append((combo.itemText(row), combo.itemData(row), combo.model().item(row).isEnabled()))
+        assert combo.currentData() == 1
+        return dialog.Rejected
+
+    monkeypatch.setattr(AIConfigWindow, "exec_", inspect)
+    widget.select_list.show_dialog("AI 1")
+    assert items == [("CH1", 0, True), ("CH2（不可用）", 1, False)]

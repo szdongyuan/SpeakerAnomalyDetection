@@ -1,4 +1,5 @@
 """Full-cycle sequencing uses capture time, independently of archive completion."""
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -57,6 +58,124 @@ def enable_cycle(w):
 
     w.captured = captured
     return w
+
+
+def _vibration_workbench(w, tmp_path, confirm, *, full_cycle=False):
+    from base.vkinging_stores import VECalibrationStore
+    from base.workbench_analysis_config import AnalysisTestQueue
+    from unit_test.base.vkinging_fakes import device_info
+
+    dev = device_info()
+    store = VECalibrationStore(tmp_path / "sensitivity.json")
+    w.device.snapshot = replace(w.device.snapshot, device=FrozenConfig.snapshot(dev),
+                                channels=(7, 1), sample_rate=51200)
+    stations = []
+    for station, index in zip(w.config.recording.context.stations, (7, 1, 1)):
+        channel, = station.channels
+        hardware = replace(channel.hardware_channel, device_ref="vkinging:test-machine-1",
+                           physical_channel_index=index)
+        stations.append(replace(station, channels=(replace(
+            channel, hardware_channel=hardware, signal_type="acceleration", ve_range_index=0),)))
+    first, second = w.config.recording.context.conditions
+    queues = {
+        first.test_queue: AnalysisTestQueue("wav", {"display_sequence": ["RMS"], "RMS": {
+            "type": "VIBRATION_RMS", "analysis_channels": [0], "limit_checked": True, "upper_limit": 3,
+        }}),
+        second.test_queue: AnalysisTestQueue("wav", {"display_sequence": []}),
+    }
+    w.config = configuration_with(w.config, stations=tuple(stations), test_queues=queues,
+                                  conditions=(replace(first, applicable_station_ids=("left",)), second))
+    w.repository.result = w.config
+    w.controller.bind_recording(replace(w.controller._recording, ve_calibration_store=store,
+                                        confirm_vibration_warning=confirm))
+    w.controller.refresh_configuration()
+    if full_cycle:
+        enable_cycle(w)
+    return dev, store
+
+
+def test_vibration_warning_cancel_then_calibrate(recording_workbench, tmp_path):
+    w = recording_workbench
+    prompts = []
+    dev, store = _vibration_workbench(w, tmp_path, prompts.append)
+    w.controller.start_recording()
+    assert not w.requests and not w.problems and not w.controller.recording_busy
+    assert len(prompts) == 1 and "左工位" in prompts[0] and "AIN2" in prompts[0]
+    assert "AIN8" not in prompts[0] and "备用工位" not in prompts[0]
+    store.set_vibration_sensitivity(dev, 1, dict(value=103, unit="mV/g", source="nominal"))
+    w.controller.start_recording()
+    assert len(prompts) == len(w.requests) == 1, w.problems
+    assert w.requests[0].station_group.stations[0].calibration_metadata.to_dict()[
+        "recorded_channels"][0]["sensitivity"]["value"] == 103
+
+
+def test_vibration_warning_once_before_full_cycle(recording_workbench, tmp_path):
+    w = recording_workbench
+    prompts = []
+
+    def confirm(message):
+        prompts.append(message)
+        w.controller.start_recording()
+        return True
+
+    _vibration_workbench(w, tmp_path, confirm, full_cycle=True)
+    w.controller.start_recording()
+    assert len(prompts) == len(w.requests) == 1, w.problems
+    assert "AIN2" in prompts[0] and "AIN8" in prompts[0] and "备用工位" not in prompts[0]
+    assert w.requests[0].station_group.stations[0].calibration_metadata.to_dict()[
+        "recorded_channels"][0]["sensitivity"] is None
+    w.captured()
+    w.timer.fire(103.0)
+    assert len(w.requests) == 2 and len(prompts) == 1
+
+
+def test_missing_sensitivity_without_rms_still_warns(recording_workbench, tmp_path):
+    w = recording_workbench
+    prompts = []
+    _vibration_workbench(w, tmp_path, prompts.append)
+    w.controller._condition_index = 1
+    w.controller.start_recording()
+    assert prompts == ["右工位   AIN8"] and not w.requests
+
+
+@pytest.mark.parametrize("overflow", [False, True])
+def test_unreadable_vibration_settings_do_not_offer_continue(recording_workbench, tmp_path, overflow):
+    w = recording_workbench
+    prompts = []
+    dev, store = _vibration_workbench(w, tmp_path, prompts.append)
+    path = tmp_path / "sensitivity.json"
+    if overflow:
+        store.set_vibration_sensitivity(dev, 1, dict(value=103, unit="mV/g", source="nominal"))
+        registry = json.loads(path.read_text(encoding="utf-8"))
+        registry["devices"][dev["machine_id"]]["vibration_sensitivity"]["1"]["value"] = 10 ** 400
+        path.write_text(json.dumps(registry), encoding="utf-8")
+    else:
+        path.write_text("{", encoding="utf-8")
+    w.controller.start_recording()
+    assert not prompts and not w.requests
+    assert len(w.problems) == 1 and "校准" in w.problems[0]
+
+
+def test_soundcard_start_skips_vibration_warning(recording_workbench):
+    w = recording_workbench
+    prompts = []
+    w.controller.bind_recording(replace(w.controller._recording, confirm_vibration_warning=prompts.append))
+    w.controller.start_recording()
+    assert not prompts and len(w.requests) == 1
+
+
+def test_vibration_warning_device_change_does_not_start(recording_workbench, tmp_path):
+    w = recording_workbench
+    prompts = []
+
+    def confirm(message):
+        prompts.append(message)
+        w.device.snapshot = replace(w.device.snapshot, generation=2)
+        return True
+
+    _vibration_workbench(w, tmp_path, confirm)
+    w.controller.start_recording()
+    assert prompts and not w.requests and not w.controller.recording_busy
 
 
 def _set_loudness_units(w, units):

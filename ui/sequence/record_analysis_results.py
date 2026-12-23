@@ -200,6 +200,8 @@ def _panels(item, instance, name):
     panel, detail = _curve_panel(item, instance, name, payload,
                                   key=item.analysis_type, kind=payload['kind'])
     cards = []
+    if item.analysis_type == "VIBRATION_RMS":
+        cards.append(dict(key="rms", label="振动 RMS", value=instance["metrics"]["rms"], unit=panel.y_unit))
     if item.analysis_type in SOUND_QUALITY_ANALYSES:
         config = item.parameters
         if item.analysis_type == 'FLUC':

@@ -102,6 +102,36 @@ def test_ai_summary_shows_one_row_and_no_diagnostic_list(qapp, tmp_path, verdict
         close_view(dialog)
 
 
+def test_saved_vibration_rms_pairs_summary_window_with_full_waveform(qapp, tmp_path):
+    wav, _, data = recording(tmp_path)
+    write_csv(data / "RMS_振动RMS汇总.csv", [
+        ["通道", "分析起始时间(s)", "分析结束时间(s)", "振动 RMS m/s²", "下限m/s²", "上限m/s²", "判定结果"],
+        ["CH2", 0.1, 0.8, 0.0000123456, "", "", "未启用"],
+        ["CH3", 0.1, 0.8, 2.1, "", 2, "NG"],
+    ])
+    write_csv(data / "振动_振动波形.csv", [
+        ["时间 (s)", "CH2_振动加速度 m/s²", "CH3_振动加速度 m/s²"], [0, 1, 2], [1, 2, -2],
+    ])
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        wait_until(lambda: dialog.item_combo.count() == 2)
+        dialog.item_combo.setCurrentIndex(dialog.item_combo.findText("RMS"))
+        wait_until(lambda: dialog.scalar_table.isVisible() and dialog.plot_view.isVisible())
+        assert dialog.source_label.text() == "振动时域波形 · 整条录音"
+        assert dialog.source_label.isVisible()
+        text = table_text(dialog)
+        assert "RMS 分析时段" in text and "0.1–0.8 s" in text
+        assert "振动 RMS" in text and "1.235e-05" in text and "m/s²" in text
+        assert "未启用" in text and "上限" not in text
+        dialog.channel_combo.setCurrentIndex(1)
+        wait_until(lambda: dialog.scalar_table.isVisible() and "NG" in table_text(dialog))
+        assert "上限" in table_text(dialog) and "未启用" not in table_text(dialog)
+        assert dialog.plot_view.result.curves[0].channel_id == "CH3"
+    finally:
+        close_view(dialog)
+
+
 def test_default_channels_segments_scalars_only_and_zoom(view):
     dialog, _ = view
     assert dialog.item_combo.currentText() == "声压级"

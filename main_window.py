@@ -48,7 +48,9 @@ from ui.sequence.sequence_widget import SequenceWindow
 from ui.sequence.workbench_editor_context import WorkbenchEditorContext
 from ui.vkinging_presentation import device_display_name, ve_failure_text
 from ui.workbench_recording_archive_bridge import WorkbenchRecordingArchiveBridge
-from ui.workbench_recording_error_dialog import RecordingMoveNotice, confirm_plot_warning, recording_error_dialog
+from ui.workbench_recording_error_dialog import (
+    RecordingMoveNotice, confirm_plot_warning, confirm_vibration_warning, recording_error_dialog,
+)
 from ui.workbench_relocation_bridge import WorkbenchRelocationBridge
 from base.workbench_database_executor import WorkbenchDatabaseExecutor
 from base.workbench_recording_relocation import WorkbenchRecordingRelocation
@@ -473,6 +475,7 @@ class MainWindow(QMainWindow):
             read_station_sn_codes=lambda: sequence.toolsbar.tcp_dialog.active_station_sn_codes,
             clear_displayed_sn=sequence.clear_displayed_sn,
             confirm_plot_warning=lambda message: confirm_plot_warning(self, message),
+            confirm_vibration_warning=lambda message: confirm_vibration_warning(self, message),
         ))
         controller.bind_analysis_input(self.workbench_analysis_input_ready.emit)
         sequence.player_btn.clicked.connect(controller.start_recording)
@@ -1098,6 +1101,8 @@ class MainWindow(QMainWindow):
             )
             analysis_model_select_dialog.queue_committed.connect(self.on_workbench_configuration_committed)
             analysis_model_select_dialog.exec()
+            if not using_config_path and parent_draft_provider is not None:
+                return analysis_model_select_dialog.saved_queue_name
         finally:
             self._configuration_editor_open = was_open
             self.workbench_controller.refresh_recording_state()

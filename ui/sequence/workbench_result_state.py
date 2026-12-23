@@ -27,6 +27,9 @@ def selected_station_scalars(instances):
     selected = {}
     for instance in instances:
         config = instance.parameters
+        if instance.analysis_type == "VIBRATION_RMS":
+            selected[instance.config_key, instance.analysis_type, instance.channel_index] = "rms", "m/s²"
+            continue
         if not config.get("limit_checked"):
             continue
         key = config.get("limit_metric")
@@ -72,6 +75,8 @@ def _instance_cell(item, scalar):
         value = _metric_text(metrics.get(scalar[0]), item, scalar[1]) if scalar else ""
         return (f"{value}（判定失败）" if value else "判定失败"), reason
     if status == "not_enabled":
+        if item.get("analysis_type") == "VIBRATION_RMS":
+            return _metric_text(metrics.get("rms"), item) or Status.NO_VALID_VALUE, ""
         return "分析完成", ""
     if status != "completed":
         return "未判定", ""
@@ -83,6 +88,8 @@ def _instance_cell(item, scalar):
         value = _metric_text(basis.get("measured"), item, metrics.get("limit_unit"))
     elif not basis and scalar:
         value = _metric_text(metrics.get(scalar[0]), item, scalar[1])
+    elif item.get("analysis_type") == "VIBRATION_RMS":
+        value = _metric_text(metrics.get("rms"), item)
     else:
         return {"OK": Status.PASSED, "NG": "超限"}.get(item.get("judgement"), "未判定"), ""
     return value or Status.NO_VALID_VALUE, ""
@@ -123,6 +130,7 @@ class _MetricCell:
     tooltip: str = ""
     ng_ranges: tuple[tuple[int, int], ...] = ()
     ok_ranges: tuple[tuple[int, int], ...] = ()
+    vibration_rms: tuple[tuple[int, str], ...] = ()
 
 
 def _station_cells(payload, configured_instances, selected_scalars, early_evidence):
@@ -144,9 +152,16 @@ def _station_cells(payload, configured_instances, selected_scalars, early_eviden
         multiple = len(group) > 1
         all_complete = True
         ok_ranges = []
+        vibration_rms = []
         for identity in group:
+            matches = received.get(identity, ())
             text, suffix, reason, verdict = _channel_cell(
-                received.get(identity), selected_scalars.get(identity), early.get(identity), multiple)
+                matches, selected_scalars.get(identity), early.get(identity), multiple)
+            if (identity[1] == "VIBRATION_RMS" and len(matches) == 1
+                    and matches[0].get("execution_status") == "分析完成"
+                    and matches[0].get("judgement_status") in ("completed", "not_enabled")
+                    and text != Status.NO_VALID_VALUE):
+                vibration_rms.append((identity[2] + 1, text))
             prefix = f"CH{identity[2] + 1}: " if multiple else ""
             texts.append(prefix + text + suffix)
             all_complete = all_complete and text == "分析完成" and not (reason or suffix or verdict == "NG")
@@ -163,7 +178,8 @@ def _station_cells(payload, configured_instances, selected_scalars, early_eviden
         if multiple and all_complete:
             values[key] = _MetricCell("分析完成", "\n".join(texts))
         else:
-            values[key] = _MetricCell("\n".join(texts), "\n".join(tips), tuple(ranges), tuple(ok_ranges))
+            values[key] = _MetricCell("\n".join(texts), "\n".join(tips), tuple(ranges), tuple(ok_ranges),
+                                      tuple(vibration_rms))
     return values
 
 
@@ -179,6 +195,7 @@ class WorkbenchStationResult:
     tooltips: dict[tuple[int, int], str] = field(default_factory=dict)
     ng_ranges: dict[tuple[int, int], tuple[tuple[int, int], ...]] = field(default_factory=dict)
     ok_ranges: dict[tuple[int, int], tuple[tuple[int, int], ...]] = field(default_factory=dict)
+    vibration_rms: dict[str, dict[int, tuple[str, str]]] = field(default_factory=dict)
 
     @property
     def forward(self):
@@ -210,11 +227,15 @@ class _Station:
         judgement_complete = bool(self.expected_conditions) and all(
             key in self.judgements for key in self.expected_conditions)
         rows, tooltips, ng_ranges, ok_ranges = [], {}, {}, {}
+        vibration_rms = {}
         for row, key in enumerate(self.metric_keys):
             cells = [key]
             for column, condition in enumerate(condition_ids, 1):
                 cell = self.received.get(condition, {}).get(key, _MetricCell())
                 cells.append(cell.text)
+                # One readout per WAV channel, in the same order as the station table.
+                for number, text in cell.vibration_rms:
+                    vibration_rms.setdefault(condition, {}).setdefault(number, (key, text))
                 if cell.tooltip:
                     tooltips[row, column] = cell.tooltip
                 if cell.ng_ranges:
@@ -226,7 +247,7 @@ class _Station:
             statuses,
             aggregate_judgements(self.judgements[key] for key in self.expected_conditions)
             if judgement_complete else "--",
-            rows, complete, judgement_complete, tooltips, ng_ranges, ok_ranges,
+            rows, complete, judgement_complete, tooltips, ng_ranges, ok_ranges, vibration_rms,
         )
 
 

@@ -5,10 +5,13 @@ import logging
 from pathlib import Path
 
 from base.ai.result_summary import AI_HEADER, pass_condition
-from base.analysis_artifact_names import SPECIFIC_LOUDNESS_HEADER
+from base.analysis_artifact_names import (
+    SPECIFIC_LOUDNESS_HEADER, VIBRATION_RMS_COLUMNS, VIBRATION_RMS_SUMMARY,
+)
 from base.analysis_artifact_paths import sanitize_path_component
 from base.analysis_csv_exporter import (
     iter_curve_csv_table, loudness_summary_csv_row, sound_quality_summary_csv_row,
+    vibration_rms_summary_csv_row,
 )
 from base.csv_writer import write_csv_atomic
 from base.workbench_audio_paths import analysis_csv_directory
@@ -18,6 +21,7 @@ from .results import error_record
 
 
 SUMMARY_ARTIFACTS = {
+    "VIBRATION_RMS": ("vibration_rms_summary_csv", VIBRATION_RMS_SUMMARY),
     "SPL": ("overall_spl_csv", "总体声压级"),
     "LOUD": ("loudness_summary_csv", "响度汇总"),
     **{kind: ("sound_quality_summary_csv", spec["label"] + "汇总")
@@ -39,6 +43,9 @@ def save_instance_artifacts(task, instance, result):
     """Save only artifacts owned by this single channel."""
     if instance.analysis_type == "AI":
         return [_save_artifact("ai_summary_csv", _write_ai_summary, task, instance, result)]
+    if instance.analysis_type == "VIBRATION_RMS":
+        # The recording archive already writes one full time-domain waveform per WAV.
+        return []
     if instance.analysis_type in SUMMARY_ARTIFACTS or instance.analysis_type in {"FFT", "FBA"}:
         artifacts = [_save_artifact("curve_csv", save_curve, task, instance, result)]
         if instance.analysis_type == "LOUD":
@@ -180,6 +187,9 @@ def _write_summary(task, instance, group):
     for channel, result in sorted(group, key=lambda pair: pair[0].channel_index):
         if kind == "SPL":
             header, row = _overall_spl_row(channel, result)
+        elif kind == "VIBRATION_RMS":
+            header = VIBRATION_RMS_COLUMNS
+            row = vibration_rms_summary_csv_row(channel.parameters, result)
         elif kind == "LOUD":
             header, row = loudness_summary_csv_row(channel.parameters, result, default_limit_unit=limit_unit)
         else:

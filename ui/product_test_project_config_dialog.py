@@ -27,6 +27,54 @@ from ui.product_test.style import DIALOG_STYLE
 from ui.dialog_enter_policy import install_dialog_enter_policy
 
 
+def _channel_issue_summary(issues):
+    groups = {}
+    for kind, channel, station in issues:
+        names = groups.setdefault((kind, channel), [])
+        if station and station not in names:
+            names.append(station)
+
+    templates = {
+        "needs_mic": tr("{stations}：CH{channel} 是振动通道，声学分析需要麦克风通道。"),
+        "needs_vibration": tr("{stations}：CH{channel} 需要配置为振动通道。"),
+        "missing_vibration": tr("{stations}：缺少振动通道 CH{channel}。"),
+        "missing": tr("{stations}：缺少通道 CH{channel}。"),
+        "mixed": tr("CH{channel} 在各工位的信号类型不一致。"),
+    }
+    lines = []
+    for (kind, channel), names in groups.items():
+        if kind == "mixed" and (("needs_mic", channel) in groups or ("needs_vibration", channel) in groups):
+            continue
+        stations = tr("、").join(names)
+        if len(stations) > 28:
+            stations = stations[:27] + "…"
+        lines.append(templates[kind].format(stations=stations, channel=channel))
+    return lines
+
+
+def _show_save_error(parent, title, message, issues):
+    if not issues:
+        QMessageBox.warning(parent, title, str(message))
+        return
+
+    lines = _channel_issue_summary(issues)
+    if len(lines) > 4 or len(message.splitlines()) > len(issues):
+        lines = lines[:4]
+        hint = tr("还有其他问题，请先修正以上配置再保存。")
+    else:
+        hint = tr("请检查通道映射或测试队列配置。")
+    box = QMessageBox(QMessageBox.Warning, tr("配置检查"), "", QMessageBox.Ok, parent)
+    box.setTextFormat(Qt.PlainText)
+    box.setText(tr("通道映射与测试队列不匹配"))
+    box.setInformativeText("\n".join(lines) + "\n\n" + hint)
+    box.setStyleSheet(stylesheet(
+        "QLabel#qt_msgbox_label { min-width: 420px; font-size: 18px; font-weight: bold; color: #203654; }"
+    ))
+    box.button(QMessageBox.Ok).setText(tr("确定"))
+    box.exec_()
+    box.deleteLater()
+
+
 class ProductTestProjectConfigDialog(ConfigDialogBase):
     projects_changed = pyqtSignal()
 
@@ -199,33 +247,33 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         self.condition_editor.set_project(self.project_data, self.queue_catalog)
         self._set_dirty()
 
-    def _queue_reference_drafts(self):
+    def _queue_reference_drafts(self, condition_id=None):
         path = os.path.join(self.manager.program_dir, self.current_file) if self.current_file else None
-        if self._queue_reference_draft is None:
-            self._queue_reference_draft = QueueReferenceDraft({}, product_path=path)
+        if self._queue_reference_draft is None or self._queue_reference_draft.editing_condition_id != condition_id:
+            self._queue_reference_draft = QueueReferenceDraft({}, path, condition_id)
         self._queue_reference_draft.data.clear()
         self._queue_reference_draft.data.update(self.collect_project())
         return (self._queue_reference_draft,)
 
-    def _edit_queue(self, name):
+    def _edit_queue(self, name, condition_id=None):
         path = self.queue_catalog.get(name, {}).get("path")
         previous = set(self.queue_catalog)
         if self.contextual_queue_editor_callback:
-            self.contextual_queue_editor_callback(path, self._queue_reference_drafts)
+            saved_name = self.contextual_queue_editor_callback(
+                path, lambda: self._queue_reference_drafts(condition_id)
+            )
         elif self.queue_editor_callback:
-            self.queue_editor_callback(path)
+            saved_name = self.queue_editor_callback(path)
         else:
             self.status_label.setText(tr('当前窗口未连接测试队列编辑器'))
             return
         self.queue_catalog = self.manager.load_queue_catalog()
-        added = set(self.queue_catalog) - previous
-        if not name and len(added) == 1:
-            # The row emitting the signal may be found by its selected state only;
-            # leave selection explicit when multiple blank rows exist.
-            blanks = [c for c in self.project_data["conditions"] if not c["test_queue"]]
-            if len(blanks) == 1:
-                blanks[0]["test_queue"] = added.pop()
-                self._set_dirty()
+        if not name and saved_name in self.queue_catalog and saved_name not in previous:
+            for condition in self.project_data["conditions"]:
+                if condition["condition_id"] == condition_id and not condition["test_queue"]:
+                    condition["test_queue"] = saved_name
+                    self._set_dirty()
+                    break
         self.condition_editor.set_project(self.project_data, self.queue_catalog)
 
     def _select_result_root(self):
@@ -245,7 +293,7 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         if self._confirm_leave_changes():
             project, message = self.manager.new_project_from_defaults()
             self._show_project(project, None)
-            self.status_label.setText(message)
+            self.status_label.setText(tr(message) if message else "")
             self.project_name_input.setFocus()
 
     def _set_as_default(self):
@@ -306,9 +354,10 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
                                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                     return False
                 target = existing
-        success, message = self.manager.save_project(target, project)
+        issues = []
+        success, message = self.manager.save_project(target, project, channel_issues=issues)
         if not success:
-            QMessageBox.warning(self, tr('保存失败'), str(message))
+            _show_save_error(self, tr('保存失败'), message, issues)
             return False
         self._show_project(project, message)
         self.projects_changed.emit()
@@ -323,9 +372,10 @@ class ProductTestProjectConfigDialog(ConfigDialogBase):
         name, accepted = QInputDialog.getText(self, tr('另存为配置'), tr('新项目名称：'), text=self.project_name_input.text())
         if not accepted:
             return
-        success, message = self.manager.save_as(self.collect_project(), name)
+        issues = []
+        success, message = self.manager.save_as(self.collect_project(), name, channel_issues=issues)
         if not success:
-            QMessageBox.warning(self, tr('另存为失败'), str(message))
+            _show_save_error(self, tr('另存为失败'), message, issues)
             return
         self.projects_changed.emit()
         self.status_label.setText(tr('已另存为“{value0}”，当前编辑草稿保持不变。').format(value0=name))

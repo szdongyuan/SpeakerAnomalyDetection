@@ -4064,8 +4064,10 @@ Next channel to calibrate: {value0}</translation>
       <location filename="../../calibration_window.py" line="824" />
     </message>
     <message>
-      <source>当前测试量程不可用，无法换算量程上限；不影响输入校准。</source>
-      <translation>The current test range is unavailable, so its upper limit cannot be calculated. Input calibration is unaffected.</translation>
+      <source>当前测试量程不可用，不影响输入校准。
+请在「产品测试配置 → 通道映射」中检查输入量程。</source>
+      <translation>The test range is unavailable. Input calibration is unaffected.
+Check the input range under Product Test Configuration → Channel Mapping.</translation>
       <location filename="../../calibration_window.py" line="759" />
     </message>
     <message>
@@ -6896,6 +6898,14 @@ Check the folder labels. They will be used to calculate accuracy.</translation>
       <location filename="../../product_test_project_config_dialog.py" line="256" />
     </message>
     <message>
+      <source>默认配置与当前版本不兼容，已使用基础配置。请重新配置并点击“设为默认”。</source>
+      <translation>The default configuration is incompatible with this version. Basic settings are in use. Configure the project and click “Set as default”.</translation>
+    </message>
+    <message>
+      <source>默认配置无法读取，已使用基础配置。请重新配置并点击“设为默认”。</source>
+      <translation>The default configuration could not be read. Basic settings are in use. Configure the project and click “Set as default”.</translation>
+    </message>
+    <message>
       <source>评估</source>
       <translation>Evaluate</translation>
       <location filename="../../ai/model_manager_dialog.py" line="247" />
@@ -7403,8 +7413,8 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <location filename="../../ui_analysis_config/ai_config_dialog.py" line="114" />
     </message>
     <message>
-      <source>正在确认绘图配置。</source>
-      <translation>Waiting for plot settings to be confirmed.</translation>
+      <source>正在确认测试设置。</source>
+      <translation>Waiting for test settings to be confirmed.</translation>
       <location filename="../../sequence/motor_workbench_controller.py" line="1155" />
     </message>
     <message>
@@ -9334,16 +9344,69 @@ Recording path not synced. Current WAV location: {path}</translation>
       <translation>Show and save the specific loudness profile in sone/Bark along the Bark axis.</translation>
       <location filename="../../ui_analysis_config/loudness_config_dialog.py" line="267" />
     </message>
-  <message>
-      <source>当前测试量程不可用，不影响输入校准。
-请在「产品测试配置 → 通道映射」中检查输入量程。</source>
-      <translation>The test range is unavailable. Input calibration is unaffected.
-Check the input range under Product Test Configuration → Channel Mapping.</translation>
-      <location filename="../../calibration_window.py" line="759" />
+    <message>
+      <source>各通道分别计算去直流后的加速度有效值（m/s²）。</source>
+      <translation>Calculate the AC RMS acceleration (m/s²) separately for each channel.</translation>
+    </message>
+    <message>
+      <source>振动分析</source>
+      <translation>Vibration analysis</translation>
+    </message>
+    <message>
+      <source>结束时间填 0 表示分析到录音结束。</source>
+      <translation>Set the end time to 0 to analyze through the end of the recording.</translation>
+    </message>
+    <message>
+      <source>启用阈值</source>
+      <translation>Enable limits</translation>
+    </message>
+    <message>
+      <source>声学分析</source>
+      <translation>Acoustic analysis</translation>
     </message>
     <message>
       <source>输入量程</source>
       <translation>Input range</translation>
+    </message>
+    <message>
+      <source>振动 RMS </source>
+      <translation>Vibration RMS </translation>
+    </message>
+    <message>
+      <source>无可用的振动通道，请检查适用工位的通道映射。</source>
+      <translation>No vibration channels available. Check the channel mappings of the applicable stations.</translation>
+    </message>
+    <message>
+      <source>无可用的麦克风通道，请检查适用工位的通道映射。</source>
+      <translation>No microphone channels available. Check the channel mappings of the applicable stations.</translation>
+    </message>
+    <message>
+      <source>RMS 分析时段</source>
+      <translation>RMS interval</translation>
+    </message>
+    <message>
+      <source>振动 RMS 汇总表头不匹配</source>
+      <translation>Invalid vibration RMS summary header</translation>
+    </message>
+    <message>
+      <source>振动 RMS 单位必须为 m/s²</source>
+      <translation>Vibration RMS requires m/s²</translation>
+    </message>
+    <message>
+      <source>振动 RMS 至少需要一个判定限值</source>
+      <translation>Set at least one vibration RMS limit.</translation>
+    </message>
+    <message>
+      <source>振动 RMS 限值必须是非负有限数值</source>
+      <translation>Vibration RMS limits must be finite and nonnegative.</translation>
+    </message>
+    <message>
+      <source>振动 RMS 判定开关无效</source>
+      <translation>Invalid vibration RMS limit setting.</translation>
+    </message>
+    <message>
+      <source>下限不能大于上限</source>
+      <translation>The lower limit must not exceed the upper limit.</translation>
     </message>
     <message>
       <source>缺少振动通道满量程峰值电压</source>
@@ -9356,6 +9419,58 @@ Check the input range under Product Test Configuration → Channel Mapping.</tra
     <message>
       <source>声学分析需要麦克风通道</source>
       <translation>Acoustic analysis requires a microphone channel.</translation>
+    </message>
+    <message>
+      <source>振动灵敏度未配置</source>
+      <translation>Vibration sensitivity not set</translation>
+    </message>
+    <message>
+      <source>以上通道无加速度波形和 RMS 结果，是否继续录音？</source>
+      <translation>These channels will have no acceleration waveform or RMS result. Continue recording?</translation>
+    </message>
+    <message>
+      <source>无法读取振动灵敏度，请检查校准设置。</source>
+      <translation>Cannot read vibration sensitivity. Check the calibration settings.</translation>
+    </message>
+    <message>
+      <source>请勾选可用通道，取消勾选不可用通道。</source>
+      <translation>Select valid channels. Clear invalid ones.</translation>
+    </message>
+    <message>
+      <source>{stations}：CH{channel} 是振动通道，声学分析需要麦克风通道。</source>
+      <translation>{stations}: CH{channel} is a vibration channel. Acoustic analysis requires a microphone.</translation>
+    </message>
+    <message>
+      <source>{stations}：CH{channel} 需要配置为振动通道。</source>
+      <translation>{stations}: CH{channel} must be a vibration channel.</translation>
+    </message>
+    <message>
+      <source>{stations}：缺少振动通道 CH{channel}。</source>
+      <translation>{stations}: Vibration channel CH{channel} is missing.</translation>
+    </message>
+    <message>
+      <source>{stations}：缺少通道 CH{channel}。</source>
+      <translation>{stations}: Channel CH{channel} is missing.</translation>
+    </message>
+    <message>
+      <source>CH{channel} 在各工位的信号类型不一致。</source>
+      <translation>CH{channel} has different signal types across stations.</translation>
+    </message>
+    <message>
+      <source>还有其他问题，请先修正以上配置再保存。</source>
+      <translation>More issues remain. Fix the items above and save again.</translation>
+    </message>
+    <message>
+      <source>配置检查</source>
+      <translation>Configuration check</translation>
+    </message>
+    <message>
+      <source>通道映射与测试队列不匹配</source>
+      <translation>Channel mapping and queue mismatch</translation>
+    </message>
+    <message>
+      <source>请检查通道映射或测试队列配置。</source>
+      <translation>Check the channel mapping or test queue settings.</translation>
     </message>
     </context>
 </TS>

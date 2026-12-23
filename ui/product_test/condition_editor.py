@@ -101,7 +101,7 @@ class StationSelection(QComboBox):
 
 class ConditionEditor(QWidget):
     changed = pyqtSignal()
-    edit_queue = pyqtSignal(str)
+    edit_queue = pyqtSignal(str, str)
     edit_execution = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -207,7 +207,7 @@ class ConditionEditor(QWidget):
             button.setFixedHeight(30)
             button.setMinimumWidth(self._queue_button_width)
             button.setAutoDefault(False)
-            button.clicked.connect(lambda _, c=condition: self.edit_queue.emit(c["test_queue"]))
+            button.clicked.connect(lambda _, c=condition: self.edit_queue.emit(c["test_queue"], c["condition_id"]))
             bar.addWidget(queue, 1)
             bar.addWidget(button)
             self.table.setCellWidget(row, 4, cell)

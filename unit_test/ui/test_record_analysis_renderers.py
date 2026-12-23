@@ -749,3 +749,25 @@ def test_fba_invalid_amplitudes_keep_mapping_diagnostics(qt_app, real_results, i
         assert mapped.channels[0].diagnostic in content.diagnostic_text()
     finally:
         content.dispose()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_record_rms_shows_value_with_and_without_thresholds(qt_app, enabled):
+    config = {"limit_checked": enabled, "upper_limit": 2}
+    item = RecordAnalysisItem("振动", "VIBRATION_RMS", (0,), config)
+    instance = dict(config_key="振动", analysis_type="VIBRATION_RMS", channel_index=0,
+                    execution_status="分析完成", judgement_status="completed" if enabled else "not_enabled",
+                    judgement="NG" if enabled else None,
+                    metrics={"rms": 2.5, "unit": "m/s²", "overall_upper_limit": 2 if enabled else None},
+                    display_payload=dict(kind="curve", x=[.1, .2], y=[2.5, 2.5], x_unit="s", y_unit="m/s²"))
+    if enabled:
+        instance["judgement_basis"] = dict(metric="rms", measured=2.5, bounds={"upper": (2, 2)})
+    mapped = build_record_analysis_results((item,), {"instance_results": [instance]})["振动"]
+    content = RecordAnalysisRenderer().render(mapped, config)
+    try:
+        text = " ".join(label.text() for label in content.card_labels + content.summary_labels)
+        assert "2.5 m/s²" in text
+        assert ("上限" in text) is enabled
+        assert len(content.plots) == 1
+    finally:
+        content.dispose()

@@ -10,7 +10,12 @@ CHANNEL_ARTIFACT_RE = re.compile(
     r"^CH(?P<channel>[1-9][0-9]*)(?:\((?P<label>[^)]*)\))?(?=$|_)"
 )
 SPECIFIC_LOUDNESS_HEADER = ("临界带率(Bark)", "特征响度(sone/Bark)", "参考限值(sone/Bark)", "超限贡献量(cSones)")
+VIBRATION_RMS_SUMMARY = "振动RMS汇总"
+VIBRATION_RMS_COLUMNS = (
+    "分析起始时间(s)", "分析结束时间(s)", "振动 RMS m/s²", "下限m/s²", "上限m/s²", "判定结果",
+)
 CSV_ROLES = (
+    (VIBRATION_RMS_SUMMARY, "VIBRATION_RMS", True),
     ("AI判定汇总", "AI", True),
     ("振动波形", "VIBRATION_WAVEFORM", False),
     ("总体声压级", "SPL", True),

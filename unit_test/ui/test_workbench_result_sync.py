@@ -123,6 +123,61 @@ def test_channel_errors_stay_in_their_station_item_and_condition_until_next_roun
     assert table.item(1, 1).text() == "--" and not table.item(1, 1).toolTip()
 
 
+@pytest.mark.parametrize("display", [None, {"show_rms": False}, {"show_rms": True}])
+def test_rms_table_updates_immediately_but_plots_wait_for_all_station_terminals(sync, monkeypatch, display):
+    w = sync.w
+    stations = tuple(replace(station, channels=(replace(station.channels[0], signal_type="acceleration"),))
+                     for station in w.config.recording.context.stations)
+    item = {"type": "VIBRATION_RMS", "analysis_channels": [0], "limit_checked": False}
+    if display is not None:
+        item["display"] = display
+    queue = AnalysisTestQueue("wav", {"display_sequence": ["RMS"], "RMS": item})
+    w.repository.result = configuration_with(w.config, stations=stations, test_queues={"queue-a": queue})
+    w.controller.refresh_configuration()
+    plotted = []
+    monkeypatch.setattr(w.controller._plot_presenter.waveforms, "show_rms",
+                        lambda event, values: plotted.append((event["station_id"], values)))
+    tasks = sync.record()
+    rms = instance("RMS", "VIBRATION_RMS", None, metrics={"rms": .0525912, "unit": "m/s²"})
+    sync.deliver(result_event(tasks["right"], [rms]))
+    table = sync.panel.findChild(QTableWidget, "stationTable1")
+    assert table.item(0, 1).text() == "0.05259 m/s²"
+    assert not plotted and "vibration_rms" not in sync.events[-1]
+    sync.deliver(result_event(tasks["left"], failed=True))
+    assert not plotted
+    remaining, = tasks.keys() - {"left", "right"}
+    other = dict(rms, metrics={"rms": 0.05066, "unit": "m/s²"})
+    sync.deliver(result_event(tasks[remaining], [other]))
+    assert dict(plotted) == {"right": {1: ("RMS", table.item(0, 1).text())},
+                             remaining: {1: ("RMS", "0.05066 m/s²")}}
+
+
+def test_first_valid_rms_on_channel_wins_regardless_of_legacy_display_flags(sync, monkeypatch):
+    w = sync.w
+    stations = tuple(replace(station, channels=(replace(station.channels[0], signal_type="acceleration"),))
+                     for station in w.config.recording.context.stations)
+    item = {"type": "VIBRATION_RMS", "analysis_channels": [0], "limit_checked": False}
+    queue = AnalysisTestQueue("wav", {
+        "display_sequence": ["first", "second"],
+        "first": dict(item, display={"show_rms": False}),
+        "second": dict(item, display={"show_rms": True}),
+    })
+    w.repository.result = configuration_with(w.config, stations=stations, test_queues={"queue-a": queue})
+    w.controller.refresh_configuration()
+    plotted = []
+    monkeypatch.setattr(w.controller._plot_presenter.waveforms, "show_rms",
+                        lambda event, values: plotted.append(values))
+    tasks = sync.record()
+    for task in tasks.values():
+        sync.deliver(result_event(task, [
+            instance(key, "VIBRATION_RMS", None, metrics={"rms": value, "unit": "m/s²"})
+            for key, value in (("first", 1.), ("second", 2.))
+        ]))
+    table = sync.panel.findChild(QTableWidget, "stationTable1")
+    assert [table.item(i, 1).text() for i in range(2)] == ["1 m/s²", "2 m/s²"]
+    assert plotted == [{1: ("first", "1 m/s²")}] * len(tasks)
+
+
 def early_event(task, judgement="OK"):
     event = result_event(task, [instance(judgement=judgement)])
     event["event_type"] = "judgement_ready"
@@ -347,7 +402,10 @@ def test_station_updates_immediately_final_result_and_summary_wait_for_both(
     assert right["reverse" if reverse_first else "forward"] == first_status(reverse if reverse_first else forward)
     assert right["rows"][0][2 if reverse_first else 1] == (reverse_cell if reverse_first else forward_cell)
     direction_label = "stationReverse1" if reverse_first else "stationForward1"
-    assert sync.panel.findChild(QLabel, direction_label).text() == first_status(reverse if reverse_first else forward)
+    direction = sync.panel.findChild(QLabel, direction_label)
+    status = first_status(reverse if reverse_first else forward)
+    assert direction.text() == ("" if status == "结果不完整" else status)
+    assert direction.toolTip() == status
     table = sync.panel.findChild(QTableWidget, "stationTable1")
     assert table.item(0, 2 if reverse_first else 1).text() == (reverse_cell if reverse_first else forward_cell)
     assert right["result"] == "--"
@@ -359,7 +417,14 @@ def test_station_updates_immediately_final_result_and_summary_wait_for_both(
     assert sync.panel.get_station_data(1)["rows"] == [["SPL", forward_cell, reverse_cell]]
     assert sync.panel.get_station_data(1)["result"] == final_result
     assert station_title(sync) == default_title + (f' · {final_result}' if final_result != '--' else '')
-    assert sync.panel.findChild(QLabel, "stationResult1").text() == final_result
+    result_label = sync.panel.findChild(QLabel, "stationResult1")
+    assert result_label.toolTip() == final_result
+    assert result_label.text() == {"结果不完整": "", "NG（结果不完整）": "NG"}.get(final_result, final_result)
+    visible_title = sync.grid._headers[0].name.text()
+    if "结果不完整" in final_result:
+        assert final_result in visible_title
+    assert all("结果不完整" not in sync.panel.findChild(QLabel, name).text()
+               for name in ("stationForward1", "stationReverse1", "stationResult1"))
     assert sync.panel.get_station_data(2)["forward"] == "--"
     sync.deliver(*events, result_event({**first["right"], "task_id": "unknown"}))
     assert labels(sync.summary) == expected and len(sync.published) == 1

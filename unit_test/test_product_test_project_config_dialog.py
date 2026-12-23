@@ -33,6 +33,22 @@ def test_roundtrip_and_removed_controls(dialog):
     assert dialog.manager.load_project(dialog.current_file)[1] == project
 
 
+def test_new_project_explains_incompatible_defaults_without_schema_details(dialog, caplog):
+    from pathlib import Path
+    from base.load_config import LoadUiConfig
+
+    defaults = dialog.collect_project()
+    defaults["conditions"][0]["segmented_analysis"] = {"mode": "none"}
+    path = Path(dialog.manager.defaults_path)
+    assert LoadUiConfig.save_data_to_json(defaults, str(path))
+    before = path.read_bytes()
+    dialog.new_project_btn.click()
+    assert dialog.status_label.text() == "默认配置与当前版本不兼容，已使用基础配置。请重新配置并点击“设为默认”。"
+    assert "segmented_analysis" in caplog.text
+    assert dialog.station_editor.count.value() == 1
+    assert path.read_bytes() == before
+
+
 def test_default_button_captures_unsaved_edits_without_switching_product(dialog, monkeypatch, tmp_path, qt_app):
     assert dialog._save_project(close_dialog=False)
     active = dialog.current_file
@@ -681,3 +697,98 @@ def test_signal_check_ignores_distinct_devices_and_soundcards(dialog, first_ref,
     one["channels"][1]["hardware_channel"]["device_ref"] = first_ref
     two["channels"][0]["hardware_channel"] = {"device_ref": second_ref, "physical_channel_index": 1}
     assert dialog.manager.validate_project(project)["can_save"]
+
+def _mixed_queue_project(tmp_path):
+    from base.load_config import LoadUiConfig
+
+    path = tmp_path / "queues" / "测试队列A.json"
+    analyses = {
+        "声压级 1": {"type": "SPL", "analysis_channels": [0]},
+        "频谱分析 1": {"type": "Spec", "analysis_channels": [0]},
+        "频段能量 1": {"type": "FBA", "analysis_channels": [0]},
+        "振动 RMS 1": {"type": "VIBRATION_RMS", "analysis_channels": [1]},
+    }
+    queue = [{"seq1": {
+        "acq": {"name": "录制音频", "mode": "RECORD_ONLY", "detail": {"total_time": 3., "sample_rate": 44100}},
+        "analysis_list": {"display_sequence": list(analyses), "auto_analysis": True, **analyses},
+    }}]
+    assert LoadUiConfig.save_data_to_json(queue, str(path))
+    project = make_project(tmp_path, condition_count=2)
+    for station in project["stations"]:
+        station["channels"] = station["channels"][:1]
+    project["stations"][1]["channels"][0]["signal_type"] = "acceleration"
+    return project
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_channel_issues_are_grouped_without_changing_save_errors(dialog, tmp_path, monkeypatch, qt_app, save_as):
+    from PyQt5.QtWidgets import QInputDialog
+
+    project = _mixed_queue_project(tmp_path)
+    dialog._show_project(project, None)
+    errors = dialog.manager.validate_project(project)["save_errors"]
+    assert len(errors) == 16
+    assert dialog.manager.save_project(None, project) == (False, "\n".join(errors))
+    prompts = []
+
+    def inspect(box):
+        prompts.append(box)
+        box.setAttribute(Qt.WA_DontShowOnScreen)
+        box.show()
+        qt_app.processEvents()
+        assert box.windowTitle() == "配置检查"
+        assert box.text() == "通道映射与测试队列不匹配"
+        assert box.informativeText().splitlines() == [
+            "工位2：CH1 是振动通道，声学分析需要麦克风通道。",
+            "工位1、工位2：缺少振动通道 CH2。",
+            "",
+            "请检查通道映射或测试队列配置。",
+        ]
+        assert not box.detailedText()
+        assert box.buttons() == [box.button(QMessageBox.Ok)]
+        assert box.button(QMessageBox.Ok).text() == "确定"
+        QTest.mouseClick(box.button(QMessageBox.Ok), Qt.LeftButton)
+        return box.result()
+
+    monkeypatch.setattr(QMessageBox, "exec_", inspect)
+    if save_as:
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **kw: ("新项目", True))
+        dialog._save_project_as()
+    else:
+        assert not dialog._save_project(close_dialog=False)
+    assert len(prompts) == 1
+    assert not dialog.manager.load_registry()["configs"]
+    assert dialog.collect_project() == project
+
+
+def test_channel_summary_keeps_station_names_and_distinct_actions():
+    from ui.product_test_project_config_dialog import _channel_issue_summary
+
+    assert _channel_issue_summary([
+        ("needs_vibration", 1, "左/右"),
+        ("needs_vibration", 1, "左/右"),
+        ("mixed", 1, None),
+        ("missing", 2, "工位A"),
+        ("mixed", 3, None),
+    ]) == ["左/右：CH1 需要配置为振动通道。", "工位A：缺少通道 CH2。", "CH3 在各工位的信号类型不一致。"]
+
+
+@pytest.mark.parametrize("count, extra", [(6, []), (1, ["另一个保存错误"])])
+def test_channel_prompt_limits_summary_and_reports_more_issues(dialog, monkeypatch, count, extra):
+    from ui.product_test_project_config_dialog import _show_save_error
+
+    issues = [("missing", n + 1, "工位1") for n in range(count)]
+    errors = [f"工位1 WAV第{n + 1}通道不存在" for n in range(count)] + extra
+    prompts = []
+
+    def inspect(box):
+        prompts.append(box.informativeText())
+        assert not box.detailedText()
+        assert box.buttons() == [box.button(QMessageBox.Ok)]
+        return QMessageBox.Ok
+
+    monkeypatch.setattr(QMessageBox, "exec_", inspect)
+    _show_save_error(dialog, "保存失败", "\n".join(errors), issues)
+    summary, = prompts
+    assert summary.count("缺少通道") == min(4, count)
+    assert "还有其他问题，请先修正以上配置再保存。" in summary

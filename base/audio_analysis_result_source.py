@@ -1,13 +1,13 @@
 """Read existing artifacts of one recording; never execute analysis or write data."""
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import os
 from pathlib import Path
 
 from base.analysis_artifact_names import (
-    CHANNEL_ARTIFACT_RE, CHANNEL_IMAGE_RE, parse_csv_artifact,
+    CHANNEL_ARTIFACT_RE, CHANNEL_IMAGE_RE, VIBRATION_RMS_SUMMARY, parse_csv_artifact,
     split_segment_channel,
 )
 from base.audio_record_filter import natural_sort_key, parse_audio_filter_metadata
@@ -109,6 +109,7 @@ def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
         project = wav.parents[len(relative) - 1]
         sample = project / relative[0] / relative[1]
     states, directories, issues = {}, [], []
+    vibration_waveform = None
     for kind, directory in (
         ("分析图片", sample / "images" / wav.stem),
         ("分析数据", saved_csv_directory(wav, sample)),
@@ -142,6 +143,8 @@ def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
                     if path.name.lower() not in {"channel_mapping.csv", "analysis_judgement.csv"}:
                         issues.append(f"暂不支持查看的结果文件：{path.name}")
                     continue
+                if artifact.analysis_type == "VIBRATION_WAVEFORM" and path.name == "振动_振动波形.csv":
+                    vibration_waveform = artifact
                 key = artifact.item_key
                 parsed = parse_csv_artifact(path)
                 role = parsed[2] if parsed else artifact.role
@@ -175,6 +178,13 @@ def discover_recording_results(wav_path, *, application_root=DEFAULT_DIR,
             items.append(SavedAnalysisItem(f"image:{key}", f"{key}（历史图片）",
                                            tuple(state["images"]), channels=tuple(
                                                (i.channel_id, i.channel_label) for i in state["images"])))
+    if vibration_waveform is not None:
+        # Reuse the recording's waveform without adding other channels to the RMS selector.
+        items = [
+            replace(item, artifacts=(*item.artifacts, vibration_waveform))
+            if item.analysis_type == "VIBRATION_RMS" else item
+            for item in items
+        ]
     return SavedRecordingResults(str(wav), tuple(directories), tuple(items), tuple(issues))
 
 
@@ -190,6 +200,15 @@ def _saved_number(value):
 def read_item_scalars(item, *, cancel_requested=None):
     values, issues = [], []
     for role, filename in item.csv_files:
+        if role == VIBRATION_RMS_SUMMARY:
+            descriptor, _, problems = describe_saved_csv(filename, cancel_requested=cancel_requested)
+            issues.extend(problems)
+            if descriptor is not None and not problems:
+                saved = read_saved_csv(descriptor, cancel_requested=cancel_requested)
+                issues.extend(saved.issues)
+                values.extend(SavedScalar(v.channel_id, v.channel_label, v.segment_label, v.metric,
+                                          v.value, v.unit, v.judgement) for v in saved.metrics)
+            continue
         if role != "总体声压级":
             continue
         _check_cancel(cancel_requested)

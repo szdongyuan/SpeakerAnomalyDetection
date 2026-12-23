@@ -153,7 +153,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
             warning,
         ) for c in analysis_config.context.conditions if station_id in c.applicable_station_ids)
         return WorkbenchPlotCellDisplay(title=cell.title, condition_plot=ConditionPlotDisplay(
-            settings, segments, station_id, len(channels) if settings["show_rms"] else 0,
+            settings, segments, station_id, len(channels),
         )), (None,) * len(segments)
     selectable = settings.get('analysis_style') and cell.analysis_type in (
         'SPL', 'FFT', 'LOUD', 'FLUC', 'SHRP', 'ROUGH')
