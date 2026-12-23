@@ -40,15 +40,21 @@ class WaveformPresenter(QObject):
     def uses_path(self, path):
         return any(key[-1] == path for key in self.pending)
 
+    def show_rms(self, context, results):
+        station, condition = context["station_id"], context["condition_id"]
+        if station in self.cancelled_stations or not self.matches_request(context):
+            return
+        for row, column, target, key, _ in self.targets:
+            if (target, key) == (station, condition):
+                self.grid.set_vibration_rms(row, column, condition, results)
+
     def submit(self, result):
         for station in result.stations:
             if station.station_id in self.cancelled_stations:
                 continue
             targets = [t for t in self.targets if t[2:4] == (station.station_id, result.condition_id)]
-            requested = {}
-            for _, _, _, _, channels, show_rms in targets:
-                for number, _ in channels:
-                    requested[number] = requested.get(number, False) or show_rms
+            # The table supplies the RMS for the configured analysis interval.
+            requested = {number: False for _, _, _, _, channels in targets for number, _ in channels}
             if not requested:
                 continue
             key = (self.revision, result.request_id, station.station_id, result.condition_id, Path(station.path))
@@ -63,9 +69,9 @@ class WaveformPresenter(QObject):
         if station in self.cancelled_stations or revision != self.revision or not self.matches_request(dict(
                 request_id=request, station_id=station, condition_id=condition)):
             return
-        for row, column, _, _, channels, show_rms in targets:
+        for row, column, _, _, channels in targets:
             if error:
                 self.grid.set_condition_state(row, column, condition, "波形不可用", error, clear=True)
             else:
                 self.grid.set_vibration_data(row, column, condition,
-                                             [values[number] for number, _ in channels], show_rms)
+                                             [values[number] for number, _ in channels])

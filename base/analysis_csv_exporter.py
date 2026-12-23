@@ -8,6 +8,7 @@ import math
 
 import numpy as np
 
+from base.analysis_artifact_names import VIBRATION_RMS_COLUMNS, VIBRATION_RMS_SUMMARY
 from base.analysis_artifact_paths import (
     build_csv_path,
     format_channel_name,
@@ -79,6 +80,13 @@ def export_item_csvs(
 
 
 def _build_tables(analysis_type, config, outputs, channel_labels):
+    if analysis_type == "VIBRATION_RMS":
+        rows = [
+            (format_channel_name(int(output["raw_channel"]), channel_labels),
+             *vibration_rms_summary_csv_row(config, output))
+            for output in outputs
+        ]
+        return ((VIBRATION_RMS_SUMMARY, ("通道", *VIBRATION_RMS_COLUMNS), rows),)
     if analysis_type in SOUND_QUALITY_ANALYSES:
         spec = SOUND_QUALITY_ANALYSES[analysis_type]
         rows = []
@@ -127,6 +135,20 @@ def _build_tables(analysis_type, config, outputs, channel_labels):
             ),
         )
     return ()
+
+
+def vibration_rms_summary_csv_row(config, result):
+    """Record the measured interval and value even when the item is display-only."""
+    metrics = result["metrics"]
+    if metrics["unit"] != "m/s²":
+        raise ValueError("振动 RMS 单位必须为 m/s²")
+    enabled = bool(config.get("limit_checked"))
+    return (
+        metrics["analysis_start_time_sec"], metrics["analysis_end_time_sec"], metrics["rms"],
+        config.get("lower_limit") if enabled else None,
+        config.get("upper_limit") if enabled else None,
+        (result.get("judgement") or "判定失败") if enabled else "未启用",
+    )
 
 
 def sound_quality_summary_csv_row(kind, config, result):

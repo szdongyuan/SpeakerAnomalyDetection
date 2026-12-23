@@ -19,11 +19,11 @@ from .results import (
     calculation_payload, error_record, instance_result, plain_data, task_result,
 )
 from .storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
-from .wav_input import acoustic_volts, load_task_wav, resolve_calibration, sample_window
+from .wav_input import acoustic_volts, load_task_wav, resolve_calibration, sample_window, vibration_samples
 
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES
+_SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES | {"VIBRATION_RMS"}
 
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
@@ -167,6 +167,24 @@ def _execute_instance(task, instance, samples, sample_rate, metadata, compute_co
         if not np.all(np.isfinite(used)):
             raise ValueError("分析通道包含非有限音频样本")
         stage = "calibration"
+        if instance.analysis_type == "VIBRATION_RMS":
+            from base.core_algorithm.vibration.acceleration import vibration_waveform
+
+            volts, sensitivity = vibration_samples(channel, metadata, used)
+            stage = "calculation"
+            _, unit, rms = vibration_waveform(volts, sensitivity, show_rms=True)
+            if not np.isfinite(rms):
+                raise ValueError("振动 RMS 不是有限数值")
+            start, end = first / sample_rate, stop / sample_rate
+            metrics = dict(rms=rms, unit=unit, sample_rate=sample_rate,
+                           wav_duration_sec=len(samples) / sample_rate,
+                           analysis_start_time_sec=start, analysis_end_time_sec=end)
+            # One scalar per selected interval, displayed as an interval level.
+            result.update(execution_status="分析完成", metrics=metrics, display_payload=dict(
+                kind="curve", x=[start, end], y=[rms, rms], x_unit="s", y_unit=unit,
+            ))
+            _judge(instance, {"metrics": metrics}, result)
+            return result
         factor, calibration_source = resolve_calibration(channel, metadata)
         stage = "calculation"
         calculation = calculate_analysis_instance(

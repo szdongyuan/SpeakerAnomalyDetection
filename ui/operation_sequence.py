@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QPushButton,
+    QStyle,
     QTreeView,
 )
 from PyQt5.QtWidgets import QApplication, QMenu, QAction, QFileDialog, QMessageBox
@@ -28,7 +29,7 @@ from base.data_struct.data_deal_struct import DataDealStruct
 from base.analysis_config_validation import validate_sequence_config
 from base.ai.model_catalog import AiModelCatalog
 from base.data_struct.sequence_data import SequenceData
-from base.product_test.queue_context import wav_positions, validate_queue_save
+from base.product_test.queue_context import queue_signal_channels, wav_positions, validate_queue_save
 from base.load_config import ConfigManager, LoadUiConfig
 from base.log_manager import LogManager
 from base.recording_defaults import RecordingDefaultsStore, recording_profile_key
@@ -40,7 +41,7 @@ from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
 from ui.confirmation_message_box import ConfirmationMessageBox
 from ui.shared_queue_save_dialog import SharedQueueSaveDialog
 from base.recording_preview_config import resolve_recording_preview_time_mode
-from consts.acoustic_analysis.common_consts import SUPPORTED_ANALYSIS_ITEMS
+from consts.acoustic_analysis.common_consts import SUPPORTED_ANALYSIS_ITEMS, VIBRATION_RMS_ITEM
 from consts import model_consts, ui_style_const
 from consts.recording_preview_consts import (
     PREVIEW_TIME_MODE_RELATIVE_LATEST,
@@ -53,6 +54,8 @@ from ui.dialog_enter_policy import install_dialog_enter_policy
 from ui.queue_display import is_default_queue_path, queue_display_name
 from ui.acquisition_config_window import RecordConfigWindow
 
+from ui.ui_analysis_config.common_widgets import ChannelSelectorWidget, MultiChannelSelectorWidget
+from ui.ui_analysis_config.config_normalization import normalize_analysis_channels
 from ui.ui_analysis_config.lp_config_dialog import LPConfigWindow
 from ui.ui_analysis_config.ai_config_dialog import AIConfigWindow
 from ui.ui_analysis_config.reference_spectrum_config_dialog import ReferenceSpectrumConfigWindow
@@ -62,12 +65,14 @@ from ui.ui_analysis_config.fba_config_dialog import FbaConfigWindow
 from ui.ui_analysis_config.fft_config_dialog import FftConfigWindow
 from ui.ui_analysis_config.loudness_config_dialog import LoudnessConfigWindow
 from ui.ui_analysis_config.sound_quality_config_dialog import SoundQualityConfigWindow
+from ui.ui_analysis_config.vibration_rms_config_dialog import VibrationRmsConfigWindow, validate_vibration_config
 
 
 SUPPORTED_ACQ_ITEMS = ["录制音频"]
 SUPPORTED_ACQ_MODES = {"RECORD_ONLY"}
 PENDING_ANALYSIS_ITEMS = []
 SUPPORTED_ANALYSIS_TYPES = {
+    "VIBRATION_RMS",
     "AI",
     "SPL",
     "Spec",
@@ -81,6 +86,7 @@ SUPPORTED_ANALYSIS_TYPES = {
     "FLUC",
 }
 MULTI_CHANNEL_ANALYSIS_TYPES = {
+    "VIBRATION_RMS",
     "SPL",
     "Spec",
     "FBA",
@@ -99,13 +105,80 @@ def _recording_preview_validation_error(config_data):
             continue
         try:
             resolve_recording_preview_time_mode(item.detail)
+            for key in item.display_sequence:
+                analysis = item.analysis_list.get(key, {})
+                if isinstance(analysis, dict) and analysis.get("type") == "VIBRATION_RMS":
+                    validate_vibration_config(analysis, item.detail)
             if "sample_rate" in item.detail:
                 rate = item.detail["sample_rate"]
                 if type(rate) is not int or rate <= 0:
                     raise ValueError("sample_rate 必须是正整数")
         except ValueError as exc:
-            return str(exc)
+            return tr(str(exc))
     return None
+
+
+def _item_type(item_text):
+    if item_text == VIBRATION_RMS_ITEM:
+        return "VIBRATION_RMS"
+    return "".join(re.findall(r"[A-Za-z]", item_text))
+
+
+def _signal_type(kind):
+    return "acceleration" if kind == "VIBRATION_RMS" else "sound_pressure"
+
+
+def _available_channels(options, kind):
+    """Return channel indices and whether they refer to WAV positions."""
+    provider = getattr(options, "channel_provider", None)
+    if provider:
+        channels = provider(_signal_type(kind))
+        if channels is not None:
+            return channels, True
+    if options.wav_channels is not None:
+        return list(options.wav_channels), True
+    if options.config and options.config[0].analysis_channel_basis == "wav":
+        return list(range(128)), True
+    return list(options.mic_channels or [0]), False
+
+
+def _show_wav_channel_labels(dialog, saved):
+    selector = getattr(dialog, "channel_selector", None)
+    if isinstance(selector, MultiChannelSelectorWidget):
+        selected = normalize_analysis_channels(saved) if saved else selector.selected_channels()
+        if set(selected).issubset(selector.available_channels):
+            for channel, checkbox in selector.channel_checkboxes.items():
+                checkbox.setText(f"CH{channel + 1}")
+            return
+
+        def bind_selector():
+            current = dialog.channel_selector
+            current.show_wav_selection(selected)
+
+            def update_selection():
+                selected[:] = current.selected_channels()
+                valid = not current.has_unavailable_selection()
+                dialog.semantic_ok_btn.setEnabled(valid)
+                dialog.semantic_default_btn.setEnabled(valid)
+
+            current.selection_changed.connect(update_selection)
+            update_selection()
+
+        bind_selector()
+        # Restoring analysis defaults recreates the selector, but keeps the WAV mapping.
+        dialog.semantic_restore_btn.clicked.connect(bind_selector)
+    elif isinstance(selector, ChannelSelectorWidget):
+        combo = selector.combo_box
+        for row in range(combo.count()):
+            channel = combo.itemData(row)
+            suffix = "" if channel in selector.available_channels else tr("（不可用）")
+            combo.setItemText(row, f"CH{channel + 1}{suffix}")
+
+
+def _missing_channels(parent, kind):
+    message = (tr("无可用的振动通道，请检查适用工位的通道映射。") if kind == "VIBRATION_RMS"
+               else tr("无可用的麦克风通道，请检查适用工位的通道映射。"))
+    QMessageBox.warning(parent, tr("提示"), message)
 
 
 class AnalysisModelSelect(ConfigDialogBase):
@@ -123,6 +196,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         self.reference_scanner = reference_scanner or SequenceQueueReferenceScanner()
         self.parent_draft_provider = parent_draft_provider
         self.confirm_shared_save = confirm_shared_save or self._confirm_shared_save
+        self._saved_queue_name = None
         self.last_persisted_payload = None
         self._last_recording_only_notice = None
         self.dirty = False
@@ -146,6 +220,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             ve_profile_provider=ve_profile_provider,
         )
         self.select_list.wav_channels = wav_positions(self.parent_draft_provider()) if self.parent_draft_provider else None
+        self.select_list.channel_provider = self._channel_choices
         self.select_list.set_change_notifier(self._persist_current_config_silently)
         self.analysis_list.setEditTriggers(QTreeView.NoEditTriggers)
         self.select_list.setEditTriggers(QTreeView.NoEditTriggers)
@@ -154,6 +229,10 @@ class AnalysisModelSelect(ConfigDialogBase):
         self.init_ui()
         self.auto_analysis_box.toggled.connect(self._persist_current_config_silently)
         self._deletion_is_blocked()
+
+    def _channel_choices(self, signal_type):
+        drafts = self.parent_draft_provider() if self.parent_draft_provider else ()
+        return queue_signal_channels(self.using_config_path, self.reference_scanner, drafts, signal_type)
 
     def _get_using_config_display_name(self) -> str:
         """
@@ -355,15 +434,15 @@ class AnalysisModelSelect(ConfigDialogBase):
         registry_dir = os.path.dirname(registry_path)
         stored_path = str(target_path) if os.path.isabs(target_path) else os.path.abspath(target_path)
         target_key = queue_path_key(stored_path, registry_dir)
-        registered = False
+        alias = None
         for name, path in registry.items():
             if not isinstance(path, str) or not path:
                 continue
             if queue_path_key(resolve_queue_path(path, registry_dir), registry_dir) == target_key:
                 updated[name] = stored_path
-                if name != "using_config_path":
-                    registered = True
-        if not registered:
+                if name != "using_config_path" and alias is None:
+                    alias = name
+        if alias is None:
             base_name = os.path.splitext(os.path.basename(target_path))[0]
             alias = base_name
             suffix = 2
@@ -379,6 +458,13 @@ class AnalysisModelSelect(ConfigDialogBase):
         if updated != registry and not LoadUiConfig.save_data_to_json(updated, registry_path):
             raise OSError(tr("队列已保存，但更新测试队列注册表失败"))
         self._pending_registration.discard(target_path)
+        self._saved_queue_name = alias
+
+    @property
+    def saved_queue_name(self):
+        if self.dirty or self.last_persisted_payload is None:
+            return None
+        return self._saved_queue_name
 
     def _resolve_unsaved_changes(self):
         if self._deletion_is_blocked():
@@ -469,11 +555,15 @@ class AnalysisModelSelect(ConfigDialogBase):
         move_btn_layout = self.move_item_btn_layout()
 
         add_analysis_btn = QPushButton()
-        add_analysis_btn.setDisabled(True)
+        self.analysis_list.selectionModel().currentChanged.connect(
+            lambda index, _: add_analysis_btn.setEnabled(index.parent().isValid())
+        )
+        add_analysis_btn.setEnabled(False)
         add_analysis_btn.setToolTip(tr('添加分析'))
         add_analysis_btn.setStyleSheet(stylesheet(ui_style_const.toolbar_button_style))
+        arrow = DEFAULT_DIR + "ui/ui_pic/select_analysis_model/right_arrow.svg"
         add_analysis_btn.setIcon(
-            QIcon(DEFAULT_DIR + "ui/ui_pic/select_analysis_model/right_arrow.svg")
+            QIcon(arrow) if os.path.isfile(arrow) else self.style().standardIcon(QStyle.SP_ArrowRight)
         )
         add_analysis_btn.setFixedSize(50, 50)
         add_analysis_btn.setIconSize(QSize(50, 50))
@@ -505,8 +595,7 @@ class AnalysisModelSelect(ConfigDialogBase):
             text = index.data(Qt.UserRole) or index.data(Qt.DisplayRole)
             if text in PENDING_ANALYSIS_ITEMS:
                 return
-            self.select_list.set_new_analysis_config(text)
-            self.select_list.data_struct.add_stft_or_fft_count(text)
+            self.select_list.add_queue_item(text)
 
     def drag_drop_function(self):
         self.analysis_list.setDragEnabled(True)
@@ -547,15 +636,17 @@ class AnalysisModelSelect(ConfigDialogBase):
             sound_item.appendRow(list_item)
         self.analysis_model.appendRow(sound_item)
 
-        analysis_item_item = QStandardItem(tr("音频分析"))
-        analysis_items = SUPPORTED_ANALYSIS_ITEMS + PENDING_ANALYSIS_ITEMS
-        for item in analysis_items:
-            list_item = QStandardItem(item.lstrip())
-            list_item.setData(tr(item), Qt.DisplayRole)
+        acoustic = QStandardItem(tr("声学分析"))
+        vibration = QStandardItem(tr("振动分析"))
+        for item in SUPPORTED_ANALYSIS_ITEMS + PENDING_ANALYSIS_ITEMS:
+            list_item = QStandardItem(tr(item))
             list_item.setData(item, Qt.UserRole)
-            analysis_item_item.appendRow(list_item)
-        self.analysis_model.appendRow(analysis_item_item)
+            group = vibration if item == VIBRATION_RMS_ITEM else acoustic
+            group.appendRow(list_item)
+        self.analysis_model.appendRow(acoustic)
+        self.analysis_model.appendRow(vibration)
         self.analysis_list.setModel(self.analysis_model)
+        self.analysis_list.expandAll()
         self.analysis_list.header().hide()
         index = self.analysis_model.index(0, 0)
         self.analysis_list.setCurrentIndex(index)
@@ -894,6 +985,7 @@ class OptionList(QListView):
         self.ve_profile_provider = ve_profile_provider
         self.mic_channels = self._normalize_channels(mic_channels)
         self.wav_channels = None
+        self.channel_provider = None
         self.row_num = None
         self.darpflag = None
         self.sound_item_type = None
@@ -1075,11 +1167,10 @@ class OptionList(QListView):
     def create_config_dialog(
         self, model: QDialog, config_manager: ConfigManager, name, type, signal_len
     ):
-        wav_basis = bool(self.config and self.config[0].analysis_channel_basis == "wav")
-        available_channels = list(
-            self.wav_channels if self.wav_channels is not None
-            else range(128) if wav_basis else (self.mic_channels or [0])
-        )
+        available_channels, uses_wav_channels = _available_channels(self, type)
+        if not available_channels:
+            _missing_channels(self, type)
+            return None
         acquisition_config = getattr(self, "config", ())
         mode = getattr(acquisition_config[0], "mode", None) if acquisition_config else None
         allow_multiple_channels = (
@@ -1094,66 +1185,76 @@ class OptionList(QListView):
                     f"Cannot open {type} config for unsupported acquisition mode: {mode}"
                 )
                 return None
-        if type == "AI":
-            return AIConfigWindow(
+        if type == "VIBRATION_RMS":
+            dialog = VibrationRmsConfigWindow(
+                config_manager, name, available_channels, self.config[0].detail,
+            )
+        elif type == "AI":
+            dialog = AIConfigWindow(
                 config_manager, name,
                 model_catalog=AiModelCatalog(model_consts.DATABASE_PATH, DEFAULT_DIR),
                 available_channels=available_channels,
             )
-        if type == "SPL":
-            return SplConfigWindow(
+        elif type == "SPL":
+            dialog = SplConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
                 restrict_analysis_channel=restrict_analysis_channel,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        if type == "Spec":
-            return SpecConfigWindow(
+        elif type == "Spec":
+            dialog = SpecConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
                 restrict_analysis_channel=restrict_analysis_channel,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        if type == "RSC":
-            return ReferenceSpectrumConfigWindow(
+        elif type == "RSC":
+            dialog = ReferenceSpectrumConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
             )
-        if type == "LP":
-            return LPConfigWindow(
+        elif type == "LP":
+            dialog = LPConfigWindow(
                 config_manager, name, available_channels=available_channels,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        if type == "FBA":
-            return FbaConfigWindow(
+        elif type == "FBA":
+            dialog = FbaConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
                 restrict_analysis_channel=restrict_analysis_channel,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        if type == "FFT":
-            return FftConfigWindow(
+        elif type == "FFT":
+            dialog = FftConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        if type in {"SHRP", "ROUGH", "FLUC"}:
-            return SoundQualityConfigWindow(config_manager, name, type,
-                                            available_channels=available_channels,
-                                            allow_multiple_channels=allow_multiple_channels)
-        if type == "LOUD":
-            return LoudnessConfigWindow(
+        elif type in {"SHRP", "ROUGH", "FLUC"}:
+            dialog = SoundQualityConfigWindow(
+                config_manager, name, type,
+                available_channels=available_channels,
+                allow_multiple_channels=allow_multiple_channels,
+            )
+        elif type == "LOUD":
+            dialog = LoudnessConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        return None
+        else:
+            return None
+        if uses_wav_channels:
+            _show_wav_channel_labels(dialog, self.config[0].analysis_list.get(name))
+        return dialog
 
     def init_config_info(self, config_file):
         code, config_info = LoadUiConfig.load_data_from_json(config_file)
@@ -1260,6 +1361,7 @@ class OptionList(QListView):
 
     def clear_option_list(self, *, notify=False):
         self.config = list()
+        self.index_num = None
         self.data_struct.clear_fft_and_stft_flag()
         self.model().clear()
         self.sound_item_type = None
@@ -1331,6 +1433,7 @@ class OptionList(QListView):
         self.delete_item_config(index.data())
         model = self.model()
         model.removeRow(index.row())
+        self.index_num = None
         self._notify_config_changed()
 
 
@@ -1538,13 +1641,20 @@ class OptionList(QListView):
             self.drop_is_accept = True
             return
 
-        if text in SUPPORTED_ACQ_ITEMS:
-            self.set_sound_item(text)
-            self.sound_item_type = text
-        elif text in SUPPORTED_ANALYSIS_ITEMS:
-            self.set_new_analysis_config(text)
-            self.data_struct.add_stft_or_fft_count(text)
+        self.add_queue_item(text)
         event.accept()
+
+    def add_queue_item(self, text):
+        if text in SUPPORTED_ACQ_ITEMS:
+            if self.config:
+                QMessageBox.warning(self, tr('警告'), tr('已选择测试模式'))
+                return
+            self.set_sound_item(text)
+        elif text in SUPPORTED_ANALYSIS_ITEMS:
+            if not self.config:
+                QMessageBox.warning(self, tr('警告'), tr('请选择测试模式'))
+                return
+            self.set_new_analysis_config(text)
 
     def set_sound_item(self, item_text):
         if item_text not in SUPPORTED_ACQ_ITEMS:
@@ -1593,10 +1703,16 @@ class OptionList(QListView):
         ) * seq_item.detail.get("sample_rate", 44100)
 
         self.config.append(seq_item)
+        self.sound_item_type = item_text
         self.model().insertRow(0, list_item)
         self._notify_config_changed()
 
     def set_new_analysis_config(self, item_text):
+        kind = _item_type(item_text)
+        channels, _ = _available_channels(self, kind)
+        if not channels:
+            _missing_channels(self, kind)
+            return
         count = 1
         item_exist = self.model().findItems(item_text + f"{count}")
         while item_exist:
@@ -1609,14 +1725,15 @@ class OptionList(QListView):
         self.model().insertRow(self.model().rowCount(), list_item)
         list_item_text = list_item.text()
         self.config[0].display_sequence.append(list_item_text)
-        self.get_item_default_config(item_text, list_item_text)
+        self.get_item_default_config(item_text, list_item_text, channels)
+        self.data_struct.add_stft_or_fft_count(item_text)
         self._notify_config_changed()
 
-    def get_item_default_config(self, item_text, list_item_text):
+    def get_item_default_config(self, item_text, list_item_text, channels=None):
         if not item_text or not list_item_text:
             return
 
-        analysis_type = "".join(re.findall(r"[A-Za-z]", item_text))
+        analysis_type = _item_type(item_text)
         if analysis_type not in SUPPORTED_ANALYSIS_TYPES:
             return
 
@@ -1624,14 +1741,18 @@ class OptionList(QListView):
         code, data = LoadUiConfig.load_data_from_json(default_config_file)
         if code != 0:
             self.default_logger.error(f"Failed to load the default config file. {data}")
-            if analysis_type not in {"SPL", "Spec", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "AI"}:
+            if analysis_type not in {"SPL", "Spec", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "AI", "VIBRATION_RMS"}:
                 return
             data = {}
 
         default_of_type = dict(data.get(analysis_type, {}))
-        if analysis_type == "AI":
+        if analysis_type == "VIBRATION_RMS":
+            default_of_type = {**VibrationRmsConfigWindow.DEFAULT_CONFIG, **default_of_type}
+        elif analysis_type == "AI":
             default_of_type = {**AIConfigWindow.DEFAULT_CONFIG, **default_of_type}
             default_of_type.pop("analysis_channels", None)
+            if channels:
+                default_of_type["analysis_channel"] = channels[0]
         elif analysis_type == "SPL":
             default_of_type = SplConfigWindow.new_item_default_config(
                 default_of_type
@@ -1661,10 +1782,9 @@ class OptionList(QListView):
             getattr(self.config[0], "mode", None) == "RECORD_ONLY"
             and analysis_type in MULTI_CHANNEL_ANALYSIS_TYPES
         ):
-            selected_channels = (
-                [0] if self.wav_channels is not None or self.config[0].analysis_channel_basis == "wav"
-                else OptionList._normalize_channels(self.mic_channels)
-            )
+            selected_channels = channels if channels is not None else _available_channels(self, analysis_type)[0]
+            if self.wav_channels is not None or self.config[0].analysis_channel_basis == "wav":
+                selected_channels = selected_channels[:1]
             if selected_channels:
                 default_of_type["analysis_channel"] = selected_channels[0]
                 default_of_type["analysis_channels"] = selected_channels

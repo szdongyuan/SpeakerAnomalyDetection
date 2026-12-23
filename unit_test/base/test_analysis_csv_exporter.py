@@ -69,6 +69,21 @@ def test_overall_csv_preserves_voltage_text_with_new_header(tmp_path, voltage):
     assert rows[1][-1] == voltage
 
 
+def test_vibration_rms_exports_window_without_thresholds(tmp_path):
+    output = {
+        "raw_channel": 1,
+        "metrics": {"rms": 0.125, "unit": "m/s²", "analysis_start_time_sec": 0.25,
+                    "analysis_end_time_sec": 1.5},
+    }
+    record, = export_item_csvs(_context(tmp_path), "mixed", "RMS", "VIBRATION_RMS",
+                               {"limit_checked": False, "upper_limit": 1.0}, [output], {"CH2": "X"})
+    assert record.ok
+    assert _read(record.file_path) == [
+        ["通道", "分析起始时间(s)", "分析结束时间(s)", "振动 RMS m/s²", "下限m/s²", "上限m/s²", "判定结果"],
+        ["CH2(X)", "0.25", "1.5", "0.125", "", "", "未启用"],
+    ]
+
+
 def test_spl_exports_overall_and_one_shared_axis_realtime_csv(tmp_path):
     outputs = [
         {

@@ -74,7 +74,7 @@ def check_planned_analysis_input(context: AnalysisRecordingContext, request: Rec
     ]
     batch = build_analysis_batch(payload)
     return _check_analysis_input(
-        context, batch, request.target_samples - request.trim_samples, request.sample_rate,
+        context, batch, request.target_samples - request.trim_samples, request.sample_rate, planned=True,
     )
 
 
@@ -90,7 +90,7 @@ def check_recorded_analysis_input(item, batch):
     )
 
 
-def _check_analysis_input(context, batch, frames, sample_rate):
+def _check_analysis_input(context, batch, frames, sample_rate, *, planned=False):
     from base.analysis.wav_input import sample_window
 
     plans = {plan.station_id: plan for plan in context.station_plans}
@@ -112,10 +112,21 @@ def _check_analysis_input(context, batch, frames, sample_rate):
             needs_pa = instance.analysis_type in ACOUSTIC_ANALYSIS_TYPES or (
                 instance.analysis_type == "AI" and instance.parameters.get("model_input_unit") == "Pa"
             )
-            if not needs_pa or channel.signal_type != "sound_pressure":
+            if not needs_pa and instance.analysis_type != "VIBRATION_RMS":
+                continue
+            if needs_pa and channel.signal_type != "sound_pressure":
                 continue
             prefix = f"{label(task)} / WAV 第{channel.channel_index + 1}通道（{channel.channel_name}）"
-            if channel.channel_index not in checked_channels:
+            if planned and instance.analysis_type == "VIBRATION_RMS" and instance.parameters.get("limit_checked"):
+                from base.vibration_recording import acceleration_parameters
+                try:
+                    acceleration_parameters(metadata, channel)
+                except ValueError as error:
+                    issues.append(AnalysisInputIssue(
+                        task.task_id, f"channels[{channel.channel_index}]", "InvalidCalibration",
+                        f"{prefix} / {instance.config_key}：{error}",
+                    ))
+            if needs_pa and channel.channel_index not in checked_channels:
                 checked_channels.add(channel.channel_index)
                 if channel.v2pa_factor is None:
                     try:

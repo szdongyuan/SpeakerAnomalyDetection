@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from base.analysis_config_validation import vibration_rms_limits
 from base.analysis_limit_evaluation import (
     compare_with_limits,
     interpolate_spl_limit_curves,
@@ -21,7 +22,14 @@ def evaluate_instance(instance, calculation):
         config.get("limit_metric", "curve_y") or "curve_y"
     ).lower() == "overall_spl"
     unit = "dB"
-    if instance.analysis_type == "LOUD":
+    if instance.analysis_type == "VIBRATION_RMS":
+        low, high = vibration_rms_limits(config)
+        lower = np.asarray([low], dtype=float)
+        upper = np.asarray([high], dtype=float)
+        scalar, unit = True, "m/s²"
+        config["limit_metric"] = "rms"
+        x, y = np.asarray([0.0]), np.asarray([calculation["metrics"]["rms"]])
+    elif instance.analysis_type == "LOUD":
         x, y, upper, lower, scalar, unit = loudness_limit_data(config, calculation)
     elif instance.analysis_type in {"SHRP", "ROUGH", "FLUC"}:
         x, y, upper, lower, scalar, unit = sound_quality_limit_data(config, calculation)

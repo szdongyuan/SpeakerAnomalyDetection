@@ -30,6 +30,7 @@ from base.motor_daily_wav_records import DailyWavRecord
 from base.record_analysis_reference import RecordAnalysisReference
 from base.workbench_config_values import WorkbenchChannel, WorkbenchCondition
 from base.recording_device_state import recording_device_ref
+from consts.vkinging_consts import VE_BACKEND
 from base.wav_calibration_metadata import MAX_CALIBRATION_COMMENT_SIZE
 from base.workbench_round_counter import WorkbenchRoundCounter
 from base.workbench_wav_details_store import WavDetailsRow, WorkbenchWavDetailsSnapshot
@@ -100,6 +101,7 @@ class WorkbenchRecordingPorts:
     read_station_sn_codes: Callable[[], object] = lambda: None
     confirm_plot_warning: Callable[[str], bool] | None = None
     clear_displayed_sn: Callable[[], None] = lambda: None
+    confirm_vibration_warning: Callable[[str], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -196,7 +198,7 @@ class MotorWorkbenchController:
         self._plot_bindings: tuple[tuple[_PlotBindings, ...], ...] = ()
         self._plot_warning = ""
         self._plot_warning_accepted = False
-        self._confirming_plot_warning = False
+        self._confirming_start_warning = False
         self._recording: WorkbenchRecordingPorts | None = None
         self._configuration_valid = False
         self._analysis_version = None
@@ -724,6 +726,9 @@ class MotorWorkbenchController:
                     if self._latest_analysis_tasks.get(key) == task_id:
                         del self._latest_analysis_tasks[key]
             self._plot_presenter.analysis_event(event)
+            if "vibration_rms" in event:
+                event = dict(event)
+                event.pop("vibration_rms", None)
             self._analysis_event_received(event)
         if self._poll_ai_check() or events:
             self.refresh_recording_state()
@@ -839,6 +844,10 @@ class MotorWorkbenchController:
                 self._publish_completed_tcp_round(context, payload)
             if context['round_id'] == self._current_round_id:
                 self._show_analysis_snapshot(context, snapshot)
+                # Publish the table immediately. Plot readouts join the same batch as SPL.
+                rms = snapshot.vibration_rms.get(context["condition_id"])
+                if rms:
+                    context["vibration_rms"] = rms
         if self._round_counter is not None:
             self._update_round_counter(
                 self._round_counter.analysis_completed, context["round_id"],
@@ -1201,8 +1210,8 @@ class MotorWorkbenchController:
         ports = self._recording
         if ports.is_closing():
             return None, admission_text("应用正在退出。")
-        if self._confirming_plot_warning:
-            return None, admission_text("正在确认绘图配置。")
+        if self._confirming_start_warning:
+            return None, admission_text("正在确认测试设置。")
         attempt = self._in_flight
         if attempt is not None:
             if attempt.archiving:
@@ -1268,29 +1277,71 @@ class MotorWorkbenchController:
         confirm = self._recording.confirm_plot_warning
         if not self._plot_warning or self._plot_warning_accepted or confirm is None:
             return True
-        if self._recording_admission()[0] is None:
-            return False
-        revision = self._display_revision
-        self._confirming_plot_warning = True
-        try:
-            self.refresh_recording_state()
-            accepted = confirm(self._plot_warning)
-        finally:
-            self._confirming_plot_warning = False
-            self.refresh_recording_state()
-        # A modal dialog processes Qt events, including configuration refreshes.
-        if not accepted or revision != self._display_revision:
+        snapshot, _ = self._recording_admission()
+        if snapshot is None or not self._confirm_start_warning(confirm, self._plot_warning, snapshot):
             return False
         self._plot_warning_accepted = True
         return True
 
+    def _confirm_vibration_start(self):
+        ports = self._recording
+        snapshot = ports.device.snapshot
+        if (ports.confirm_vibration_warning is None or snapshot is None
+                or snapshot.device.get("backend") != VE_BACKEND or self._recording_admission()[0] is None):
+            return True
+        context = self._applied_config.recording.context
+        conditions = context.conditions
+        if context.execution.mode != "full_cycle":
+            conditions = (conditions[self._condition_index],)
+        participating = {sid for condition in conditions for sid in condition.applicable_station_ids}
+        device = snapshot.device.to_dict()
+        reference = recording_device_ref(device)
+        groups = []
+        for station in context.stations:
+            if station.station_id not in participating:
+                continue
+            inputs = [channel.hardware_channel.physical_channel_index for channel in station.channels
+                      if channel.signal_type == "acceleration" and channel.hardware_channel.device_ref == reference
+                      and channel.hardware_channel.physical_channel_index in snapshot.channels]
+            if inputs:
+                groups.append((station.station_name, inputs))
+        if not groups:
+            return True
+        try:
+            settings = ports.ve_calibration_store.vibration_sensitivities(device)
+        except (ValueError, OverflowError, OSError):
+            ports.notify_error(tr("无法读取振动灵敏度，请检查校准设置。"))
+            return False
+        rows = []
+        for name, inputs in groups:
+            missing = [f"AIN{index + 1}" for index in inputs if index not in settings]
+            if missing:
+                rows.append(f"{name}   {', '.join(missing)}")
+        if not rows:
+            return True
+        return self._confirm_start_warning(ports.confirm_vibration_warning, "\n".join(rows), snapshot)
+
+    def _confirm_start_warning(self, confirm, message, snapshot):
+        revision = self._display_revision
+        self._confirming_start_warning = True
+        try:
+            self.refresh_recording_state()
+            accepted = confirm(message)
+        finally:
+            self._confirming_start_warning = False
+            self.refresh_recording_state()
+        # A modal dialog processes Qt events, including configuration and device changes.
+        return (accepted and revision == self._display_revision and self._recording.device.snapshot is snapshot
+                and self._recording.device.login_ready and not self._recording.is_closing()
+                and not self._plc_initializing and self._plc_config is None)
+
     def start_recording(self) -> None:
-        """Handle operator starts, including the plot warning and timed full cycle."""
-        if (self._recording is None or self.recording_busy or self._confirming_plot_warning
+        """Handle operator starts, including preflight warnings and timed full cycle."""
+        if (self._recording is None or self.recording_busy or self._confirming_start_warning
                 or self._plc_initializing or self._plc_config is not None):
             return
         self._poll_ai_check()
-        if not self._confirm_plot_start() or self._plc_initializing or self._plc_config is not None:
+        if not self._confirm_plot_start() or not self._confirm_vibration_start():
             return
         config = self._applied_config
         if config is not None and config.recording.context.execution.mode == "full_cycle":

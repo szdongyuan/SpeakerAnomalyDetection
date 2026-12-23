@@ -30,6 +30,7 @@ WORKBENCH_PRODUCT_TEST_UNAVAILABLE = "工作台暂未接入产品测试"
 # Validation rules
 INVALID_PROJECT_NAME_CHARS = '<>:"/\\|?*_'
 LIMIT_RULE_ANALYSIS_TYPES = {
+    "VIBRATION_RMS",
     "SPL",
     "SPLF",
     "FR",

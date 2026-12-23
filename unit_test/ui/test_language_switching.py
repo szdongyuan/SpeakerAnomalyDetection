@@ -418,7 +418,7 @@ def test_english_recording_status_preserves_condition_name(language):
     language("en_US")
     controller = MotorWorkbenchController.__new__(MotorWorkbenchController)
     controller._recording = SimpleNamespace(is_closing=lambda: False)
-    controller._confirming_plot_warning = False
+    controller._confirming_start_warning = False
     controller._in_flight = SimpleNamespace(archiving=True, condition_name="客户工况")
     assert controller._recording_admission() == (None, "正在将工况「客户工况」的音频入库。")
     snapshot, message = controller._recording_admission(for_display=True)

@@ -119,6 +119,15 @@ def resolve_calibration(channel, metadata):
     raise ValueError("任务和 WAV 均未提供该通道的有效声压标定系数")
 
 
+def vibration_samples(channel, metadata, samples):
+    from base.vibration_recording import acceleration_parameters
+
+    if metadata.status != WavCalibrationMetadataReadStatus.VALID:
+        raise ValueError("缺少振动通道记录")
+    scale, sensitivity = acceleration_parameters(metadata.metadata, channel)
+    return samples.astype(np.float64) * scale, sensitivity
+
+
 def sample_window(config, frame_count, sample_rate):
     if not config.get("analysis_time_range_enabled", False):
         return 0, frame_count

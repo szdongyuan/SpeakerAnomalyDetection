@@ -469,6 +469,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             self.stack.setCurrentWidget(self.ai_page)
             return
         if self._selection is not None and self._selection.curves:
+            if self.item_combo.currentData().analysis_type == "VIBRATION_RMS":
+                self.source_label.setText(f"{tr('振动时域波形')} · {tr('整条录音')}")
+                self.source_label.show()
             if self.plot_view.result is not self._selection:
                 self.plot_view.set_result(self._selection, self._plot_style)
             self.image_view.clear_image()
@@ -484,7 +487,7 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
     def _display_scalar_value(value):
         if value.value == "数值不可用":
             return tr("数值不可用")
-        analysis_type = "FLUC" if value.unit == "vacil" else ""
+        analysis_type = {"vacil": "FLUC", "m/s²": "VIBRATION_RMS"}.get(value.unit, "")
         return format_analysis_measurement(float(value.value), analysis_type)
 
     def _show_scalars(self, values):
@@ -506,7 +509,13 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
         self.scalar_table.setVisible(segmented or single)
         if segmented or single:
             rows = self._segment_summary_rows(values)
-            self.scalar_table.set_summary(list(zip(*rows[1:])) if single else rows, horizontal=single)
+            if single:
+                window = getattr(values[0], "analysis_window", None)
+                if window is not None:
+                    rows[0] = [tr("RMS 分析时段"), f"{window[0]:.10g}–{window[1]:.10g} s"]
+                else:
+                    rows = rows[1:]
+            self.scalar_table.set_summary(list(zip(*rows)) if single else rows, horizontal=single)
         else:
             self.scalar_label.setText(self._scalar_lines(values))
             height = len(self.scalar_label.text().splitlines()) * self.scalar_label.fontMetrics().lineSpacing() + 8
@@ -577,7 +586,9 @@ class ArchiveAudioAnalysisDialog(ConfigDialogBase):
             common_limit_unit = next(iter(limit_units)) if len(limit_units) == 1 else None
             rows.extend([[tr(name) + (tr("（{unit}）").format(unit=common_limit_unit) if common_limit_unit else "")]
                          for name in ("上限", "下限")])
-        show_judgement = any(value.judgement != '未启用' for value in values)
+        show_judgement = getattr(first, "analysis_window", None) is not None or any(
+            value.judgement != "未启用" for value in values
+        )
         if show_judgement:
             rows.append([tr(scope)])
         for value in values:

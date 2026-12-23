@@ -10,7 +10,8 @@ import numpy as np
 
 from base.ai.result_summary import AI_HEADER, LEGACY_AI_HEADER, pass_condition
 from base.analysis_artifact_names import (
-    CHANNEL_ARTIFACT_RE, SPECIFIC_LOUDNESS_HEADER, parse_saved_csv_name, split_segment_channel,
+    CHANNEL_ARTIFACT_RE, SPECIFIC_LOUDNESS_HEADER, VIBRATION_RMS_COLUMNS,
+    parse_saved_csv_name, split_segment_channel,
 )
 from base.saved_analysis_models import (
     SavedArtifactDescriptor, SavedCurve, SavedFileResult, SavedLoudnessProfile, SavedMetric,
@@ -228,6 +229,10 @@ def _read_curves(descriptor, header, reader, cancel_requested):
 
 def _metric_columns(descriptor, header):
     kind = descriptor.analysis_type
+    if kind == "VIBRATION_RMS":
+        if tuple(header) != ("通道", *VIBRATION_RMS_COLUMNS):
+            raise ValueError("振动 RMS 汇总表头不匹配")
+        return [(header.index("振动 RMS m/s²"), "振动 RMS", "m/s²")]
     if kind == "SPL":
         if descriptor.schema_kind == "legacy":
             columns, unit = resolve_overall_spl_csv_columns(header)
@@ -348,6 +353,13 @@ def _read_metrics(descriptor, header, reader, cancel_requested):
         if identity in identities:
             raise ValueError(f"第 {number} 行存在重复通道/分段")
         identities.add(identity)
+        window = None
+        if descriptor.analysis_type == "VIBRATION_RMS":
+            start = _number(row[1], row=number, column=header[1])
+            end = _number(row[2], row=number, column=header[2])
+            if not 0 <= start < end:
+                raise ValueError("分析时间范围无效")
+            window = (start, end)
         bounds = []
         for index in (lower_col, upper_col):
             value = math.nan if index is None else _number(row[index], row=number, column=header[index])
@@ -373,7 +385,8 @@ def _read_metrics(descriptor, header, reader, cancel_requested):
             metrics.append(SavedMetric(channel, label, segment, name, text, unit, verdict,
                                        *bounds, bounds_unit,
                                        "总体值判定" if descriptor.analysis_type == "SPL" else "已保存判定",
-                                       descriptor.path, limit_metric, loudness_profile=profile))
+                                       descriptor.path, limit_metric, loudness_profile=profile,
+                                       analysis_window=window))
     issues = () if metrics else (f"{Path(descriptor.path).name}：未保存汇总数据",)
     return SavedFileResult(metrics=tuple(metrics), issues=issues)
 

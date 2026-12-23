@@ -213,7 +213,9 @@ def _cell(data, style, conditions, field):
     if waveform != (data["analysis_type"] == "VIBRATION_WAVEFORM"):
         raise ValueError(f"{field}: recording_waveform requires VIBRATION_WAVEFORM")
     if waveform:
-        _bool(data.get("show_rms", False), f"{field}.show_rms")
+        # Accept legacy layouts. Valid RMS results from the queue are always shown.
+        if "show_rms" in data:
+            _bool(data["show_rms"], f"{field}.show_rms")
         if any(data[axis]["scale"] != "linear" for axis in ("x_axis", "y_axis")):
             raise ValueError("振动时域波形需要线性坐标轴")
     elif "show_rms" in data:
@@ -223,8 +225,6 @@ def _cell(data, style, conditions, field):
         raise ValueError(f'{field}.data_source: 模拟数据仅用于振动 RMS，且必须指定展示通道')
     settings = {key: data[key] for key in ("chart_type", "channel_display", "x_axis", "y_axis")}
     settings['data_source'] = source
-    if waveform:
-        settings['show_rms'] = data.get('show_rms', False)
     if 'value_unit' in data:
         settings['value_unit'] = data['value_unit']
     if data['analysis_type'] == 'Spec':

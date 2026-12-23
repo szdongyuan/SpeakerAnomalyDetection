@@ -44,6 +44,7 @@ class QueueReferenceDraft:
 
     data: dict
     product_path: str | os.PathLike | None = None
+    editing_condition_id: str | None = None
 
 
 @dataclass(frozen=True)
