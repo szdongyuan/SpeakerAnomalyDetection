@@ -226,6 +226,23 @@ def test_analysis_channel_basis_preserves_null_and_arbitrary_strings(tmp_path, b
     assert config.analysis.describe()["test_queues"]["测试队列A"]["analysis_channel_basis"] == basis
 
 
+def test_vk_channel_ranges_override_obsolete_queue_range(tmp_path):
+    files = write_workbench_files(tmp_path)
+    product = read(files["product"])
+    for station in product["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_ref"] = "vkinging:test"
+    product["stations"][0]["channels"][0]["ve_range_index"] = 4
+    write_json(files["product"], product)
+    queue = read(files["测试队列A"])
+    queue[0]["seq1"]["acq"]["detail"]["ve_range_index"] = 2
+    write_json(files["测试队列A"], queue)
+    recording = load(files).recording
+    assert recording.context.stations[0].channels[0].ve_range_index == 4
+    assert recording.context.stations[1].channels[0].ve_range_index == 0
+    assert "ve_range_index" not in recording.parameters_for("c1")
+
+
 def test_audio_thresholds_are_preserved_without_request_validation(tmp_path):
     files = write_workbench_files(tmp_path)
     sequence = read(files["测试队列A"])
@@ -239,7 +256,7 @@ def test_audio_thresholds_are_preserved_without_request_validation(tmp_path):
     assert parameters["startup_trim_ms"] == detail["startup_trim_ms"]
     assert parameters["sample_rate"] == 51200
     assert parameters["audio_validation"] == detail["audio_validation"]
-    assert parameters["ve_range_index"] == 6
+    assert "ve_range_index" not in parameters
 
 
 def test_no_conditions_does_not_need_queue_registry(tmp_path):

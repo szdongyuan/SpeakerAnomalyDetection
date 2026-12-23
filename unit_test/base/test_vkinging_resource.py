@@ -7,6 +7,8 @@ import time
 
 import numpy as np
 import pytest
+
+from base.wav_pcm24 import quantize_pcm24
 import soundfile as sf
 
 from base.recording_capture import RecordingCapture
@@ -177,11 +179,10 @@ def controller_for(sdk_factory, fatals=None, **options):
 def stream(controller, tmp_path, name="A", *, target=4, callback=None, **request_options):
     channels = request_options.get("channels", (7, 1))
     device = request_options.get("device")
-    metadata = wav_metadata(("none", "none"), request_options.get("sample_rate", 51200))
+    limit = device["input_config"]["range_max"] if device is not None else 10.
+    metadata = wav_metadata(("none", "none"), request_options.get("sample_rate", 51200), range_max=limit)
     metadata["acquisition"]["machine_id"] = (
         device["machine_id"] if device is not None else "test-machine-1")
-    if device is not None:
-        metadata["acquisition"].update(device["input_config"])
     by_physical = {entry["physical_input_channel"]: entry
                    for entry in metadata["recorded_channels"]}
     metadata["recorded_channels"] = []
@@ -347,7 +348,7 @@ def test_twelve_channel_prewarm_native_slots_and_wav_reuse(tmp_path, channels):
         assert outcome.handles_released and outcome.metadata_appended
         audio, rate = sf.read(outcome.path, dtype="float32", always_2d=True)
         assert rate == 51200
-        np.testing.assert_array_equal(audio, np.tile([(i + 1) / 16 for i in channels], (7, 1)))
+        np.testing.assert_array_equal(audio, quantize_pcm24(np.tile([(i + 1) / 16 for i in channels], (7, 1)) / 10))
         metadata = inspect_wav_calibration_metadata(outcome.path).metadata
         assert metadata["acquisition"]["model"] == "VK-TEST-12"
         assert [row["physical_input_channel"] for row in metadata["recorded_channels"]] == list(channels)
@@ -858,7 +859,7 @@ def test_all_nonempty_ordered_channel_permutations_share_the_same_slot_release_p
         audio, rate = sf.read(outcome.path, dtype="float32", always_2d=True)
         np.testing.assert_array_equal(
             audio,
-            np.tile([expected_values[channel] for channel in channel_order], (4, 1)),
+            quantize_pcm24(np.tile([expected_values[channel] for channel in channel_order], (4, 1)) / 10),
         )
         assert rate == request.sample_rate
         assert outcome.channels == channel_order
@@ -960,8 +961,8 @@ def test_text_calibration_settings_roundtrip_restores_queue_resource_and_factor(
     assert calibration.purpose == "calibration" and calibration.channels == (7,)
     assert calibration.trim_samples == 0 and calibration.calibration_metadata is None
     assert first.calibration_metadata["acquisition"]["sample_rate"] == 96000
-    assert first.calibration_metadata["acquisition"]["range_min"] == -10
-    assert first.calibration_metadata["acquisition"]["range_max"] == 10
+    assert first.calibration_metadata["recorded_channels"][0]["range_min"] == -10
+    assert first.calibration_metadata["recorded_channels"][0]["range_max"] == 10
 
     sdks = [CaptureSDK(counts=(4,), hooks={
         "read_task_data": lambda *args, **kwargs: time.sleep(.001),

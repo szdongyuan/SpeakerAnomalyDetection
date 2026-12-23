@@ -138,6 +138,7 @@ def test_calibration_admission_never_resolves_queue_or_profile(host_factory):
     host = host_factory()
     window = _WindowHarness()
     window.mic, window.mic_channels = host.mic, host.mic_channels
+    window._automatic_execution_busy = mock.Mock(return_value=False)
     window._ve_signature = mock.Mock(side_effect=AssertionError("queue signature read"))
     assert MainWindow._calibration_admission_available(window)
     window._ve_signature.assert_not_called()

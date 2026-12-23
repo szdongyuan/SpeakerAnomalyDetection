@@ -55,6 +55,7 @@ def test_new_item_applies_matching_complete_profile(option_lists, vk):
     options.set_sound_item("录制音频")
 
     expected = dict(vkinging if vk else soundcard)
+    expected.pop("ve_range_index", None)
     expected[model_consts.RECORDING_ROOT_CONFIG_KEY] = ""
     assert options.config[0].detail == expected
     assert options.signal_len == 2.5 * (4000 if vk else 48000)
@@ -183,7 +184,7 @@ def test_device_switch_and_template_update_only_affect_next_item(option_lists):
     options.set_sound_item("录制音频")
     assert options.config[0].detail == old_detail
     assert options.config[1].detail == dict(
-        _legacy_new_detail(), total_time=3.5, sample_rate=4000, ve_range_index=5)
+        _legacy_new_detail(), total_time=3.5, sample_rate=4000)
     assert options.signal_len == 14000
     assert options.notifications == [True, True]
 
@@ -261,7 +262,6 @@ def test_save_cancel_new_item_survives_recreated_objects(
     def save_and_cancel(dialog):
         dialog.time_input.setValue(2.5)
         dialog.samplerate_combo.setCurrentText("4000" if vk else "48000")
-        dialog.ve_range_combo.setCurrentIndex(5)
         dialog.startup_trim_input.setValue(0)
         dialog.on_click_default_btn()
         assert dialog.final_data is None
@@ -286,8 +286,7 @@ def test_save_cancel_new_item_survives_recreated_objects(
     reopened = dialogs(recreated.config[0].detail, vk=vk)
     assert reopened.time_input.value() == 2.5
     assert reopened.startup_trim_input.value() == 0
-    if vk:
-        assert reopened.ve_range_combo.currentIndex() == 5
+    assert not hasattr(reopened, "ve_range_combo")
     reopened.on_click_cancel_btn()
 
     def confirm_current(dialog):
@@ -339,7 +338,6 @@ def test_save_default_then_cancel_preserves_template_and_input(dialogs, vk):
     dialog = dialogs(detail, vk=vk)
     dialog.time_input.setValue(2.5)
     dialog.samplerate_combo.setCurrentText("4000" if vk else "44100")
-    dialog.ve_range_combo.setCurrentIndex(5)
     dialog.startup_trim_input.setValue(0)
     dialog.streaming_recording_checkbox.setChecked(False)
     dialog.preview_time_mode_combo.setCurrentIndex(
@@ -349,8 +347,6 @@ def test_save_default_then_cancel_preserves_template_and_input(dialogs, vk):
     expected = {"total_time": 2.5, "sample_rate": 4000 if vk else 44100,
                 "startup_trim_ms": 0, "use_streaming_recording": False,
                 RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY: PREVIEW_TIME_MODE_CUMULATIVE}
-    if vk:
-        expected["ve_range_index"] = 5
     key = "vkinging" if vk else "soundcard"
     assert RecordingDefaultsStore().load(key) == expected
     assert dialog.isVisible() and dialog.final_data is None
@@ -431,7 +427,6 @@ def test_save_failure_preserves_file_and_allows_confirmation(
 @pytest.mark.parametrize("vk,detail,control_name", [
     (False, {"sample_rate": 4000}, "samplerate_combo"),
     (True, {"sample_rate": True}, "samplerate_combo"),
-    (True, {"sample_rate": 48000, "ve_range_index": -1}, "ve_range_combo"),
     (False, {RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY: "bad"}, "preview_time_mode_combo"),
     (True, {RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY: None}, "preview_time_mode_combo"),
 ])
@@ -465,7 +460,7 @@ def test_confirmation_keeps_extensions_without_overwriting_defaults(
     assert dialog.final_data["total_time"] == 5.5
     assert dialog.final_data["extension"] == detail["extension"]
     assert dialog.final_data["extension"] is not detail["extension"]
-    assert dialog.final_data["ve_range_index"] == 5
+    assert dialog.final_data.get("ve_range_index") == (None if vk else 5)
     assert "monitor_playback" not in dialog.final_data
     assert detail == before
     if save_first:

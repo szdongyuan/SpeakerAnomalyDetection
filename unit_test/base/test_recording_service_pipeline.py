@@ -22,6 +22,7 @@ def test_blocked_finalizing_log_does_not_delay_slot_or_shutdown(tmp_path):
     import numpy as np
     import soundfile as sf
     from base.recording_service import RecordingCallbacks
+    from base.wav_pcm24 import quantize_pcm24
 
     entered, unblock, completed = (threading.Event() for _ in range(3))
     child_completed = threading.Event()
@@ -69,6 +70,8 @@ def test_blocked_finalizing_log_does_not_delay_slot_or_shutdown(tmp_path):
         completed.set()
 
     req = capture_request(tmp_path / "gated.wav", target_samples=8192)
+    expected_volts = np.tile([8.25, 2.5], (req.target_samples - req.trim_samples, 1))
+    expected_pcm = quantize_pcm24(expected_volts / 10.0)
     try:
         session = service.start(req, RecordingCallbacks(
             result_ready=lambda session, audio: session.accept_result(),
@@ -80,7 +83,7 @@ def test_blocked_finalizing_log_does_not_delay_slot_or_shutdown(tmp_path):
         assert proof.raw_frames == req.target_samples
         assert received_at - proof.target_reached_at < .5
         saved, _ = sf.read(req.path, dtype="float32", always_2d=True)
-        np.testing.assert_array_equal(saved, np.full((8190, 2), 8388607 / 8388608))
+        np.testing.assert_array_equal(saved, expected_pcm)
         # Admission and delivery finish while the external handler remains blocked.
         assert not unblock.wait(.65)
         assert completed.wait(2), "supervisor is still waiting for logging I/O"
@@ -89,7 +92,7 @@ def test_blocked_finalizing_log_does_not_delay_slot_or_shutdown(tmp_path):
         assert observations[0][0] - session._target_reached_at < .5
         assert session.released.wait(5)
         saved, _ = sf.read(req.path, dtype="float32", always_2d=True)
-        np.testing.assert_array_equal(saved, np.full((8190, 2), 8388607 / 8388608))
+        np.testing.assert_array_equal(saved, expected_pcm)
         service.shutdown()
         assert service.closed.wait(5), "logging consumer holds shutdown open"
         assert not service.is_path_leased(req.path)

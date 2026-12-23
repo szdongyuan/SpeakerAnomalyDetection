@@ -230,21 +230,28 @@ def test_expanded_color_settings_and_palette_are_english(language):
 
 
 def test_new_product_names_use_english_but_loaded_names_are_preserved(language, tmp_path):
+    from PyQt5.QtCore import QCoreApplication, QEvent
+
     from base.product_test_project_config import ProductTestProjectConfigManager
     from ui.product_test_project_config_dialog import ProductTestProjectConfigDialog
     language("en_US")
     manager = ProductTestProjectConfigManager(tmp_path / 'products', tmp_path / 'registry.json', tmp_path / 'queues.json')
     dialog = ProductTestProjectConfigDialog(manager)
-    draft = dialog.collect_project()
-    assert draft['stations'][0]['station_name'] == 'Station 1'
-    assert draft['conditions'][0]['condition_name'] == 'Condition 1'
-    draft['stations'][0]['station_name'] = '客户工位'
-    dialog._show_project(draft, None)
-    dialog.station_editor.count.setValue(2)
-    dialog.condition_editor._add()
-    draft = dialog.collect_project()
-    assert [station['station_name'] for station in draft['stations']] == ['客户工位', 'Station 2']
-    assert draft['conditions'][1]['condition_name'] == 'Condition 2'
+    try:
+        draft = dialog.collect_project()
+        assert draft['stations'][0]['station_name'] == 'Station 1'
+        assert draft['conditions'][0]['condition_name'] == 'Condition 1'
+        draft['stations'][0]['station_name'] = '客户工位'
+        dialog._show_project(draft, None)
+        dialog.station_editor.count.setValue(2)
+        dialog.condition_editor._add()
+        draft = dialog.collect_project()
+        assert [station['station_name'] for station in draft['stations']] == ['客户工位', 'Station 2']
+        assert draft['conditions'][1]['condition_name'] == 'Condition 2'
+    finally:
+        # Dispose of the edited draft before session cleanup can prompt to discard it.
+        dialog.deleteLater()
+        QCoreApplication.sendPostedEvents(dialog, QEvent.DeferredDelete)
 
 
 def test_next_start_loads_english_and_placeholders(language):

@@ -26,7 +26,7 @@ from unit_test.base.workbench_config_fixtures import write_workbench_files
 @pytest.mark.parametrize("selected,expected", [(0, 0), (1, 1)])
 def test_precheck_ve_uses_selected_wav_channel_not_all_recorded_channels(selected, expected):
     from base.analysis.contracts import AnalysisBatch, AnalysisChannel, AnalysisInstance, AnalysisTask
-    from unit_test.base.vkinging_fakes import wav_metadata_v2
+    from unit_test.base.vkinging_fakes import wav_metadata
 
     channels = tuple(AnalysisChannel(index, f"CH{index + 1}", "sound_pressure",
                                     physical_channel_index=physical)
@@ -34,7 +34,7 @@ def test_precheck_ve_uses_selected_wav_channel_not_all_recorded_channels(selecte
     task = AnalysisTask("task", "s1", "工位1", "c1", "工况1", "unused.wav", None, channels,
                         tuple(AnalysisInstance(kind, kind, selected, {}) for kind in ("SHRP", "ROUGH")))
     plan = SimpleNamespace(station_id="s1", channels=channels,
-                           calibration_metadata=FrozenConfig.snapshot(wav_metadata_v2()))
+                           calibration_metadata=FrozenConfig.snapshot(wav_metadata()))
     item = SimpleNamespace(context=SimpleNamespace(station_plans=(plan,)),
                            completion=SimpleNamespace(final_frames=132300, sample_rate=44100))
     issues = check_recorded_analysis_input(item, AnalysisBatch((task,), ()))
@@ -272,8 +272,9 @@ def test_context_factory_validates_final_request(setup, capture, change, diagnos
     elif change == 'plans':
         request = replace(request, station_group=replace(group, stations=group.stations[:1]))
     elif change == 'no-group':
-        request = replace(request, station_group=None, channels=group.stations[0].physical_channels,
-                          calibration_metadata=group.stations[0].calibration_metadata)
+        # A standalone request cannot carry station-only per-channel PCM metadata.
+        from unit_test.base.vkinging_fakes import capture_request
+        request = capture_request(request.path)
     with pytest.raises(WorkbenchAnalysisInputError, match=diagnostic):
         make_analysis_recording_context(config.analysis, '' if change == 'version' else 'v1', request)
 

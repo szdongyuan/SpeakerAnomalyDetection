@@ -1422,13 +1422,14 @@ class MainWindow(QMainWindow):
             return
         # Calibrate the selected input
         calibration_options = {}
+        controller = getattr(self, "workbench_controller", None)
         input_device = self.mic
         if (self.mic or {}).get("backend") == "vkinging":
-            peak = self.editor_context.test_full_scale_peak_volts()
+            peak = (controller.test_input_ranges(input_device) if controller is not None
+                    else self.editor_context.test_full_scale_peak_volts())
             calibration_options = dict(ve_profile_store=self.ve_profile_store,
                                        ve_calibration_store=self.ve_calibration_store,
                                        test_full_scale_peak_volts=peak)
-        controller = getattr(self, "workbench_controller", None)
         if controller is not None:
             calibration_options["vibration_inputs"] = controller.vibration_only_inputs(input_device)
         dlg = CalibrationWindow(

@@ -106,7 +106,7 @@ def test_queue_editor_after_startup_uses_saved_profile_for_missing_rate(
             parent._edit_queue(queue_name)
         assert observed_rates == ["48000", "48000"]
         saved = json.loads(queue_path.read_text(encoding="utf-8"))[0]["seq1"]["acq"]["detail"]
-        assert saved["sample_rate"] == 48000 and saved["ve_range_index"] == 5
+        assert saved["sample_rate"] == 48000 and "ve_range_index" not in saved
         assert window.mic == before_device
         assert host.ve_profile_store.path.read_bytes() == profile_before
         assert all(path.read_bytes() == content for path, content in product_before.items())
@@ -145,7 +145,7 @@ def test_queue_profile_error_is_repairable_without_mutating_device_or_profile(
         dialog.samplerate_combo.setEditText("96000")
         dialog.on_click_ok_btn()
         assert dialog.final_data["sample_rate"] == 96000
-        assert dialog.final_data["ve_range_index"] == 5
+        assert "ve_range_index" not in dialog.final_data
         assert mic == original and mic["available"]
         assert detail == {"ve_range_index": 5}
         assert host.ve_profile_store.path.read_bytes() == before
@@ -154,7 +154,7 @@ def test_queue_profile_error_is_repairable_without_mutating_device_or_profile(
 
 
 @pytest.mark.parametrize("rate", [48000, None, True, 48000.5])
-def test_explicit_queue_rate_and_range_remain_repairable_without_profile_reads(
+def test_explicit_queue_rate_repair_ignores_obsolete_range_without_profile_reads(
         ui_qapp, monkeypatch, rate):
     from unittest.mock import Mock
 
@@ -164,14 +164,13 @@ def test_explicit_queue_rate_and_range_remain_repairable_without_profile_reads(
     dialog = RecordConfigWindow(detail, mic=device_info(), ve_profile_provider=provider)
     try:
         assert dialog.samplerate_combo.currentText() == str(rate)
-        dialog.on_click_ok_btn()
-        assert dialog.final_data is None
+        if type(rate) is not int:
+            dialog.on_click_ok_btn()
+            assert dialog.final_data is None
         dialog.samplerate_combo.setEditText("96000")
         dialog.on_click_ok_btn()
-        assert dialog.final_data is None and dialog.recording_advanced_toggle.isChecked()
-        dialog.ve_range_combo.setCurrentIndex(5)
-        dialog.on_click_ok_btn()
-        assert dialog.final_data["sample_rate"] == 96000 and dialog.final_data["ve_range_index"] == 5
+        assert dialog.final_data["sample_rate"] == 96000
+        assert "ve_range_index" not in dialog.final_data
         provider.assert_not_called()
         assert detail == {"sample_rate": rate, "ve_range_index": -1}
     finally:

@@ -229,10 +229,11 @@ def prepared_ve_result(tmp_path, thresholds, *, limit=.02):
     seed = capture_request(tmp_path / "ve.wav")
     device, metadata = seed.device.to_dict(), seed.calibration_metadata.to_dict()
     device["input_config"].update(range_min=-limit, range_max=limit)
-    metadata["acquisition"].update(range_min=-limit, range_max=limit)
+    for channel in metadata["recorded_channels"]:
+        channel.update(range_min=-limit, range_max=limit, volts_per_count=limit / 8388608)
     req = replace(seed, target_samples=257, trim_samples=0, device=device,
                   calibration_metadata=metadata, validation_thresholds=thresholds)
-    multi = np.random.default_rng(97).normal(0, .005, (257, 2)).astype(np.float32)
+    multi = np.random.default_rng(97).normal(0, .005 / limit, (257, 2)).astype(np.float32)
     multi = (np.floor(multi * 8388608) / 8388608).astype(np.float32)
     sf.write(req.path, multi, req.sample_rate, subtype="PCM_24")
     assert append_owned_recording_calibration_metadata_result(req.path, metadata).appended
@@ -245,19 +246,18 @@ def prepared_ve_result(tmp_path, thresholds, *, limit=.02):
 
 @pytest.mark.parametrize("metric", ["min_peak", "min_rms_dbfs", "min_variance"])
 @pytest.mark.parametrize("direction", [-1, 0, 1])
-def test_quality_threshold_boundaries_match_legacy_operation_order(tmp_path, metric, direction):
+def test_quality_threshold_boundaries_match_normalized_pcm(tmp_path, metric, direction):
     from base.recording_settings import validate_recorded_audio
     thresholds = {"enabled": True, "min_peak": 0, "min_rms_dbfs": -200, "min_variance": 0}
     req, descriptor, multi, _ = prepared_ve_result(tmp_path, thresholds)
-    scaled = multi / req.device["input_config"]["range_max"]
-    mono = scaled.mean(axis=1)
+    mono = multi.mean(axis=1)
     values = {"min_peak": float(np.max(np.abs(mono))),
               "min_rms_dbfs": 20 * math.log10(float(np.sqrt(np.mean(np.square(mono, dtype=np.float64))))),
               "min_variance": float(np.var(mono, dtype=np.float64))}
     boundary = values[metric]
     thresholds[metric] = boundary if direction == 0 else float(np.nextafter(boundary, direction * np.inf))
     req = replace(req, validation_thresholds=thresholds)
-    expected, reason, detail = validate_recorded_audio(scaled, thresholds)
+    expected, reason, detail = validate_recorded_audio(multi, thresholds)
     result = read_result(descriptor, req)
     assert (result.audio is not None) is expected
     if not expected:

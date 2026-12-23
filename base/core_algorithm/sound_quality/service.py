@@ -446,21 +446,21 @@ def _apply_loudness_noise_reduction(
     if not os.path.isfile(noise_path):
         return signal
 
+    from base.analysis.wav_input import load_background_noise
+
     try:
-        import soundfile as sf
-        noise_data, sr_noise = sf.read(noise_path, dtype="float64", always_2d=True)
-        if noise_data.ndim == 2:
-            noise_data = noise_data[:, 0]
-        else:
-            noise_data = np.asarray(noise_data, dtype=np.float64)
-        if sr_noise != sample_rate:
-            from scipy.signal import resample
-            target_len = int(round(noise_data.size * sample_rate / float(sr_noise)))
-            if target_len <= 0:
-                return signal
-            noise_data = resample(noise_data, target_len)
-    except Exception:
+        reference = load_background_noise(noise_path)
+    except OSError as error:
+        raise RuntimeError(f"背景噪声 WAV 读取失败，{error}") from error
+    if reference is None:
         return signal
+    noise_data, sr_noise = reference
+    if sr_noise != sample_rate:
+        from scipy.signal import resample
+        target_len = int(round(noise_data.size * sample_rate / float(sr_noise)))
+        if target_len <= 0:
+            return signal
+        noise_data = resample(noise_data, target_len)
 
     try:
         from .noise_reduction import spectral_subtract_audio

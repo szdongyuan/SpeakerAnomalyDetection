@@ -347,7 +347,7 @@ def test_cancel_station_reduction_preserves_draft(dialog, monkeypatch):
 
 def test_channel_delete_confirms_and_revalidates(dialog, monkeypatch):
     monkeypatch.setattr("ui.product_test.station_editor.ConfirmationMessageBox.exec_", lambda self: QMessageBox.Yes)
-    dialog.station_editor.table.cellWidget(0, 4).findChild(QToolButton).click()
+    dialog.station_editor.table.cellWidget(0, 5).findChild(QToolButton).click()
     assert dialog.project_data["stations"][0]["channels"][0]["signal_type"] == "acceleration"
     assert not dialog.manager.validate_project(dialog.collect_project())["can_save"]
 
@@ -389,7 +389,7 @@ def test_new_station_has_unassigned_row_and_cannot_remove_last(dialog, monkeypat
     assert first["channel_name"] == "CH1" and first["signal_type"] == ""
     assert first["hardware_channel"]["device_ref"] == ""
     assert editor.table.cellWidget(0, 2).findChild(QComboBox).currentText() == "请选择信号类型"
-    assert not editor.table.cellWidget(0, 4).findChild(QToolButton).isEnabled()
+    assert not editor.table.cellWidget(0, 5).findChild(QToolButton).isEnabled()
     monkeypatch.setattr("ui.product_test.station_editor.ConfirmationMessageBox.exec_",
                         lambda self: pytest.fail("最后一行不应弹出删除确认"))
     editor._remove(0)
@@ -414,9 +414,9 @@ def test_mapping_grows_to_four_rows_then_scrolls_and_shrinks(dialog, monkeypatch
     assert editor.table.verticalScrollBar().maximum() > 0
     monkeypatch.setattr("ui.product_test.station_editor.ConfirmationMessageBox.exec_", lambda self: QMessageBox.Yes)
     for _ in range(4):
-        editor.table.cellWidget(1, 4).findChild(QToolButton).click()
+        editor.table.cellWidget(1, 5).findChild(QToolButton).click()
     assert editor.table.rowCount() == 1 and editor.table.height() == heights[0]
-    assert not editor.table.cellWidget(0, 4).findChild(QToolButton).isEnabled()
+    assert not editor.table.cellWidget(0, 5).findChild(QToolButton).isEnabled()
 
 
 def test_placeholder_requires_type_and_hardware_before_product_save(dialog, monkeypatch, tmp_path):
@@ -594,3 +594,90 @@ def make_queue_config():
         "detail": {"total_time": 3, "sample_rate": 44100}}, "analysis_list": {
         "display_sequence": ["声压级"], "auto_analysis": True,
         "声压级": {"type": "SPL", "analysis_channel": 0, "analysis_channels": [0]}}}}]
+
+
+def test_channel_ranges_are_per_mapping_and_hidden_for_soundcard(dialog, qt_app):
+    from consts.vkinging_consts import VE_RANGE_LABELS
+
+    dialog.manager.input_device_provider = lambda: {
+        "backend": "vkinging", "machine_id": "TEST", "name": "VK", "physical_channels": list(range(8)),
+    }
+    dialog._show_project(dialog.collect_project(), None)
+    editor = dialog.station_editor
+    table = editor.table
+    assert not table.isColumnHidden(4)
+    for row, index in enumerate((2, 4)):
+        combo = table.cellWidget(row, 4).findChild(QComboBox)
+        assert combo.isEnabled() and combo.currentData() == 0
+        assert [combo.itemText(i) for i in range(7)] == list(VE_RANGE_LABELS)
+        combo.setCurrentIndex(index)
+    assert dialog._save_project(close_dialog=False)
+    saved = dialog.manager.load_project(dialog.current_file)[1]
+    assert [c["ve_range_index"] for c in saved["stations"][0]["channels"]] == [2, 4]
+    dialog._show_project(saved, dialog.current_file)
+    assert table.cellWidget(1, 4).findChild(QComboBox).currentData() == 4
+    dialog.manager.input_device_provider = lambda: {
+        "name": "USB", "hostapi_name": "MME", "max_input_channels": 2,
+    }
+    editor.refresh_hardware_state()
+    assert table.isColumnHidden(4)
+    assert dialog.collect_project() == saved
+    hardware = table.cellWidget(1, 3).findChild(QComboBox)
+    hardware.setCurrentIndex(1)
+    hardware.activated[int].emit(1)
+    assert "ve_range_index" not in dialog.collect_project()["stations"][0]["channels"][1]
+
+
+def test_range_conflicts_apply_only_to_mappings_used_together(dialog):
+    from base.product_test.config_validation import validate_structure
+
+    project = dialog.collect_project()
+    one, two = project["stations"]
+    first, second = one["channels"][0], two["channels"][0]
+    first["ve_range_index"] = 1
+    second.update(hardware_channel=first["hardware_channel"].copy(), ve_range_index=3)
+    assert any("量程不一致" in message for message in validate_structure(project))
+    for condition, station in zip(project["conditions"], project["stations"]):
+        condition["applicable_station_ids"] = [station["station_id"]]
+    assert not validate_structure(project)
+    first["ve_range_index"] = True
+    assert any("量程无效" in message for message in validate_structure(project))
+
+
+def test_save_rejects_mixed_signals_on_shared_vk_input(dialog, monkeypatch):
+    from pathlib import Path
+
+    from base.load_config import LoadUiConfig
+
+    assert dialog._save_project(close_dialog=False)
+    project = dialog.collect_project()
+    one, two = project["stations"]
+    two["channels"][0]["hardware_channel"] = one["channels"][1]["hardware_channel"].copy()
+    project["conditions"][1]["applicable_station_ids"] = [one["station_id"]]
+    path = Path(dialog.manager.program_dir) / dialog.current_file
+    assert LoadUiConfig.save_data_to_json(project, str(path))
+    assert dialog._load_project(dialog.current_file)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, reason: warnings.append(reason))
+    assert not dialog._save_project(close_dialog=False)
+    message, = warnings
+    assert project["conditions"][0]["condition_name"] in message and "AIN2" in message
+    assert project["conditions"][1]["condition_name"] not in message
+    assert f"「{one['station_name']}」设为振动" in message
+    assert f"「{two['station_name']}」设为麦克风" in message
+
+    project["conditions"][0]["applicable_station_ids"] = [two["station_id"]]
+    dialog._show_project(project, dialog.current_file)
+    assert dialog._save_project(close_dialog=False)
+
+
+@pytest.mark.parametrize("first_ref, second_ref", [
+    ("vkinging:TEST", "vkinging:OTHER"),
+    ("sounddevice-api:MME:USB", "sounddevice-api:MME:USB"),
+])
+def test_signal_check_ignores_distinct_devices_and_soundcards(dialog, first_ref, second_ref):
+    project = dialog.collect_project()
+    one, two = project["stations"]
+    one["channels"][1]["hardware_channel"]["device_ref"] = first_ref
+    two["channels"][0]["hardware_channel"] = {"device_ref": second_ref, "physical_channel_index": 1}
+    assert dialog.manager.validate_project(project)["can_save"]

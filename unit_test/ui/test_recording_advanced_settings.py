@@ -10,7 +10,6 @@ from consts.recording_preview_consts import (
     PREVIEW_TIME_MODE_CUMULATIVE,
     RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY,
 )
-from consts.vkinging_consts import VE_RANGE_LABELS
 from ui.acquisition_config_window import RecordConfigWindow
 from ui.operation_sequence import OptionList
 from unit_test.base.vkinging_fakes import device_info
@@ -48,20 +47,14 @@ def test_advanced_controls_belong_to_collapsed_panel_in_spec_order(windows, ui_q
     assert panel.isHidden()
     controls = [window.streaming_recording_checkbox, window.preview_time_mode_combo]
     range_combo = window.findChild(QComboBox, "ve_range_combo")
-    if vk:
-        controls.append(range_combo)
+    assert range_combo is None
     controls.append(window.startup_trim_input)
     assert all(panel.isAncestorOf(control) for control in controls)
     assert all(not panel.isAncestorOf(control) for control in (
         window.time_input, window.samplerate_combo, window.input_device_display))
-    assert range_combo is not None and panel.isAncestorOf(range_combo)
-    assert [range_combo.itemText(i) for i in range(7)] == list(VE_RANGE_LABELS)
-    assert [range_combo.itemData(i) for i in range(7)] == list(range(7))
-    assert range_combo.count() == 7
     toggle.click()
     ui_qapp.processEvents()
     assert all(control.isVisible() for control in controls)
-    assert range_combo.isVisible() is vk
     positions = [control.mapTo(panel, control.rect().topLeft()).y() for control in controls]
     assert positions == sorted(positions) and len(set(positions)) == len(positions)
     window.preview_time_mode_combo.setCurrentIndex(1)
@@ -134,7 +127,7 @@ def test_vk_rate_editable_and_queue_value_wins(windows, rate):
     assert window.samplerate_combo.currentText() == str(rate)
     window.on_click_ok_btn()
     assert window.final_data["sample_rate"] == rate
-    assert window.final_data["ve_range_index"] == 0
+    assert "ve_range_index" not in window.final_data
 
 
 @pytest.mark.parametrize("bad", [3999, 102401, 48000.5, 48000.0, True, False, None, "48000", "broken"])
@@ -205,16 +198,16 @@ def test_invalid_needed_profile_requires_repair_but_explicit_queue_rate_ignores_
 
 
 @pytest.mark.parametrize("index", range(7))
-def test_range_round_trip_and_save_retains_unrelated_fields(windows, index):
+def test_queue_removes_legacy_range_and_retains_unrelated_fields(windows, index):
     raw = {"sample_rate": 48000, "ve_range_index": index,
            "quality_thresholds": {"peak": .8}, "startup_trim_samples": 100,
            "monitor_playback": True, "monitor_gain_db": {},
            "monitor_fade_in_ms": "broken", "monitor_output_channel": 2}
     original = copy.deepcopy(raw)
     window = windows(raw)
-    assert window.ve_range_combo.currentData() == index
+    assert not hasattr(window, "ve_range_combo")
     window.on_click_ok_btn()
-    assert window.final_data["ve_range_index"] == index
+    assert "ve_range_index" not in window.final_data
     assert window.final_data["quality_thresholds"] == {"peak": .8}
     assert window.final_data["startup_trim_samples"] == 100
     assert not any(key.startswith("monitor_") for key in window.final_data)
@@ -222,16 +215,10 @@ def test_range_round_trip_and_save_retains_unrelated_fields(windows, index):
 
 
 @pytest.mark.parametrize("bad", [-1, 7, True, 1.0, "1", None])
-def test_invalid_range_expands_and_focuses_repair(windows, ui_qapp, bad):
+def test_obsolete_invalid_range_does_not_block_recording_settings(windows, bad):
     window = windows({"ve_range_index": bad})
-    assert window.ve_range_combo.currentIndex() == -1
     window.on_click_ok_btn()
-    ui_qapp.processEvents()
-    assert window.final_data is None and window.ve_range_combo.isVisible()
-    assert window.ve_range_combo.hasFocus()
-    window.ve_range_combo.setCurrentIndex(4)
-    window.on_click_ok_btn()
-    assert window.final_data["ve_range_index"] == 4
+    assert "ve_range_index" not in window.final_data
 
 
 def test_hidden_error_expands_and_focuses_field_even_with_realtime_off(windows, ui_qapp):
@@ -255,7 +242,6 @@ def test_cancel_preserves_input_and_returns_no_result(windows):
     original = copy.deepcopy(raw)
     window = windows(raw)
     window.samplerate_combo.setEditText("96000")
-    window.ve_range_combo.setCurrentIndex(5)
     window.startup_trim_input.setValue(123)
     window.on_click_cancel_btn()
     assert window.final_data is None
@@ -278,8 +264,7 @@ def test_soundcard_unsupported_loaded_rate_remains_visible_until_repaired(window
 @pytest.mark.parametrize("initial_live", [False, True])
 def test_expansion_resizes_dialog_to_fit_advanced_control_minimums(windows, ui_qapp, initial_live):
     window = windows({"use_streaming_recording": initial_live})
-    controls = [window.startup_trim_input, window.streaming_recording_checkbox, window.preview_time_mode_combo,
-                window.ve_range_combo]
+    controls = [window.startup_trim_input, window.streaming_recording_checkbox, window.preview_time_mode_combo]
     for control in controls:
         control.setMinimumHeight(50)
     window.recording_advanced_toggle.click()

@@ -188,9 +188,7 @@ class ResultReader:
                 if self.request is not None and self.request.purpose == "main":
                     thresholds = self.request.validation_thresholds.to_dict()
                     if thresholds.get("enabled", True):
-                        # Preserve division-before-channel-mean rounding for VE.
-                        quality_audio = (multi / self.request.device["input_config"]["range_max"]
-                                         if self.request.device.get("backend") == VE_BACKEND else mono)
+                        quality_audio = multi if self.request.device.get("backend") == VE_BACKEND else mono
                         ok, reason, detail = validate_recorded_audio(quality_audio, thresholds)
                         if not ok:
                             raise ValueError(f"{reason} {detail}")

@@ -133,7 +133,8 @@ class ProductTestProjectConfigManager:
 
     def validate_project(self, project, current_file=None, queue_catalog=None, *,
                          check_acquisition_consistency=False, allow_empty_name=False):
-        errors = validate_structure(project, allow_empty_name=allow_empty_name)
+        # Existing files must remain editable so their conflicting bindings can be corrected.
+        errors = validate_structure(project, allow_empty_name=allow_empty_name, check_shared_ve_signals=True)
         warnings = []
         if not errors:
             name_error = self._project_name_error(project["project_name"].strip())

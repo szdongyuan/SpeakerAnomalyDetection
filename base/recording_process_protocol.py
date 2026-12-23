@@ -9,11 +9,13 @@ import numpy as np
 from base.recording_preview_config import validate_recording_preview_time_mode
 from base.streaming_waveform_accumulator import StreamingWaveformSnapshot
 from base.vkinging_input import (
+    channel_voltage_limits,
     normalize_machine_id,
     validate_device_snapshot,
     validate_input_config,
     validate_physical_channels,
     validate_sample_rate,
+    validate_voltage_range,
     ve_acquisition_signature,
 )
 from base.vkinging_wav_metadata import validate_ve_wav_metadata
@@ -159,7 +161,8 @@ def _ve_request(request):
             raise ValueError("VE calibration requires ten seconds and trim_samples=0")
 
     expected = {"model": request.device["model"],
-                "machine_id": request.device["machine_id"], **profile}
+                "machine_id": request.device["machine_id"], "sample_rate": profile["sample_rate"],
+                "input_mode": profile["input_mode"], "unit": profile["unit"]}
 
     def validate_metadata(payload, channels, station_id=None):
         source = "VE" if station_id is None else f"station {station_id!r} VE"
@@ -169,20 +172,21 @@ def _ve_request(request):
             if station_id is None:
                 raise
             raise ValueError(f"{source} metadata is invalid: {exc}") from exc
-        if metadata["acquisition"] != expected:
-            raise ValueError(f"{source} metadata acquisition must match the frozen request")
         _validate_metadata_order(metadata, channels, source)
+        limits = channel_voltage_limits(request.device, channels)
+        saved_limits = tuple(ch["range_max"] for ch in metadata["recorded_channels"])
+        if metadata["acquisition"] != expected or saved_limits != limits:
+            raise ValueError(f"{source} metadata acquisition must match the frozen request")
 
     if request.station_group is not None:
         for station in request.station_group.stations:
             validate_metadata(station.calibration_metadata, station.physical_channels, station.station_id)
-            if station.calibration_metadata["schema_version"] == 3:
-                recorded = station.calibration_metadata["recorded_channels"]
-                if any(meta["signal_type"] != ch.signal_type for meta, ch in zip(recorded, station.channels)):
-                    raise ValueError("station waveform metadata must match the mapped signal types")
+            recorded = station.calibration_metadata["recorded_channels"]
+            if any(meta["signal_type"] != ch.signal_type for meta, ch in zip(recorded, station.channels)):
+                raise ValueError("station waveform metadata must match the mapped signal types")
     elif request.purpose == "main" or request.calibration_metadata is not None:
         validate_metadata(request.calibration_metadata, request.channels)
-        if request.calibration_metadata["schema_version"] == 3:
+        if any(ch["signal_type"] == "acceleration" for ch in request.calibration_metadata["recorded_channels"]):
             raise ValueError("振动电压文件需要工位通道映射")
 
 
@@ -537,6 +541,18 @@ def _acquisition_signature(value):
     selected = validate_physical_channels(channels)
     if type(channels) is not tuple or selected != channels:
         raise ValueError("signature channels must be an ordered tuple")
+    if type(minimum) is tuple and type(maximum) is tuple:
+        if len(minimum) != len(channels) or len(maximum) != len(channels):
+            raise ValueError("signature voltage ranges must match the channel order")
+        for low, high in zip(minimum, maximum):
+            validate_voltage_range(low, high)
+        if len(set(maximum)) == 1:
+            raise ValueError("uniform voltage signatures must use a scalar range")
+        validate_input_config({
+            "sample_rate": sample_rate, "input_mode": mode, "unit": unit,
+            "range_min": minimum[0], "range_max": maximum[0],
+        })
+        return value
     config = validate_input_config({
         "sample_rate": sample_rate, "input_mode": mode, "unit": unit,
         "range_min": minimum, "range_max": maximum,

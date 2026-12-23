@@ -2536,7 +2536,8 @@ def test_ve_queue_rate_and_selected_inputs_are_archived_before_exit(startup, con
                "machine_id": device["machine_id"], "physical_channels": selected}})
     service = RecordingService(
         backend_factory="unit_test.base.recording_process_fakes:persistent_ve_worker_dependencies",
-        backend_options={"trace_dir": str(tmp_path), "input_count": 16},
+        # The fake's default for AIN12 is 11.25 V, outside this recording's ±10 V range.
+        backend_options={"trace_dir": str(tmp_path), "input_count": 16, "input_voltages": {"11": 9.25}},
     )
     bridge = RecordingServiceBridge(service)
     def login(window):

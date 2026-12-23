@@ -36,7 +36,6 @@ from base.sequence_queue_references import SequenceQueueReferenceScanner, queue_
 from base.test_queue_catalog import resolve_queue_path
 from base.config_deletion import ConfigDeletionService
 from base.product_test_project_config import ProductTestProjectConfigManager
-from base.vkinging_recording_config import resolve_ve_recording_config
 from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
 from ui.confirmation_message_box import ConfirmationMessageBox
 from ui.shared_queue_save_dialog import SharedQueueSaveDialog
@@ -104,8 +103,6 @@ def _recording_preview_validation_error(config_data):
                 rate = item.detail["sample_rate"]
                 if type(rate) is not int or rate <= 0:
                     raise ValueError("sample_rate 必须是正整数")
-            if VE_RANGE_INDEX_CONFIG_KEY in item.detail:
-                resolve_ve_recording_config(item.detail)
         except ValueError as exc:
             return str(exc)
     return None
@@ -819,6 +816,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         config_data = copy.deepcopy(config_data)
         for item in config_data:
             item.auto_analysis = self.auto_analysis_box.isChecked()
+            item.detail.pop(VE_RANGE_INDEX_CONFIG_KEY, None)
 
             item.analysis_list.pop("golden_sample_result_path", None)
             filtered_analysis = {}
