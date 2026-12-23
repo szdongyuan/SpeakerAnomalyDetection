@@ -19,7 +19,7 @@ from .results import (
     calculation_payload, error_record, instance_result, plain_data, task_result,
 )
 from .storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
-from .wav_input import load_task_wav, resolve_calibration, sample_window
+from .wav_input import acoustic_volts, load_task_wav, resolve_calibration, sample_window
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -170,7 +170,7 @@ def _execute_instance(task, instance, samples, sample_rate, metadata, compute_co
         factor, calibration_source = resolve_calibration(channel, metadata)
         stage = "calculation"
         calculation = calculate_analysis_instance(
-            instance.analysis_type, samples[:, index], sample_rate,
+            instance.analysis_type, acoustic_volts(samples[:, index], index, metadata), sample_rate,
             deepcopy(instance.parameters), factor, source="station_analysis",
             sequence_snapshot={"segment_window_samples": (first, stop)},
             evaluate_limits=False, full_spectrogram=True,

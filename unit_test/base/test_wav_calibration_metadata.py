@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+import soundfile as sf
 from scipy.io import wavfile
 
 from base import wav_calibration_metadata
@@ -14,12 +15,11 @@ normalize_wav_calibration_metadata = wav_calibration_metadata.normalize_wav_cali
 resolve_wav_channel_v2pa_factor = wav_calibration_metadata.resolve_wav_channel_v2pa_factor
 
 
-@pytest.mark.parametrize("schema_version", [1, 2])
-def test_ve_adapter_marks_neutral_calibrated_resolution_as_file_metadata(schema_version):
+def test_ve_adapter_marks_neutral_calibrated_resolution_as_file_metadata():
     from base.vkinging_wav_metadata import resolve_ve_wav_channel_v2pa_factor
-    from unit_test.base.vkinging_fakes import wav_metadata, wav_metadata_v2
+    from unit_test.base.vkinging_fakes import wav_metadata
 
-    payload = wav_metadata() if schema_version == 1 else wav_metadata_v2()
+    payload = wav_metadata()
     assert resolve_ve_wav_channel_v2pa_factor(payload, 0).state == "calibrated"
     result = resolve_wav_channel_v2pa_factor(payload, 0)
     assert result == WavCalibrationResolution(10.0, True, True)
@@ -667,7 +667,7 @@ def test_structured_append_safe_rejection_preserves_legacy_bool_api(tmp_path):
 def test_diagnostic_reader_close_failure_transfers_uncertain_ownership(tmp_path, monkeypatch):
     from unit_test.base.vkinging_fakes import MetadataOwnershipFaults, wav_metadata
     path = tmp_path / "reader-owned.wav"
-    wavfile.write(path, 44100, np.array([[8.25, 2.5]], dtype=np.float32))
+    sf.write(path, np.array([[0.25, 0.5]]), 44100, subtype="PCM_24")
     assert wav_calibration_metadata.append_wav_calibration_metadata(path, wav_metadata())
     faults = MetadataOwnershipFaults(path, readback_open=1, close_failures=("readback",))
     faults.install(monkeypatch)
@@ -747,7 +747,7 @@ def test_reader_first_fault_keeps_provenance_and_close_diagnostics(
 ):
     from unit_test.base.vkinging_fakes import MetadataOwnershipFaults, wav_metadata
     path = tmp_path / "reader-first-fault.wav"
-    wavfile.write(path, 44100, np.array([[8.25, 2.5]], dtype=np.float32))
+    sf.write(path, np.array([[0.25, 0.5]]), 44100, subtype="PCM_24")
     assert wav_calibration_metadata.append_wav_calibration_metadata(path, wav_metadata())
     logger = Mock()
     faults = MetadataOwnershipFaults(path, readback_open=1, processing_failure="readback",

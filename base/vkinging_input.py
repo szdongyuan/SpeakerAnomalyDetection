@@ -5,6 +5,7 @@ ones). Returned dictionaries own their data; channel sequences become tuples.
 These values can be frozen or serialized without importing the recording layer.
 """
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 import math
 import unicodedata
 
@@ -142,7 +143,10 @@ def validate_physical_channels(channels):
 
 def _validate_device_fields(device):
     """Validate device fields; callers separately choose the config boundary."""
-    _require_fields(device, VE_DEVICE_SNAPSHOT_FIELDS, "device")
+    fields = VE_DEVICE_SNAPSHOT_FIELDS
+    if isinstance(device, Mapping) and "channel_range_indices" in device:
+        fields += ("channel_range_indices",)
+    _require_fields(device, fields, "device")
     if device["backend"] != VE_BACKEND:
         raise ValueError(f"backend must be {VE_BACKEND}")
     model = normalize_model(device["model"])
@@ -159,7 +163,20 @@ def _validate_device_fields(device):
         raise ValueError("max_input_channels must cover every physical_channel")
     if type(device["available"]) is not bool:
         raise ValueError("available must be a boolean")
+    ranges = {}
+    if "channel_range_indices" in device:
+        pairs = device["channel_range_indices"]
+        if not isinstance(pairs, (list, tuple)) or not pairs:
+            raise ValueError("channel_range_indices must be a nonempty sequence")
+        for pair in pairs:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                raise ValueError("expected a physical channel and voltage range index")
+            physical = validate_physical_channel(pair[0])
+            if physical not in channels or physical in ranges:
+                raise ValueError("channel_range_indices must identify unique available inputs")
+            ranges[physical] = validate_range_index(pair[1])
     return {
+        **({"channel_range_indices": tuple(ranges.items())} if ranges else {}),
         "backend": VE_BACKEND, "model": model, "machine_id": machine_id,
         "name": name, "address": address.strip() if address is not None else None,
         "physical_channels": channels, "max_input_channels": maximum,
@@ -178,6 +195,20 @@ def validate_device_snapshot(device):
     return result
 
 
+def channel_voltage_limits(device, channels):
+    """Resolve each requested physical AIN in its original acquisition or WAV order."""
+    overrides = dict(device.get("channel_range_indices", ()))
+    default = device["input_config"]["range_max"]
+    return tuple(VE_RANGE_LIMITS[overrides[ch]] if ch in overrides else default for ch in channels)
+
+
+def iepe_channel_groups(request, device_name):
+    """Only combine adjacent equal ranges; SDK reads follow channel creation order."""
+    limits = channel_voltage_limits(request.device, request.channels)
+    for limit, pairs in groupby(zip(limits, request.channels), key=lambda pair: pair[0]):
+        yield ",".join(f"{device_name}/AIN{ch + 1}" for _, ch in pairs), limit
+
+
 def ve_acquisition_signature(device, channels, sample_rate):
     """Return the exact immutable identity of reusable native VE resources."""
     snapshot = validate_device_snapshot(device)
@@ -188,8 +219,12 @@ def ve_acquisition_signature(device, channels, sample_rate):
         raise ValueError("sample_rate must match device.input_config.sample_rate")
     if not set(selected).issubset(snapshot["physical_channels"]):
         raise ValueError("selected input channels are unavailable")
-    return (VE_BACKEND, snapshot["machine_id"], selected, rate,
-            config["input_mode"], config["unit"], config["range_min"], config["range_max"])
+    limits = channel_voltage_limits(snapshot, selected)
+    # Keep the historical signature for uniform acquisition, including explicit overrides.
+    identity = (VE_BACKEND, snapshot["machine_id"], selected, rate, config["input_mode"], config["unit"])
+    if len(set(limits)) == 1:
+        return (*identity, -limits[0], limits[0])
+    return (*identity, tuple(-limit for limit in limits), limits)
 
 
 def validate_calibration_conditions(config):

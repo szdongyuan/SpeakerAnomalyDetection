@@ -111,12 +111,6 @@ class RecordingCapture:
         self._on_retry = on_retry
         self._native_stream = None
         self._writer_factory = writer_factory
-        self._float_station_names = {
-            plan.filename for plan in (request.station_group.stations if request.station_group else ())
-            if plan.calibration_metadata is not None and plan.calibration_metadata.get("schema_version") == 3
-            and plan.calibration_metadata.get("storage_type") == "FLOAT"
-            and plan.calibration_metadata.get("backend") == VE_BACKEND
-        }
         self._metadata_appender = metadata_appender
         self._blocksize = blocksize
         queue_options = {} if queue_seconds is None else {"seconds": queue_seconds}
@@ -177,9 +171,11 @@ class RecordingCapture:
         self._display_error = None
         self._envelope_seconds = 0.0
         if request.purpose == "main" and request.station_group is None:
-            self._quality = RecordingQualityAccumulator(
-                len(request.channels),
-                request.device["input_config"]["range_max"] if self._is_ve else None)
+            if self._is_ve:
+                self._ve_file_limits = np.array(
+                    [ch["range_max"] for ch in request.calibration_metadata["recorded_channels"]], dtype=np.float32,
+                )
+            self._quality = RecordingQualityAccumulator(len(request.channels), 1.0 if self._is_ve else None)
             try:
                 self._final_envelope = FinalEnvelopeAccumulator(
                     request.target_samples - self._effective_trim, len(request.channels),
@@ -464,7 +460,7 @@ class RecordingCapture:
                         pass
 
     def _create_writer(self, path, *, sample_rate, channels):
-        options = {"subtype": "FLOAT"} if os.path.basename(path) in self._float_station_names else {}
+        options = {}
         if self.stage_reservations is not None:
             options["reserved_identity"] = self.stage_reservations[path]
         elif self.request.station_group is not None and self._writer_factory is StreamingWavWriter:
@@ -624,6 +620,8 @@ class RecordingCapture:
             if self.written_frames == 0:
                 self._logger.info("Recording timing request=%s process=child stage=first_data",
                                   self.request.request_id)
+            if self._is_ve and self._station_output is None and self.request.purpose == "main":
+                retained = retained / self._ve_file_limits
             writer = self._station_output if self._station_output is not None else self._writer
             if lane is None:
                 quantized = writer.write_chunk(retained)
@@ -1012,8 +1010,7 @@ class RecordingCapture:
 
     def _check_wav(self, path, channel_count, label, *, after_metadata=False):
         with self._finalization_file(path) as source:
-            subtype = "FLOAT" if os.path.basename(path) in self._float_station_names else WAV_PCM24_SUBTYPE
-            if (source.subtype != subtype or source.samplerate != self.request.sample_rate
+            if (source.subtype != WAV_PCM24_SUBTYPE or source.samplerate != self.request.sample_rate
                     or source.channels != channel_count or len(source) != self.written_frames
                     or (self._station_output is not None and source.format != "WAV")):
                 message = ("WAV audio became invalid during metadata finalization" if after_metadata
@@ -1079,7 +1076,8 @@ class RecordingCapture:
             if diagnostic.primary_error is not None:
                 self._fail("metadata", label + diagnostic.primary_error)
                 return
-            expected = normalize_wav_calibration_metadata(metadata)
+            # Compare against the immutable request, not the writer's mutable copy.
+            expected = normalize_wav_calibration_metadata(snapshot.to_dict() if self._is_ve else metadata)
             if (diagnostic.status is not WavCalibrationMetadataReadStatus.VALID
                     or expected is None or diagnostic.metadata != expected
                     or (self._is_ve and diagnostic.declared_backend != VE_BACKEND)):

@@ -83,6 +83,7 @@ class WorkbenchChannel(_SnapshotValue):
     channel_name: str
     signal_type: str
     hardware_channel: WorkbenchHardwareChannel
+    ve_range_index: int | None = None
 
 
 @dataclass(frozen=True, eq=False)

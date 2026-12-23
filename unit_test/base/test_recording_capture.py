@@ -36,6 +36,7 @@ from unit_test.base.recording_process_fakes import (
 @pytest.mark.parametrize("log_failure", [False, True])
 def test_closed_writer_publishes_slot_before_blocked_success_log(tmp_path, log_failure):
     from base.streaming_file_writer import StreamingWavWriter
+    from base.wav_pcm24 import quantize_pcm24
     from unit_test.base.test_vkinging_capture import start_persistent_capture
 
     entered, unblock = threading.Event(), threading.Event()
@@ -68,7 +69,8 @@ def test_closed_writer_publishes_slot_before_blocked_success_log(tmp_path, log_f
         assert entered.wait(3)
         assert writers[0].sf_file.closed
         saved, rate = sf.read(capture.request.path, dtype="float32", always_2d=True)
-        np.testing.assert_array_equal(saved, np.full((7, 2), 8388607 / 8388608))
+        expected_volts = np.tile([8.25, 2.5], (7, 1))
+        np.testing.assert_array_equal(saved, quantize_pcm24(expected_volts / 10.0))
         assert not unblock.wait(.65)
         assert capture.capture_slot_released.is_set(), "closed WAV proof is waiting for logging"
         slot = capture.capture_slot

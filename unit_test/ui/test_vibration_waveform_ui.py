@@ -9,7 +9,7 @@ from PyQt5.QtCore import QPoint
 
 from base.wav_calibration_metadata import append_owned_recording_calibration_metadata_result
 from base.workbench_recording_protocol import StationWavChannel
-from unit_test.base.vkinging_fakes import wav_metadata_v2
+from unit_test.base.vkinging_fakes import wav_metadata
 
 from base.workbench_plot_config import parse_plot_templates
 from ui.sequence.workbench_plot_presenter import WorkbenchPlotPresenter
@@ -186,8 +186,7 @@ def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tm
     cell = grid._cells[0, 0]
     condition = next(iter(cell.conditions))
     station = cell.display.condition_plot.station_id
-    metadata = wav_metadata_v2(("none", "none"))
-    metadata.update(schema_version=3, storage_type="FLOAT")
+    metadata = wav_metadata(("none", "none"))
     channels = []
     for i, entry in enumerate(metadata["recorded_channels"]):
         entry.update(signal_type="acceleration", sensitivity=None if i else
@@ -198,7 +197,7 @@ def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tm
     rate = metadata["acquisition"]["sample_rate"]
     phase = np.arange(rate) * (2 * np.pi * 10 / rate)
     volts = .1 * np.sin(phase)
-    sf.write(path, np.column_stack((volts, 2 * volts)), rate, subtype="FLOAT")
+    sf.write(path, np.column_stack((volts, 2 * volts)) / 10, rate, subtype="PCM_24")
     assert append_owned_recording_calibration_metadata_result(path, metadata).appended
     context = SimpleNamespace(request_id="first", condition_id=condition, analysis=config.analysis)
     presenter.recording_started(context, starts_round=True)

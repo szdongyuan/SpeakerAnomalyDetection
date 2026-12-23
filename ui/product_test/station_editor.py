@@ -12,6 +12,7 @@ from ui.i18n.display import hardware_channel_label
 from ui.i18n.recording import recording_message
 from base.product_test.config_model import new_channel, resize_stations, SIGNAL_TYPES
 from consts.running_consts import DEFAULT_DIR
+from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY, VE_RANGE_LABELS
 from ui.product_test.station_selector import _PortSelectorBar, _PortTabScrollArea
 from ui.product_test.style import CONTROL_STYLE, SELECTOR_STYLE, REMOVE_BUTTON_STYLE, TABLE_STYLE
 from ui.confirmation_message_box import ConfirmationMessageBox
@@ -42,14 +43,16 @@ class StationEditor(QWidget):
         self.hardware_hint.setWordWrap(True)
         self.hardware_hint.setStyleSheet("color: #9A6700;")
         self.hardware_hint.hide()
-        self.table = QTableWidget(0, 5)
+        self.table = QTableWidget(0, 6)
         self.table.setObjectName("productProgramTable")
         self.table.setStyleSheet(stylesheet(TABLE_STYLE))
         self.table.setAlternatingRowColors(True)
-        self.table.setHorizontalHeaderLabels([tr('WAV通道'), tr('通道名称'), tr('信号类型'), tr('硬件通道'), ""])
-        self.table.horizontalHeaderItem(4).setToolTip(tr('移除通道'))
-        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Fixed)
-        self.table.setColumnWidth(4, 46)
+        self.table.setHorizontalHeaderLabels([tr('WAV通道'), tr('通道名称'), tr('信号类型'), tr('硬件通道'), tr('输入量程'), ""])
+        self.table.horizontalHeaderItem(5).setToolTip(tr('移除通道'))
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Fixed)
+        self.table.setColumnWidth(5, 46)
+        self.table.setColumnWidth(4, 140)
+        self.table.setColumnHidden(4, True)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.table.setColumnWidth(2, 180)
         self.table.verticalHeader().hide()
@@ -155,6 +158,15 @@ class StationEditor(QWidget):
             )
             hardware.currentIndexChanged.connect(lambda _, combo=hardware: combo.setToolTip(combo.currentData(Qt.ToolTipRole) or ""))
             self._set_cell_control(row, 3, hardware)
+            voltage = QComboBox()
+            voltage.setStyleSheet(stylesheet(SELECTOR_STYLE))
+            for index, label in enumerate(VE_RANGE_LABELS):
+                voltage.addItem(label, index)
+            voltage.setCurrentIndex(voltage.findData(channel.get(VE_RANGE_INDEX_CONFIG_KEY, 0)))
+            voltage.currentIndexChanged.connect(
+                lambda _, c=channel, combo=voltage: self._set(c, VE_RANGE_INDEX_CONFIG_KEY, combo.currentData())
+            )
+            self._set_cell_control(row, 4, voltage)
             remove = QToolButton()
             remove.setIcon(QIcon(DEFAULT_DIR + "ui/ui_pic/main_window_pic/close.svg"))
             remove.setIconSize(QSize(12, 12))
@@ -166,7 +178,8 @@ class StationEditor(QWidget):
             remove.setAccessibleName(tr('移除 WAV 第 {value0} 通道').format(value0=row + 1))
             remove.setStyleSheet(stylesheet(REMOVE_BUTTON_STYLE))
             remove.clicked.connect(lambda _, r=row: self._remove(r))
-            self._set_cell_control(row, 4, remove)
+            self._set_cell_control(row, 5, remove)
+        self._refresh_ranges()
         self._update_hardware_hint()
         visible_rows = min(4, max(1, self.table.rowCount()))
         self.table.setFixedHeight(
@@ -208,8 +221,29 @@ class StationEditor(QWidget):
         layout.setAlignment(control, Qt.AlignVCenter)
         self.table.setCellWidget(row, column, cell)
 
+    def _refresh_ranges(self):
+        current = self._hardware_state.device_ref or ""
+        station = self.project["stations"][self.tabs.currentIndex()]
+        visible = current.startswith(VE_BACKEND + ":")
+        for row, channel in enumerate(station["channels"]):
+            ref = channel["hardware_channel"]["device_ref"]
+            bound_vk = ref.startswith(VE_BACKEND + ":")
+            visible = visible or (not current and bound_vk)
+            cell = self.table.cellWidget(row, 4)
+            combo = cell.findChild(QComboBox)
+            with QSignalBlocker(combo):
+                combo.setCurrentIndex(combo.findData(channel.get(VE_RANGE_INDEX_CONFIG_KEY, 0)))
+            cell.setEnabled(bound_vk and (not current or current == ref))
+        self.table.setColumnHidden(4, not visible)
+
     def _set(self, channel, key, value):
         channel[key] = value
+        if key == "hardware_channel":
+            if value["device_ref"].startswith(VE_BACKEND + ":"):
+                channel.setdefault(VE_RANGE_INDEX_CONFIG_KEY, 0)
+            else:
+                channel.pop(VE_RANGE_INDEX_CONFIG_KEY, None)
+            self._refresh_ranges()
         if key in ("hardware_channel", "channel_name"):
             self._update_hardware_hint()
         self.changed.emit()
@@ -294,6 +328,7 @@ class StationEditor(QWidget):
         for row, channel in enumerate(station["channels"]):
             combo = self.table.cellWidget(row, 3).findChild(QComboBox)
             self._populate_hardware(combo, channel)
+        self._refresh_ranges()
         self._update_hardware_hint()
 
     def _add(self):

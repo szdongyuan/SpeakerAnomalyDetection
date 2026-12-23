@@ -52,7 +52,7 @@ def opening(monkeypatch):
     )
     open_dialog = _load_method(
         ROOT / "main_window.py", "MainWindow", "on_calibration_window_init",
-        {"CalibrationWindow": FakeCalibrationWindow, "QMessageBox": messages,
+        {"CalibrationWindow": FakeCalibrationWindow, "QMessageBox": messages, "tr": lambda s: s,
          "ve_failure_text": lambda _: "unavailable"},
     )
     yield SimpleNamespace(host=host, open=lambda: open_dialog(host), opened=opened,
@@ -129,10 +129,12 @@ def test_soundcard_opening_preserves_original_kwargs_and_success_refresh(opening
 def test_opens_with_roles_for_selected_device(opening):
     controller = mock.Mock()
     controller.vibration_only_inputs.return_value = {1}
+    controller.test_input_ranges.return_value = {7: .5, 1: 5.}
     opening.host.workbench_controller = controller
     opening.open()
     controller.vibration_only_inputs.assert_called_once_with(opening.host.mic)
     assert opening.opened[0].kwargs["vibration_inputs"] == {1}
+    assert opening.opened[0].kwargs["test_full_scale_peak_volts"] == {7: .5, 1: 5.}
 
 
 @pytest.mark.parametrize("blocked", ["busy", "unavailable"])

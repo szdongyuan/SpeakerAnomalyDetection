@@ -63,7 +63,7 @@ class _MetadataScanState:
     declared_backend: Optional[str] = None
     invalid_ve: bool = False
     ve_metadata: Optional[dict] = None
-    wav_format: Optional[tuple[int, int]] = None  # sample rate, WAV column count
+    wav_format: Optional[tuple[int, int, bool]] = None  # sample rate, columns, PCM24
     invalid_format: bool = False
     provenance_only: bool = False
 
@@ -248,7 +248,7 @@ def append_owned_recording_calibration_metadata_result(
 
     The caller must own the path exclusively and have closed its WAV writer.
     If provided, expected_file_identity identifies the writer's actual open file.
-    PCM24 is the default; legacy VK FLOAT waveforms require an IEEE FLOAT32 header.
+    Owned recordings use the PCM24 capture header.
     Existing/imported WAV editing must use append_wav_calibration_metadata_result.
     No file is deleted here. Uncertain rollback or close requires the owner to
     retire this recording, even when calibration metadata is otherwise optional.
@@ -281,9 +281,7 @@ def append_owned_recording_calibration_metadata_result(
             original_size = wav_file.tell()
             wav_file.seek(0)
             original_header = wav_file.read(RIFF_HEADER_SIZE)
-            float_waveform = normalized.get("backend") == VE_BACKEND and normalized.get("storage_type") == "FLOAT"
-            format_options = {"voltage_float": True} if float_waveform else {}
-            _validate_owned_recording_metadata(wav_file, original_size, None, logger, **format_options)
+            _validate_owned_recording_metadata(wav_file, original_size, None, logger)
             new_size = original_size + len(list_chunk)
             if new_size - 8 > MAX_RIFF_SIZE:
                 raise ValueError("RIFF size exceeds 32-bit limit")
@@ -294,7 +292,7 @@ def append_owned_recording_calibration_metadata_result(
                 _write_all(wav_file, struct.pack("<I", new_size - 8))
                 wav_file.flush()
                 os.fsync(wav_file.fileno())
-                _validate_owned_recording_metadata(wav_file, new_size, normalized, logger, **format_options)
+                _validate_owned_recording_metadata(wav_file, new_size, normalized, logger)
             except Exception as exc:
                 # File transaction boundary: arbitrary file wrappers/validation
                 # may fail after a partial write. Restore only the bytes changed
@@ -310,7 +308,7 @@ def append_owned_recording_calibration_metadata_result(
                     wav_file.seek(0)
                     if wav_file.read(RIFF_HEADER_SIZE) != original_header:
                         raise OSError("restored WAV header did not match original")
-                    _validate_owned_recording_metadata(wav_file, original_size, None, logger, **format_options)
+                    _validate_owned_recording_metadata(wav_file, original_size, None, logger)
                     rollback_succeeded = True
                 except Exception as rollback_error:
                     # Recovery is itself a file boundary. Never claim a durable
@@ -339,7 +337,7 @@ def append_owned_recording_calibration_metadata_result(
     )
 
 
-def _validate_owned_recording_metadata(wav_file, expected_size, expected_metadata, logger, *, voltage_float=False):
+def _validate_owned_recording_metadata(wav_file, expected_size, expected_metadata, logger):
     """Check exact RIFF/INFO boundaries and metadata without reading audio data."""
     if not _is_riff_wave_file(wav_file):
         raise ValueError("owned recording is not a RIFF/WAVE file")
@@ -365,14 +363,13 @@ def _validate_owned_recording_metadata(wav_file, expected_size, expected_metadat
         chunk_id, chunk_size = struct.unpack("<4sI", wav_file.read(CHUNK_HEADER_SIZE))
         chunk_end = wav_file.tell() + chunk_size + chunk_size % 2
         if chunk_id == b"fmt ":
-            if chunk_size not in ((16, 18) if voltage_float else (16,)):
+            if chunk_size != 16:
                 raise ValueError("owned recording requires the capture WAV/PCM24 fmt header")
             format_tag, channels, rate, byte_rate, block_align, bits = struct.unpack(
                 "<HHIIHH", wav_file.read(16),
             )
-            expected_tag, expected_bits = (3, 32) if voltage_float else (1, 24)
-            if (format_tag != expected_tag or bits != expected_bits or not channels or not rate
-                    or block_align != channels * (expected_bits // 8)
+            if (format_tag != 1 or bits != 24 or not channels or not rate
+                    or block_align != channels * 3
                     or byte_rate != rate * block_align):
                 raise ValueError("invalid owned recording audio format")
         elif chunk_id == b"data":
@@ -774,11 +771,16 @@ def _scan_declared_riff_chunks(wav_file, parse_end: int, logger=None, *, read_me
                 scan_state.invalid_format = True
                 wav_file.seek(chunk_size, os.SEEK_CUR)
             else:
-                # The common prefix supports PCM, IEEE FLOAT and extensible WAV;
-                # no decoder handle and no audio/data scan are needed.
-                _, channels, sample_rate = struct.unpack("<HHI", wav_file.read(8))
-                scan_state.wav_format = (sample_rate, channels)
-                wav_file.seek(chunk_size - 8, os.SEEK_CUR)
+                # Only VK metadata requires PCM24. Ordinary WAVs retain their own encoding.
+                tag, channels, rate, byte_rate, align, bits = struct.unpack("<HHIIHH", wav_file.read(16))
+                is_pcm = tag == 1
+                if tag == 0xFFFE and chunk_size >= 40:  # WAVE_FORMAT_EXTENSIBLE
+                    size, valid_bits, _, subtype = struct.unpack("<HHI16s", wav_file.read(24))
+                    is_pcm = (22 <= size <= chunk_size - 18 and valid_bits == 24
+                              and subtype == bytes.fromhex("0100000000001000800000aa00389b71"))
+                pcm24 = is_pcm and bits == 24 and align == channels * 3 and byte_rate == rate * align
+                scan_state.wav_format = (rate, channels, pcm24)
+                wav_file.seek(payload_end)
         else:
             wav_file.seek(chunk_size, os.SEEK_CUR)
 
@@ -801,11 +803,12 @@ def _scan_declared_riff_chunks(wav_file, parse_end: int, logger=None, *, read_me
         expected_format = (
             scan_state.ve_metadata["acquisition"]["sample_rate"],
             len(scan_state.ve_metadata["recorded_channels"]),
+            True,
         )
         if scan_state.invalid_format or scan_state.wav_format != expected_format:
             scan_state.invalid_ve = True
             _log_metadata_issue(logger, "Invalid VE WAV header",
-                                "recording sample_rate/channel count must match the WAV fmt header")
+                                "VK V4 requires PCM24 and matching sample rate and channel count")
     return True, scan_state.select(last_valid_metadata), metadata_comment_seen
 
 

@@ -27,7 +27,8 @@ def test_profiles_survive_new_store_instances(tmp_path):
     assert store.save("vkinging", {"sample_rate": 4000, VE_RANGE_INDEX_CONFIG_KEY: 5}) is None
     reopened = RecordingDefaultsStore(path)
     assert reopened.load("soundcard") == {"total_time": 2.5, "sample_rate": 48000}
-    assert reopened.load("vkinging") == {"sample_rate": 4000, VE_RANGE_INDEX_CONFIG_KEY: 5}
+    assert reopened.load("vkinging") == {"sample_rate": 4000}
+    assert json.loads(path.read_text(encoding="utf-8"))["profiles"]["vkinging"] == {"sample_rate": 4000}
 
 
 def test_missing_profiles_and_returned_data_are_independent(tmp_path):
@@ -123,7 +124,6 @@ def test_explicit_non_mapping_template_is_rejected(tmp_path, detail):
     *[("soundcard", "startup_trim_ms", v) for v in (None, True, "0", 0.0, -1)],
     *[("soundcard", "use_streaming_recording", v) for v in (None, 0, 1, "false")],
     *[("soundcard", RECORDING_PREVIEW_TIME_MODE_CONFIG_KEY, v) for v in (None, True, 0, "invalid")],
-    *[("vkinging", VE_RANGE_INDEX_CONFIG_KEY, v) for v in (None, True, "5", 5.0, -1, 7)],
 ])
 def test_invalid_known_fields_are_rejected_on_load_and_validation(tmp_path, key, field, value):
     path = tmp_path / "defaults.json"
@@ -132,6 +132,15 @@ def test_invalid_known_fields_are_rejected_on_load_and_validation(tmp_path, key,
         RecordingDefaultsStore(path).load(key)
     with pytest.raises(ValueError, match=field):
         validated_recording_profile(key, {field: value})
+
+
+@pytest.mark.parametrize("value", [None, True, "5", 5.0, -1, 7])
+def test_vkinging_ignores_legacy_range_on_load_and_validation(tmp_path, value):
+    path = tmp_path / "defaults.json"
+    detail = {"sample_rate": 4000, VE_RANGE_INDEX_CONFIG_KEY: value}
+    write_envelope(path, {"vkinging": detail})
+    assert RecordingDefaultsStore(path).load("vkinging") == {"sample_rate": 4000}
+    assert validated_recording_profile("vkinging", detail) == {"sample_rate": 4000}
 
 
 @pytest.mark.parametrize("content, error", [(b"{broken", ValueError), (b"\xff", UnicodeError)])

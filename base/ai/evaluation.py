@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import soundfile as sf
 
 from base.ai.ai_model_contract import AiModelError, file_digest
-from base.analysis.wav_input import load_task_wav, resolve_calibration, sample_window
+from base.analysis.wav_input import acoustic_volts, load_task_wav, resolve_calibration, sample_window
 from base.ai.onnx_inference import OnnxInference
 
 
@@ -52,7 +52,7 @@ def read_sample(sample, audio_contract):
     if audio_contract["unit"] == "Pa":
         for column, source_channel in enumerate(channels):
             factor, _ = resolve_calibration(SimpleNamespace(channel_index=source_channel, v2pa_factor=None), metadata)
-            values[:, column] *= factor
+            values[:, column] = acoustic_volts(values[:, column], source_channel, metadata) * factor
     return values.mean(axis=1) if mixdown else values[:, 0], rate
 
 

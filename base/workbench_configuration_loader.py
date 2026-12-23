@@ -190,12 +190,18 @@ def _load_channel(data, path: Path, field: str) -> WorkbenchChannel:
         raise WorkbenchConfigurationError(
             f"{path}: {hardware_field}.physical_channel_index must be a nonnegative integer"
         )
+    device_ref = _nonempty_string(hardware.get("device_ref"), path, f"{hardware_field}.device_ref")
+    range_index = None
+    if device_ref.startswith("vkinging:"):
+        range_index = _config_value(path, f"{field}.{VE_RANGE_INDEX_CONFIG_KEY}",
+                                    validate_range_index, data.get(VE_RANGE_INDEX_CONFIG_KEY, 0))
     return WorkbenchChannel(
         channel_id=_nonempty_string(data.get("channel_id"), path, f"{field}.channel_id"),
         channel_name=_nonempty_string(data.get("channel_name"), path, f"{field}.channel_name"),
         signal_type=_nonempty_string(data.get("signal_type"), path, f"{field}.signal_type"),
+        ve_range_index=range_index,
         hardware_channel=WorkbenchHardwareChannel(
-            device_ref=_nonempty_string(hardware.get("device_ref"), path, f"{hardware_field}.device_ref"),
+            device_ref=device_ref,
             physical_channel_index=index,
         ),
     )
@@ -295,11 +301,6 @@ def _load_queue(queue_registry, registry_path: Path, queue: str):
         _object(analysis.get(name), path, f"[0].seq1.analysis_list[{name!r}]")
     parameters = {key: detail[key] for key in ("total_time", "sample_rate", "startup_trim_ms", "audio_validation")
                   if key in detail}
-    if VE_RANGE_INDEX_CONFIG_KEY in detail:
-        parameters[VE_RANGE_INDEX_CONFIG_KEY] = _config_value(
-            path, f"[0].seq1.acq.detail.{VE_RANGE_INDEX_CONFIG_KEY}",
-            validate_range_index, detail[VE_RANGE_INDEX_CONFIG_KEY],
-        )
     parameters = _config_value(
         path, "[0].seq1.acq.detail", _freeze_config, parameters, "recording parameters",
     )

@@ -762,6 +762,8 @@ def persistent_ve_worker_dependencies(**options):
             if "input_count" in options:
                 name = self.record["name"]
                 self.record["channels"] = tuple(f"{name}/AIN{i + 1}" for i in range(options["input_count"]))
+            for physical, volts in options.get("input_voltages", {}).items():
+                self.values_by_physical_channel[int(physical)] = volts
             self._reads = 0
 
         def _call(self, operation, *args, **kwargs):

@@ -79,24 +79,35 @@ def test_recording_key_compares_effective_options_and_source_identity(loaded):
     assert key != recording_config_key(with_parameters(original, total_time=9), source_identity="product.json")
     assert key != recording_config_key(with_parameters(original, sample_rate=48000), source_identity="product.json")
     assert key != recording_config_key(with_parameters(original, startup_trim_ms=0), source_identity="product.json")
-    assert key != recording_config_key(with_parameters(original, ve_range_index=6), source_identity="product.json")
+    assert key == recording_config_key(with_parameters(original, ve_range_index=6), source_identity="product.json")
+    station, *others = original.context.stations
+    channel, *remaining = station.channels
+    changed = replace(station, channels=(replace(channel, ve_range_index=6), *remaining))
+    mapped = replace(original, context=replace(original.context, stations=(changed, *others)))
+    assert key != recording_config_key(mapped, source_identity="product.json")
 
 
-def test_condition_range_reaches_device_and_all_station_wavs(loaded, device):
+def test_channel_ranges_follow_physical_inputs_across_conditions(loaded, device):
+    from base.vkinging_input import channel_voltage_limits
     from base.workbench_recording_request import build_recording_request
 
     recording = with_parameters(loaded.recording, ve_range_index=6)
-    for condition_id, expected in (("c1", .02), ("c2", 10.0)):
+    stations = tuple(replace(s, channels=tuple(
+        replace(c, ve_range_index=2 if c.hardware_channel.physical_channel_index % 2 else 4)
+        for c in s.channels)) for s in recording.context.stations)
+    recording = replace(recording, context=replace(recording.context, stations=stations))
+    for condition_id in ("c1", "c2"):
         request = build_recording_request(
             recording, condition_id, device, f"test-{condition_id}", recorded_at=None,
             product_model="M", sample_number="1",
             ve_calibration_store=ChangingCalibrationStore(),
         )
-        config = request.device["input_config"]
-        assert (config["range_min"], config["range_max"]) == (-expected, expected)
         for station in request.station_group.stations:
-            metadata = station.calibration_metadata["acquisition"]
-            assert (metadata["range_min"], metadata["range_max"]) == (-expected, expected)
+            assert channel_voltage_limits(request.device, station.physical_channels) == (.5, 2.5)
+            metadata = station.calibration_metadata
+            assert "range_max" not in metadata["acquisition"]
+            assert [(col["range_min"], col["range_max"]) for col in metadata["recorded_channels"]] == [
+                (-.5, .5), (-2.5, 2.5)]
 
 
 @pytest.mark.parametrize("field,value", [

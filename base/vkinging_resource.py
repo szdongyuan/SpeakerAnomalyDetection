@@ -12,7 +12,7 @@ from base.ve_startup_policy import VeStartupBudget
 from base.vkinging_capture import to_physical_slots
 from base.vkinging_capture_timing import VeCaptureDeadline, VeCaptureProgress
 from base.vkinging_discovery import resolve_device
-from base.vkinging_input import ve_acquisition_signature
+from base.vkinging_input import iepe_channel_groups, ve_acquisition_signature
 from base.ve_resource_diagnostics import VeResourceDiagnostics
 from base.vkinging_sdk import VkDaqClient, VkDaqError
 
@@ -1006,13 +1006,12 @@ class VeResourceController:
                 attempt, stage, lambda: self._sdk.create_task(self._task), "task_create"))
             self._task_created = True
             self._checkpoint(attempt)
-            routes = ",".join(
-                f"{fresh['name']}/AIN{channel + 1}" for channel in adapter.request.channels)
             stage = "create_iepe_voltage_channel"
-            config = adapter.request.device["input_config"]
-            self._resource_diagnostics.call(stage, lambda: self._startup_native_call(
-                attempt, stage, lambda: self._sdk.create_iepe_voltage_channel(
-                    self._task, routes, range_min=config["range_min"], range_max=config["range_max"])))
+            for routes, limit in iepe_channel_groups(adapter.request, fresh["name"]):
+                self._checkpoint(attempt)
+                self._resource_diagnostics.call(stage, lambda routes=routes, limit=limit: self._startup_native_call(
+                    attempt, stage, lambda: self._sdk.create_iepe_voltage_channel(
+                        self._task, routes, range_min=-limit, range_max=limit)))
             self._checkpoint(attempt)
             stage = "configure_sample_clock"
             self._resource_diagnostics.call(stage, lambda: self._startup_native_call(
@@ -1081,7 +1080,6 @@ class VeResourceController:
 
     def _set_diagnostic_request(self, adapter, *, reset=False, association="active"):
         request = adapter.request
-        config = request.device["input_config"]
         self._resource_diagnostics.context(
             reset=reset, task=self._task,
             request_id=getattr(request, "request_id", None),
@@ -1089,7 +1087,7 @@ class VeResourceController:
             request_association=association,
             machine_id=request.device["machine_id"], channels=request.channels,
             sample_rate=request.sample_rate,
-            range_min=config["range_min"], range_max=config["range_max"])
+            range_min=adapter.signature[6], range_max=adapter.signature[7])
 
     @staticmethod
     def _failure_from_exception(stage, exc):

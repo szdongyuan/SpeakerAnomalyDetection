@@ -55,7 +55,10 @@ def test_capture_to_analysis_and_csv_keeps_pcm24_values(tmp_path, purpose, backe
     expected = (expected / 8388608).astype(np.float32)
     metadata = None
     if backend == "ve":
-        metadata = wav_metadata(("measured", "measured"), sample_rate=51200)
+        metadata = wav_metadata(("calibrated", "calibrated"), sample_rate=51200)
+        if purpose == "main":
+            # VK returns volts. The stored V4 PCM grid is relative to full scale.
+            input_columns *= 10
         metadata["acquisition"]["machine_id"] = "test-machine-1"
         if purpose == "calibration":
             input_columns = np.resize(input_columns, (512000, 1))

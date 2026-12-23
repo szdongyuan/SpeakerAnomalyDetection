@@ -36,7 +36,7 @@ def request(tmp_path, backend="soundcard", *, filenames=("A.wav", "B.wav"), thre
         ("A", "B"), filenames, ((channels[2], channels[0]), (channels[0],)),
     ):
         mapping = tuple(
-            StationWavChannel(f"ch-{index}", f"input {index}", "sound", "device", index, position)
+            StationWavChannel(f"ch-{index}", f"input {index}", "sound_pressure", "device", index, position)
             for position, index in enumerate(physical)
         )
         if is_ve:
@@ -124,7 +124,8 @@ def test_group_writes_selected_physical_channels_to_pcm24_in_station_order(tmp_p
             6, len(plan.channels), req.sample_rate, "PCM_24")
         samples, rate = sf.read(descriptor.path, dtype="float32", always_2d=True)
         assert rate == req.sample_rate
-        np.testing.assert_array_equal(samples, quantize_pcm24(data[3:9, plan.physical_channels]))
+        selected = data[3:9, plan.physical_channels]
+        np.testing.assert_array_equal(samples, quantize_pcm24(selected / 10 if backend_name == "ve" else selected))
         assert read_wav_calibration_metadata(descriptor.path) == normalize_wav_calibration_metadata(
             plan.calibration_metadata.to_dict())
         saved.append(samples)

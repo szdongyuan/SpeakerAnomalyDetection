@@ -5,7 +5,7 @@ from collections import OrderedDict
 from base.ai.ai_model_contract import AiModelError, package_files
 from base.ai.model_service import AiModelService
 from base.ai.onnx_inference import OnnxInference
-from base.analysis.wav_input import resolve_calibration, sample_window
+from base.analysis.wav_input import acoustic_volts, resolve_calibration, sample_window
 from consts.model_consts import DATABASE_PATH
 from consts.running_consts import DEFAULT_DIR
 
@@ -80,6 +80,7 @@ def predict_item(task, instance, samples, sample_rate, metadata, models):
     if unit == "Pa":
         try:
             factor, source = resolve_calibration(channel, metadata)
+            signal = acoustic_volts(signal, index, metadata)
         except ValueError as error:
             raise AiModelError("calibration", str(error)) from error
         signal *= factor
