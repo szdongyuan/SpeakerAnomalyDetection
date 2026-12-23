@@ -6,6 +6,8 @@ from unittest.mock import Mock
 import pytest
 from PyQt5.QtWidgets import QComboBox
 
+from base.analysis_artifact_names import SPECIFIC_LOUDNESS_HEADER
+from base.saved_analysis_csv_reader import describe_saved_csv, read_saved_csv
 from base.workbench_plot_config import parse_plot_templates
 from ui.ai.model_manager_dialog import AiModelDetailsDialog, AiModelManagerDialog, AiModelEvaluationDialog
 from ui.ai.result_presentation import score_text
@@ -146,6 +148,24 @@ def test_status_text_preserves_filenames_and_precise_limits(language):
     assert saved_condition("OK 得票率 ≥ 75.001%") == "OK Vote Share ≥ 75.001%"
     assert saved_condition("决策分数 ≤ -0.1") == "Decision Score ≤ -0.1"
     assert score_text(dict(score_kind="vote_count", score=2, n_models=3, threshold=0.5)) == "2/3 votes"
+
+
+@pytest.mark.parametrize("filename,rows,reason", [
+    ("响度_CH1_特征响度曲线.csv", [SPECIFIC_LOUDNESS_HEADER[:2], [0.1, 0.2]],
+     "Specific loudness profile header mismatch"),
+    ("响度_CH1_特征响度曲线.csv", [SPECIFIC_LOUDNESS_HEADER, [0.1, 0.2, 0.1, ""]],
+     "Reference limits and exceedance contributions do not match"),
+    ("波动度_波动度汇总.csv", [["通道", "判定结果"], ["CH1", "OK"]],
+     "Measurement columns and judgment information are missing"),
+])
+def test_english_saved_csv_errors(language, tmp_path, filename, rows, reason):
+    language("en_US")
+    path = tmp_path / filename
+    write_csv(path, rows)
+    descriptor, _, issues = describe_saved_csv(path)
+    assert not issues
+    issue, = read_saved_csv(descriptor).issues
+    assert saved_message(issue) == f"Failed to read results: {filename} ({reason})"
 
 
 def test_english_archive_keeps_csv_and_model_name(language, tmp_path):

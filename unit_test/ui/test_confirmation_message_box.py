@@ -55,8 +55,11 @@ def test_confirmation_layout_and_decision(qt_app, parent, action):
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
-@pytest.mark.parametrize("choice", [QMessageBox.Save, QMessageBox.Discard, QMessageBox.Cancel])
-def test_unsaved_queue_three_choices_keep_distinct_results(qt_app, parent, choice):
+@pytest.mark.parametrize("choice,key", [
+    (QMessageBox.Save, None), (QMessageBox.Discard, None), (QMessageBox.Cancel, None),
+    (QMessageBox.Cancel, Qt.Key_Return), (QMessageBox.Cancel, Qt.Key_Escape),
+])
+def test_unsaved_queue_three_choices_keep_distinct_results(qt_app, parent, choice, key):
     dialog = ConfirmationMessageBox(parent, "未保存的测试队列", "是否保存？",
                                     QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
                                     QMessageBox.Cancel)
@@ -69,9 +72,12 @@ def test_unsaved_queue_three_choices_keep_distinct_results(qt_app, parent, choic
         assert dialog.defaultButton() is dialog.button(QMessageBox.Cancel)
         assert dialog.escapeButton() is dialog.button(QMessageBox.Cancel)
         positions = [dialog.button(standard).mapTo(dialog, QPoint()).x()
-                     for standard in (QMessageBox.Discard, QMessageBox.Cancel, QMessageBox.Save)]
-        assert positions == sorted(positions)
-        QTimer.singleShot(0, lambda: QTest.mouseClick(dialog.button(choice), Qt.LeftButton))
+                     for standard in (QMessageBox.Cancel, QMessageBox.Discard, QMessageBox.Save)]
+        assert positions[0] < positions[1] < positions[2]
+        if key is None:
+            QTimer.singleShot(0, lambda: QTest.mouseClick(dialog.button(choice), Qt.LeftButton))
+        else:
+            QTimer.singleShot(0, lambda: QTest.keyClick(dialog, key))
         assert dialog.exec_() == choice
     finally:
         dialog.close()

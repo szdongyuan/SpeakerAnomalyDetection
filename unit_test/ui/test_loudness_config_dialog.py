@@ -7,6 +7,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import pytest
+from PyQt5.QtCore import Qt
+from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel
 
 from ui.operation_sequence import (
@@ -102,7 +104,7 @@ def test_loudness_default_merge_preserves_nested_defaults():
     assert merged["advanced"]["stationary_hop_duration_s"] == 0.05
 
 
-def test_loudness_hides_specific_contribution_metrics_but_preserves_legacy_settings(
+def test_loudness_restores_exceedance_controls_without_new_judgement(
     qapp,
 ):
     config_name = "响度 (LOUD) 1"
@@ -136,19 +138,60 @@ def test_loudness_hides_specific_contribution_metrics_but_preserves_legacy_setti
     }
 
     assert "特征响度总贡献" not in checkbox_texts
-    assert "特征响度超限总量" not in checkbox_texts
-    assert "判定方式:" not in label_texts
-    assert "参考曲线:" not in label_texts
-    assert "参考曲线 (SSTS)" not in combo_items
-
+    assert "特征响度超限总量" in checkbox_texts
+    assert "参考曲线" in label_texts
+    assert "参考曲线 (SSTS)" in combo_items
+    panel = dialog.panel
+    assert panel.show_specific_exceedance_box.isChecked()
+    assert panel.specific_exceedance_ref_combo.currentData() == "ref3"
+    assert panel.limit_metric_combo.count() == 3
     saved = dialog.get_default_config()
-    assert saved["display"]["summary_metrics"] == [
-        "steady_state_average_loudness",
-        "max_transient_loudness",
-    ]
+    assert "specific_loudness_summed_exceedance" in saved["display"]["summary_metrics"]
     assert saved["advanced"]["specific_loudness_exceedance_threshold_sone_per_bark"] == 1.25
     assert saved["advanced"]["specific_loudness_exceedance_ref_line"] == "ref3"
+    panel.specific_exceedance_mode_combo.setCurrentIndex(1)
+    assert not panel.specific_exceedance_threshold_spin.isHidden()
+    assert dialog.get_default_config()["advanced"]["specific_loudness_exceedance_ref_line"] == ""
+    panel.show_specific_exceedance_box.click()
+    assert "specific_loudness_summed_exceedance" not in dialog.get_default_config()["display"]["summary_metrics"]
     dialog.close()
+
+
+def test_profile_mode_follows_curve_or_exceedance(qapp):
+    name = "响度 (LOUD) 1"
+    metric = "specific_loudness_summed_exceedance"
+    config = {
+        "type": "LOUD",
+        "display": {"curves": ["loudness_time"], "summary_metrics": [metric]},
+        "advanced": {"specific_loudness_profile_mode": "max_loudness",
+                     "specific_loudness_exceedance_ref_line": "ref3"},
+    }
+    dialog = LoudnessConfigWindow(_ConfigManager({name: config}), name)
+    try:
+        panel = dialog.panel
+        mode = panel.specific_profile_mode_widget
+        assert not panel.show_specific_profile_box.isChecked()
+        assert panel.show_specific_exceedance_box.isChecked()
+        assert not mode.isHidden()
+        assert panel.specific_profile_mode_combo.currentData() == "max_loudness"
+        panel.specific_profile_mode_combo.setCurrentIndex(
+            panel.specific_profile_mode_combo.findData("steady_average"))
+        saved = dialog.get_default_config()
+        assert saved["advanced"]["specific_loudness_profile_mode"] == "steady_average"
+        assert "specific_loudness_profile" not in saved["display"]["curves"]
+        assert metric in saved["display"]["summary_metrics"]
+
+        panel.show_specific_profile_box.click()
+        assert not mode.isHidden()
+        panel.show_specific_exceedance_box.click()
+        assert not mode.isHidden()
+        panel.show_specific_profile_box.click()
+        assert mode.isHidden()
+        panel.show_specific_exceedance_box.click()
+        assert not mode.isHidden()
+        assert panel.specific_profile_mode_combo.currentData() == "steady_average"
+    finally:
+        dialog.close()
 
 
 def test_loudness_defaults_do_not_request_hidden_specific_contribution_metrics():
@@ -224,3 +267,52 @@ def test_loudness_legacy_fixed_limit_migrates_to_shared_threshold_config(qapp):
     assert saved["constant_lower_value"] == pytest.approx(1.5)
     assert saved["curve_limit_unit"] == "phon"
     dialog.close()
+
+
+@pytest.mark.parametrize("limit", [1.25, 1.23456789, 0.0000004, 1024])
+def test_legacy_fixed_limit_roundtrips_without_default_reference(qapp, limit):
+    key = "specific_loudness_exceedance_threshold_sone_per_bark"
+    config = {"advanced": {key: limit},
+              "display": {"summary_metrics": ["specific_loudness_summed_exceedance"]}}
+    for _ in range(2):
+        dialog = LoudnessConfigWindow(_ConfigManager({"LOUD": config}), "LOUD")
+        try:
+            assert dialog.panel.specific_exceedance_mode_combo.currentData() == "threshold"
+            assert dialog.panel.show_specific_exceedance_box.isChecked()
+            assert dialog.panel.specific_exceedance_threshold_spin.value() == limit
+            assert dialog.panel.validate_limits()
+            config = dialog.get_default_config()
+            assert config["advanced"][key] == limit
+            assert config["advanced"]["specific_loudness_exceedance_ref_line"] == ""
+        finally:
+            dialog.close()
+
+
+@pytest.mark.parametrize("limit", [1.23456789, "1.234567890"])
+def test_specific_limit_changes_only_when_edited(qapp, monkeypatch, limit):
+    key = "specific_loudness_exceedance_threshold_sone_per_bark"
+    ref_key = "specific_loudness_exceedance_ref_line"
+    config = {"advanced": {key: limit, ref_key: "ref3"},
+              "display": {"summary_metrics": ["specific_loudness_summed_exceedance"]}}
+    dialog = LoudnessConfigWindow(_ConfigManager({"LOUD": config}), "LOUD")
+    try:
+        panel = dialog.panel
+        assert dialog.get_default_config()["advanced"][key] == limit
+        panel.show_specific_exceedance_box.click()
+        assert dialog.get_default_config()["advanced"][key] == limit
+        panel.show_specific_exceedance_box.click()
+        mode = panel.specific_exceedance_mode_combo
+        mode.setCurrentIndex(mode.findData("threshold"))
+        QTest.keyClick(panel.specific_exceedance_threshold_spin, Qt.Key_Return)
+        assert dialog.get_default_config()["advanced"][key] == limit
+
+        monkeypatch.setattr("ui.ui_analysis_config.loudness_config_dialog.MessageBox.warning", lambda *args: None)
+        panel.specific_exceedance_threshold_spin.setValue(0)
+        assert not panel.validate_limits()
+        panel.specific_exceedance_threshold_spin.setValue(1.234568)
+        assert panel.validate_limits()
+        saved = dialog.get_default_config()["advanced"]
+        assert saved[key] == 1.234568
+        assert saved[ref_key] == ""
+    finally:
+        dialog.close()

@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 
 from base.ai.result_summary import AI_HEADER, pass_condition
+from base.analysis_artifact_names import SPECIFIC_LOUDNESS_HEADER
 from base.analysis_artifact_paths import sanitize_path_component
 from base.analysis_csv_exporter import (
     iter_curve_csv_table, loudness_summary_csv_row, sound_quality_summary_csv_row,
@@ -39,7 +40,12 @@ def save_instance_artifacts(task, instance, result):
     if instance.analysis_type == "AI":
         return [_save_artifact("ai_summary_csv", _write_ai_summary, task, instance, result)]
     if instance.analysis_type in SUMMARY_ARTIFACTS or instance.analysis_type in {"FFT", "FBA"}:
-        return [_save_artifact("curve_csv", save_curve, task, instance, result)]
+        artifacts = [_save_artifact("curve_csv", save_curve, task, instance, result)]
+        if instance.analysis_type == "LOUD":
+            display = instance.parameters.get("display") or {}
+            if "specific_loudness_profile" in (display.get("curves") or []):
+                artifacts.append(_save_artifact("specific_loudness_csv", _write_profile, task, instance, result))
+        return artifacts
     return []
 
 
@@ -146,6 +152,19 @@ def save_curve(task, instance, result):
     suffix = f"{y_name}时间曲线" if instance.analysis_type in SOUND_QUALITY_ANALYSES else "曲线"
     path = _csv_path(task, instance, suffix)
     write_csv_atomic(path, header, rows)
+    return str(path)
+
+
+def _write_profile(task, instance, result):
+    curves = result["display_payload"]["loudness_display"]["curves"]
+    profile = next((curve for curve in curves if curve["key"] == "specific_loudness_profile"), None)
+    if profile is None or not len(profile["x"]):
+        raise ValueError("未生成特征响度曲线")
+    path = _csv_path(task, instance, "特征响度曲线")
+    empty = [""] * len(profile["x"])
+    rows = zip(profile["x"], profile["y"], profile.get("reference", empty),
+               profile.get("contributions_csones", empty), strict=True)
+    write_csv_atomic(path, SPECIFIC_LOUDNESS_HEADER, rows)
     return str(path)
 
 

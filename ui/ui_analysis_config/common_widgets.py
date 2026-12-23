@@ -487,6 +487,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         group_key: str,
         *,
         title: str | None = None,
+        nav_title: str | None = None,
         description: str | None = None,
         widget: QWidget | None = None,
         layout: QVBoxLayout | QHBoxLayout | None = None,
@@ -495,7 +496,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
             raise ValueError(f"Semantic section already exists: {group_key}")
 
         section_title = title or tr(SEMANTIC_GROUP_TITLES.get(group_key, str(group_key)))
-        nav_button = PushButton(section_title)
+        nav_button = PushButton(nav_title if english_ui() and nav_title else section_title)
         nav_button.setObjectName("semanticNavButton")
         nav_button.setCheckable(True)
         nav_button.setFlat(True)
@@ -969,6 +970,8 @@ class MultiChannelSelectorWidget(QWidget):
         self.channel_grid.setContentsMargins(0, 0, 0, 0)
         self.channel_grid.setHorizontalSpacing(18)
         self.channel_grid.setVerticalSpacing(6)
+        label = Label(tr("多通道:") if english_ui() else tr("通道:"))
+        self.channel_grid.addWidget(label, 0, 0, Qt.AlignVCenter)
         for index, channel in enumerate(self.available_channels):
             checkbox = CheckBox(f"In{channel + 1}", self)
             checkbox.setChecked(channel in selected)
@@ -977,11 +980,10 @@ class MultiChannelSelectorWidget(QWidget):
             self.channel_grid.addWidget(
                 checkbox,
                 index // self.CHANNELS_PER_ROW,
-                index % self.CHANNELS_PER_ROW,
+                1 + index % self.CHANNELS_PER_ROW,
             )
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(Label(tr('通道:')), 0, Qt.AlignTop)
         layout.addLayout(self.channel_grid)
         layout.addStretch()
         self.setToolTip(tr('各通道共用参数和阈值；至少选择一个通道。'))

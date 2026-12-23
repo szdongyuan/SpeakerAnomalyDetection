@@ -96,8 +96,10 @@ def test_spec_native_nonuniform_bins_colorbar_and_log_dc(qt_app, real_results):
     image, = content.images
     assert not image._uniform
     assert image.image.height() == len(data['y']) - 1
-    assert len(content.colorbars) == 1
-    assert content.colorbars[0].axis.labelText == panel.value_unit
+    bar, = content.colorbars
+    assert bar.axis.labelText == 'dB'
+    assert '20 µPa' in bar.toolTip()
+    assert '变换幅度' in bar.toolTip()
     assert content.plots[0].plotItem.getAxis('left').scale == .001
     np.testing.assert_array_equal(data['z'], original)
     content.dispose()

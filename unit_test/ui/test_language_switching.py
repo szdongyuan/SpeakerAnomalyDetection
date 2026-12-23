@@ -110,6 +110,94 @@ def test_english_signal_choices_keep_config_codes(language):
     assert project["stations"][0]["station_name"] == "工位1"
 
 
+@pytest.mark.parametrize("locale,family,pixels", [("en_US", "Segoe UI", 14), ("zh_CN", "SimSun", 16)])
+def test_product_controls_share_localized_font(language, locale, family, pixels):
+    from PyQt5.QtWidgets import QComboBox
+    from base.product_test.config_model import default_project, execution_settings
+    from base.recording_device_state import RecordingDeviceState
+    from ui.product_test.condition_editor import StationSelection
+    from ui.product_test.execution_settings_dialog import ExecutionSettingsDialog
+    from ui.product_test.station_editor import StationEditor
+
+    language(locale)
+    project = default_project()
+    editor = StationEditor(lambda: RecordingDeviceState.from_device(None))
+    editor.set_project(project)
+    signal, hardware = [editor.table.cellWidget(0, col).findChild(QComboBox) for col in (2, 3)]
+    selection = StationSelection(project["stations"], project["conditions"][0])
+    settings = ExecutionSettingsDialog(execution_settings(project))
+    for control in (signal, hardware, hardware.view(), selection.select_all, settings.gap):
+        control.ensurePolished()
+        assert (control.font().family(), control.font().pixelSize()) == (family, pixels)
+
+
+@pytest.mark.parametrize("locale,caption", [("en_US", "Channels:"), ("zh_CN", "通道:")])
+def test_channel_caption_aligns_with_first_row(language, locale, caption):
+    from ui.ui_analysis_config.common_widgets import ChannelSelectorWidget, MultiChannelSelectorWidget
+
+    language(locale)
+    single = ChannelSelectorWidget({}, [0, 1])
+    assert single.findChild(QLabel).text() == ("Channel:" if locale == "en_US" else "通道:")
+    widget = MultiChannelSelectorWidget({}, list(range(9)))
+    widget.adjustSize()
+    widget.layout().activate()
+    label = widget.findChild(QLabel)
+    first, ninth = (widget.channel_checkboxes[i].geometry() for i in (0, 8))
+    assert label.text() == caption
+    assert abs(label.geometry().center().y() - first.center().y()) <= 1
+    assert first.left() == ninth.left() and first.bottom() < ninth.top()
+
+
+def test_english_loudness_queue_dialog_translates_only_builtin_names(language, monkeypatch):
+    from types import SimpleNamespace
+    from ui.operation_sequence import OptionList
+    from ui.ui_analysis_config.loudness_config_dialog import LoudnessConfigWindow
+
+    language("en_US")
+    queue = OptionList(None, None, mic_channels=[0, 1])
+    names = ["响度 (LOUD) 1", "客户响度"]
+    queue.config = [SimpleNamespace(
+        name="record", mode="RECORD_ONLY", analysis_channel_basis="wav", display_sequence=names,
+        analysis_list={name: {"type": "LOUD"} for name in names},
+    )]
+    queue.wav_channels = [0, 1]
+    titles = []
+
+    def inspect(dialog):
+        titles.append(dialog.windowTitle())
+        assert [label.text() for label in dialog.findChildren(QLabel, "semanticSectionTitle")] == [
+            "Input", "Algorithm Parameters", "Display Settings", "Judgment Thresholds",
+        ]
+        assert [button.text() for button in dialog._semantic_nav_buttons.values()] == [
+            "Input", "Algorithm", "Display", "Limits",
+        ]
+        return dialog.Rejected
+
+    monkeypatch.setattr(LoudnessConfigWindow, "exec_", inspect)
+    for name in names:
+        queue.show_dialog(name)
+    assert titles == ["Loudness (LOUD) 1", "客户响度"]
+    assert list(queue.config[0].analysis_list) == names
+
+
+def test_hardware_selector_localizes_missing_device_and_status(language):
+    from PyQt5.QtWidgets import QComboBox
+    from base.product_test.config_model import default_project
+    from base.recording_device_state import RecordingDeviceState
+    from ui.product_test.station_editor import StationEditor
+
+    language("en_US")
+    state = RecordingDeviceState("vkinging:unit", "", "ready", (0,))
+    editor = StationEditor(lambda: state)
+    editor.set_project(default_project())
+    hardware = editor.table.cellWidget(0, 3).findChild(QComboBox)
+    assert hardware.itemText(1) == "Unnamed device / Input 1"
+    assert "device_name" not in hardware.itemData(1)
+    state = RecordingDeviceState.from_device({"name": "USB", "hostapi_name": "Test", "available": False})
+    editor.refresh_hardware_state()
+    assert editor.current_device_label.toolTip() == "Device unavailable. Check the connection."
+
+
 def test_queue_delegate_translates_without_changing_keys(language):
     from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QStandardItem, QStandardItemModel
@@ -284,8 +372,18 @@ def test_english_station_result_preserves_raw_state_and_user_name(language):
     header.deleteLater()
 
 
-def test_english_loudness_narrow_form_can_scroll_horizontally(language, qt_app):
+def test_english_loudness_narrow_form_can_scroll_horizontally(language, qt_app, request):
+    from pathlib import Path
+    from PyQt5.QtGui import QFontDatabase
     from ui.ui_analysis_config.loudness_config_dialog import LoudnessConfigWindow
+
+    # Windows offscreen Qt can start with an empty font database and measure every glyph as a square.
+    font_path = Path("C:/Windows/Fonts/segoeui.ttf")
+    if not QFontDatabase().families() and font_path.is_file():
+        font_id = QFontDatabase.addApplicationFont(str(font_path))
+        assert font_id >= 0
+        request.addfinalizer(lambda: QFontDatabase.removeApplicationFont(font_id))
+
     class Config:
         def load_config(self):
             return {}

@@ -1,5 +1,6 @@
 """Fixed-width horizontally scrolling station selector."""
 from ui.appearance.typography import stylesheet
+from ui.i18n import tr
 from PyQt5.QtCore import QEvent, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtWidgets import QWidget, QScrollArea, QPushButton, QLineEdit, QHBoxLayout, QStyle
 class _PortSelectorBar(QWidget):
@@ -142,7 +143,7 @@ class _PortSelectorBar(QWidget):
         index = self._editing_index
         if index < 0:
             return
-        name = self._name_editor.text().strip() or f"新端口{index + 1}"
+        name = self._name_editor.text().strip() or tr("新端口{number}").format(number=index + 1)
         self._editing_index = -1
         self._name_editor.hide()
         self.tabTextEdited.emit(index, name)

@@ -1,4 +1,6 @@
 import copy
+import math
+from decimal import Decimal
 from typing import List, Optional
 
 from PyQt5.QtGui import QIcon
@@ -20,6 +22,7 @@ from consts.acoustic_analysis.specific_consts.loudness_consts import (
     LOUDNESS_DEFAULT_STATIONARY_HOP_DURATION_S,
     LOUDNESS_DEFAULT_STATIONARY_OVERLAP_PERCENT,
 )
+from consts.acoustic_analysis.specific_consts.loudness_reference_consts import SSTS_SPECIFIC_LOUDNESS_REF_LINES
 from consts.running_consts import DEFAULT_DIR
 
 _DEFAULT_FRAME_S = LOUDNESS_DEFAULT_STATIONARY_FRAME_DURATION_S
@@ -228,6 +231,7 @@ class LoudnessConfigPanel(QWidget):
             )
             metric_layout.addWidget(self.show_steady_avg_box)
             metric_layout.addWidget(self.show_max_transient_box)
+            self._add_exceedance_controls(metric_layout, summary_metrics, advanced_cfg)
         metric_group.setLayout(metric_layout)
 
         graph_group = GroupBox(tr('图形'))
@@ -262,7 +266,7 @@ class LoudnessConfigPanel(QWidget):
         )
         self.show_specific_box.setChecked(bool(advanced_cfg.get("show_specific_loudness_heatmap", False)))
         self.show_specific_profile_box = CheckBox(tr("特征响度曲线 N'(z)"))
-        self.show_specific_profile_box.setToolTip(tr('显示一条 Bark 轴特征响度曲线，单位 sone/Bark。'))
+        self.show_specific_profile_box.setToolTip(tr('显示并保存 Bark 轴特征响度曲线，单位 sone/Bark。'))
         self.show_specific_profile_box.setChecked("specific_loudness_profile" in (display_cfg.get("curves", []) or []))
         self.specific_profile_mode_widget = QWidget(self)
         profile_mode_layout = QHBoxLayout()
@@ -281,10 +285,10 @@ class LoudnessConfigPanel(QWidget):
         profile_mode_layout.addWidget(self.specific_profile_mode_combo)
         profile_mode_layout.addStretch(1)
         self.specific_profile_mode_widget.setLayout(profile_mode_layout)
-        self.show_specific_profile_box.toggled.connect(
-            lambda checked: self._set_visible_and_refresh(self.specific_profile_mode_widget, checked)
-        )
-        self.specific_profile_mode_widget.setVisible(self.show_specific_profile_box.isChecked())
+        self.show_specific_profile_box.toggled.connect(self._sync_profile_mode_visibility)
+        if not self.comparison_only:
+            self.show_specific_exceedance_box.toggled.connect(self._sync_profile_mode_visibility)
+        self._sync_profile_mode_visibility()
         self.specific_colormap_widget = QWidget(self)
         specific_colormap_layout = QHBoxLayout()
         specific_colormap_layout.setContentsMargins(0, 0, 0, 0)
@@ -319,6 +323,82 @@ class LoudnessConfigPanel(QWidget):
 
         group.setLayout(layout)
         return group
+
+    def _sync_profile_mode_visibility(self):
+        visible = self.show_specific_profile_box.isChecked() or (
+            not self.comparison_only and self.show_specific_exceedance_box.isChecked()
+        )
+        self._set_visible_and_refresh(self.specific_profile_mode_widget, visible)
+
+    def _add_exceedance_controls(self, layout, metrics, advanced):
+        self.show_specific_exceedance_box = CheckBox(tr("特征响度超限总量"))
+        self.show_specific_exceedance_box.setToolTip(tr("计算并保存超限总量（cSones），不参与 OK/NG 判定。"))
+        self.show_specific_exceedance_box.setChecked(any(key in metrics for key in (
+            "specific_loudness_summed_exceedance", "specific_loudness_exceedance")))
+        layout.addWidget(self.show_specific_exceedance_box)
+
+        self.specific_exceedance_options = QWidget()
+        options = QVBoxLayout(self.specific_exceedance_options)
+        options.setContentsMargins(16, 0, 0, 0)
+        mode = self.specific_exceedance_mode_combo = ComboBox()
+        mode.addItem(tr("参考曲线 (SSTS)"), "ref_line")
+        mode.addItem(tr("固定限值 T"), "threshold")
+        reference = self.specific_exceedance_ref_combo = ComboBox()
+        for key in SSTS_SPECIFIC_LOUDNESS_REF_LINES:
+            reference.addItem(f"Ref {key[-1]}", key)
+        selected = str(advanced.get("specific_loudness_exceedance_ref_line") or "").lower()
+        reference.setCurrentIndex(max(0, reference.findData(selected)))
+        mode.setCurrentIndex(0 if selected in SSTS_SPECIFIC_LOUDNESS_REF_LINES else 1)
+        threshold = self.specific_exceedance_threshold_spin = DoubleSpinBox()
+        self._original_specific_limit = advanced.get("specific_loudness_exceedance_threshold_sone_per_bark", 0.0)
+        value = float(self._original_specific_limit or 0)
+        if not math.isfinite(value):
+            value = self._original_specific_limit = 0.0
+        # Expand only as needed to display an existing limit without rounding or clipping it.
+        threshold.setDecimals(max(6, -Decimal(str(value)).as_tuple().exponent))
+        threshold.setRange(0, max(1000, value))
+        threshold.setSingleStep(.01)
+        threshold.setValue(value)
+        self._initial_specific_limit_value = threshold.value()
+        self.reference_label = Label(tr("参考曲线"))
+        self.threshold_label = Label(tr("固定限值 (sone/Bark)"))
+        for label, editor in ((Label(tr("限值方式")), mode), (self.reference_label, reference),
+                              (self.threshold_label, threshold)):
+            row = QHBoxLayout()
+            row.addWidget(label)
+            editor.setMinimumWidth(165)
+            row.addWidget(editor)
+            row.addStretch()
+            options.addLayout(row)
+        layout.addWidget(self.specific_exceedance_options)
+        self.show_specific_exceedance_box.toggled.connect(self._sync_exceedance_controls)
+        mode.currentIndexChanged.connect(self._sync_exceedance_controls)
+        self._sync_exceedance_controls()
+
+    def _specific_limit_value(self):
+        # Return can emit valueChanged even when the user hasn't edited the number.
+        value = self.specific_exceedance_threshold_spin.value()
+        return self._original_specific_limit if value == self._initial_specific_limit_value else value
+
+    def _sync_exceedance_controls(self, *_):
+        use_reference = self.specific_exceedance_mode_combo.currentData() == "ref_line"
+        self.reference_label.setVisible(use_reference)
+        self.specific_exceedance_ref_combo.setVisible(use_reference)
+        self.threshold_label.setVisible(not use_reference)
+        self.specific_exceedance_threshold_spin.setVisible(not use_reference)
+        self._set_visible_and_refresh(self.specific_exceedance_options, self.show_specific_exceedance_box.isChecked())
+
+    def _exceedance_config(self, advanced):
+        if self.comparison_only:
+            return {key: advanced[key] for key in (
+                "specific_loudness_exceedance_threshold_sone_per_bark",
+                "specific_loudness_exceedance_ref_line") if key in advanced}
+        use_reference = self.specific_exceedance_mode_combo.currentData() == "ref_line"
+        return {
+            "specific_loudness_exceedance_ref_line": (
+                self.specific_exceedance_ref_combo.currentData() if use_reference else ""),
+            "specific_loudness_exceedance_threshold_sone_per_bark": self._specific_limit_value(),
+        }
 
     def _create_limit_group(self):
         group = QWidget()
@@ -488,6 +568,11 @@ class LoudnessConfigPanel(QWidget):
         }
 
     def validate_limits(self):
+        if (not self.comparison_only and self.show_specific_exceedance_box.isChecked()
+                and self.specific_exceedance_mode_combo.currentData() == "threshold"
+                and float(self._specific_limit_value() or 0) <= 0):
+            MessageBox.warning(self, tr("提示"), tr("特征响度固定限值必须大于 0。"))
+            return False
         if not self.limit_checked_box.isChecked():
             return True
         if str(self.limit_metric_combo.currentData() or "curve_y") == "curve_y":
@@ -547,6 +632,8 @@ class LoudnessConfigPanel(QWidget):
                 summary_metrics.append("steady_state_average_loudness")
             if self.show_max_transient_box.isChecked():
                 summary_metrics.append("max_transient_loudness")
+            if self.show_specific_exceedance_box.isChecked():
+                summary_metrics.append("specific_loudness_summed_exceedance")
 
         curves = ["loudness_time"] if self.show_curve_box.isChecked() else []
         if not self.comparison_only and self.show_specific_profile_box.isChecked():
@@ -583,12 +670,7 @@ class LoudnessConfigPanel(QWidget):
                     if not self.comparison_only
                     else str(advanced_cfg.get("specific_loudness_profile_mode", "steady_average") or "steady_average")
                 ),
-                "specific_loudness_exceedance_threshold_sone_per_bark": float(
-                    advanced_cfg.get("specific_loudness_exceedance_threshold_sone_per_bark", 0.0) or 0.0
-                ),
-                "specific_loudness_exceedance_ref_line": str(
-                    advanced_cfg.get("specific_loudness_exceedance_ref_line", "") or ""
-                ),
+                **self._exceedance_config(advanced_cfg),
                 "output_time_resolution_ms": self._positive_float_or_default(
                     advanced_cfg.get("output_time_resolution_ms", _DEFAULT_OUTPUT_TIME_RESOLUTION_MS),
                     _DEFAULT_OUTPUT_TIME_RESOLUTION_MS,
@@ -755,6 +837,14 @@ class LoudnessConfigWindow(SemanticAnalysisConfigDialogBase):
             else:
                 merged[key] = copy.deepcopy(value)
 
+        # Older fixed-limit configs omitted the reference key. The new-item
+        # default Ref 1 would otherwise take precedence over their saved T.
+        advanced = source.get("advanced") or {}
+        if ("specific_loudness_exceedance_ref_line" not in advanced
+                and LoudnessConfigPanel._positive_float_or_default(
+                    advanced.get("specific_loudness_exceedance_threshold_sone_per_bark"), 0.0)):
+            merged["advanced"]["specific_loudness_exceedance_ref_line"] = ""
+
         legacy_upper_enabled = source.get(
             "curve_upper_enabled",
             source.get("mean_upper_enabled", source.get("nmax_upper_enabled", True)),
@@ -833,14 +923,17 @@ class LoudnessConfigWindow(SemanticAnalysisConfigDialogBase):
             self.add_semantic_section("input", title=tr('输入参数'), widget=self.channel_selector)
 
         self.panel = LoudnessConfigPanel(self.load_config, comparison_only=False, parent=self)
-        self.add_semantic_section("compute", title="算法参数", widget=self.panel.algorithm_group)
-        self.add_semantic_section("display", title="显示设置", widget=self.panel.output_group)
+        self.add_semantic_section("compute", title=tr("算法参数"), nav_title=tr("算法"),
+                                  widget=self.panel.algorithm_group)
+        self.add_semantic_section("display", title=tr("显示设置"), nav_title=tr("显示参数"),
+                                  widget=self.panel.output_group)
         style = self.enable_curve_color_config(self.load_config, per_channel=True)
         self.panel.curve_threshold_widget.bind_curve_color_widget(style)
         self.panel.show_threshold_lines_box.hide()
         self.panel.show_threshold_lines_box.deleteLater()
         self.panel.show_threshold_lines_box = style.show_threshold_lines_box
-        self.add_semantic_section("judgment", title="判定阈值", widget=self.panel.limit_group)
+        self.add_semantic_section("judgment", title=tr("判定阈值"), nav_title=tr("阈值"),
+                                  widget=self.panel.limit_group)
 
     def get_default_config(self):
         config = self.panel.get_default_config()
