@@ -445,7 +445,6 @@ class MainWindow(QMainWindow):
         self._workbench_archive_close_state = "new"
         self._workbench_archive_close_check.connect(self._finish_workbench_archive_close_check, Qt.QueuedConnection)
         self._workbench_archive_bridge.idle.connect(self._resume_close_after_workbench_archive)
-        self._workbench_archive_bridge.csv_failed.connect(self._report_recording_write_error, Qt.QueuedConnection)
 
         def set_button_state(enabled, detail, busy=False):
             sequence.set_workbench_recording_state(enabled, detail, busy)
