@@ -107,7 +107,16 @@ def test_four_stations_two_conditions_real_wavs(real_payload):
             assert result["execution_status"] == "分析完成"
             assert result["station_id"] == task["station_id"]
             assert result["condition_id"] == task["condition_id"]
-            for channel, item in enumerate(result["instance_results"]):
+            items = result["instance_results"]
+            assert len(items) == 2
+            summary_path, = {item["artifacts"][0]["path"] for item in items}
+            paths.add(summary_path)
+            with open(summary_path, encoding="utf-8-sig", newline="") as stream:
+                summary = list(csv.DictReader(stream))
+            assert [row["通道"] for row in summary] == ["CH1", "CH2"]
+            assert list(summary[0]) == ["通道", "总体声压级dB(Z)", "下限dB(Z)", "上限dB(Z)", "判定结果"]
+            assert Path(summary_path).parent.name == Path(task["wav_path"]).stem
+            for channel, item in enumerate(items):
                 expected = 20 * np.log10((number + 1) * 0.02 * (channel + 1) / np.sqrt(2) / 20e-6)
                 assert item["metrics"]["overall_spl"] == pytest.approx(expected, abs=0.001)
                 artifact, curve_artifact = item["artifacts"]
@@ -116,15 +125,11 @@ def test_four_stations_two_conditions_real_wavs(real_payload):
                 with open(curve_artifact["path"], encoding="utf-8-sig", newline="") as stream:
                     assert len(list(csv.DictReader(stream))) == len(item["display_payload"]["x"])
                 assert artifact["status"] == "saved"
-                paths.add(artifact["path"])
-                with open(artifact["path"], encoding="utf-8-sig", newline="") as stream:
-                    row, = csv.DictReader(stream)
-                assert len(row) == 4
-                assert float(row["总体声压级dB"]) == pytest.approx(expected, abs=0.001)
-                assert Path(artifact["path"]).parent.name == Path(task["wav_path"]).stem
+                assert float(summary[channel]["总体声压级dB(Z)"]) == pytest.approx(expected, abs=0.001)
+                assert f"_CH{channel + 1}_" in Path(curve_artifact["path"]).name
             assert service.station_states[task["station_id"]]["pid"] == pids[task["station_id"]]
-        assert len(paths) == 16
-        assert len(list(Path(real_payload["tasks"][0]["analysis_result_directory"]).rglob("*.csv"))) == 32
+        assert len(paths) == 8
+        assert len(list(Path(real_payload["tasks"][0]["analysis_result_directory"]).rglob("*.csv"))) == 24
         for station in ids:
             started = [e["task_id"] for e in events
                        if e["event_type"] == "task_started" and e["station_id"] == station]
@@ -135,7 +140,7 @@ def test_four_stations_two_conditions_real_wavs(real_payload):
     assert service.closed
     assert not set(pids.values()) & {p.pid for p in multiprocessing.active_children()}
     print(f"Multi-station WAV verification: pids={list(pids.values())}, "
-          "tasks=8, WAV=3s/44100Hz/2ch/PCM24, SPL results=16, CSV=32, closed=True")
+          "tasks=8, WAV=3s/44100Hz/2ch/PCM24, SPL results=16, CSV=24, closed=True")
 
 
 def controlled_worker(connection, station_id, generation):

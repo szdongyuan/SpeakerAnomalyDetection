@@ -1,15 +1,18 @@
-from datetime import datetime
 import csv
+from datetime import datetime
+import math
 from pathlib import Path
+
+import numpy as np
 import pytest
+
 from base.analysis_artifact_paths import AnalysisStorageContext
-from base.analysis_csv_exporter import export_item_csvs
+from base.analysis_csv_exporter import export_item_csvs, iter_curve_csv_table
+from base.csv_writer import write_csv_atomic
 from base.spl_csv_schema import resolve_overall_spl_csv_columns
 
 
 def test_streamed_arrays_preserve_interpolation_and_empty_values():
-    import numpy as np
-    from base.analysis_csv_exporter import iter_curve_csv_table
     outputs = [
         {"raw_channel": 0, "csv_curve": {"x": np.array([0., 1., 2.]),
          "y": np.array([1., np.nan, np.inf]), "lower": np.array([0., 0., 0.])}},
@@ -21,8 +24,35 @@ def test_streamed_arrays_preserve_interpolation_and_empty_values():
     assert name == "test" and len(header) == 5
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_curve_csv_preserves_precision_and_empty_cells_across_blocks(dtype):
+    x = np.arange(16387, dtype=dtype) / 44100
+    y = np.linspace(-1.25, 7.5, 2 * len(x), dtype=dtype)[::2]
+    y[8190:8195] = [-0.0, np.nan, np.inf, -np.inf, 1e-24]
+    y[-1] = np.finfo(dtype).max
+    lower = np.full(len(x), -3.12345678956)
+    upper = [None, True, "invalid", "1.23456789055"] + [9] * (len(x) - 4)
+    output = {"raw_channel": 0, "csv_curve": dict(x=x, y=y, lower=lower, upper=upper)}
+    _, _, rows = iter_curve_csv_table("curve", "t", "y", [output], {})
+
+    for i, row in zip(range(len(x)), rows, strict=True):
+        expected_y = f"{float(y[i]):.10g}" if math.isfinite(y[i]) else ""
+        expected_upper = ("", "", "", "1.234567891")[i] if i < 4 else "9"
+        assert row == (f"{float(x[i]):.10g}", expected_y, "-3.12345679", expected_upper)
+
+
+def test_short_curve_limit_cannot_publish_a_truncated_csv(tmp_path):
+    path = tmp_path / "curve.csv"
+    path.write_bytes(b"original")
+    output = {"raw_channel": 0, "csv_curve": {"x": [0, 1], "y": [2, 3], "upper": [4]}}
+    _, header, rows = iter_curve_csv_table("curve", "t", "y", [output], {})
+    with pytest.raises(ValueError):
+        write_csv_atomic(path, header, rows)
+    assert path.read_bytes() == b"original"
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_row_iteration_failure_keeps_original_file_and_cleans_temporary(tmp_path):
-    from base.csv_writer import write_csv_atomic
     path = tmp_path / "curve.csv"
     path.write_bytes(b"original")
 

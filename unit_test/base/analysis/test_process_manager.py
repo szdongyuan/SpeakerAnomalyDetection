@@ -60,6 +60,15 @@ def task(tmp_path):
     )
 
 
+def read_stereo_spl_summary(items):
+    path, = {item["artifacts"][0]["path"] for item in items}
+    with open(path, encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["通道"] for row in rows] == ["CH1", "CH2"]
+    assert list(rows[0]) == ["通道", "总体声压级dB(Z)", "下限dB(Z)", "上限dB(Z)", "判定结果"]
+    return rows
+
+
 def test_compute_only_then_persisting_task_reuses_real_worker_and_closes(task, tmp_path):
     from base.wav_calibration_metadata import append_wav_calibration_metadata
 
@@ -95,19 +104,20 @@ def test_compute_only_then_persisting_task_reuses_real_worker_and_closes(task, t
         saved, _ = wait_result(manager, saving.task_id)
         assert saved["execution_status"] == "分析完成", saved
         assert manager.pid == pid and manager.state == "ready"
-        for expected, item in zip(computed["instance_results"], saved["instance_results"]):
+        summary = read_stereo_spl_summary(saved["instance_results"])
+        for expected, item, row in zip(
+            computed["instance_results"], saved["instance_results"], summary, strict=True
+        ):
             assert item["metrics"] == expected["metrics"]
             assert item["display_payload"] == expected["display_payload"]
             overall, curve = item["artifacts"]
             assert all(a["status"] == "saved" and Path(a["path"]).is_file()
                        for a in (overall, curve))
-            with open(overall["path"], encoding="utf-8-sig", newline="") as stream:
-                row, = csv.DictReader(stream)
-            assert float(row["总体声压级dB"]) == pytest.approx(item["metrics"]["overall_spl"])
+            assert float(row["总体声压级dB(Z)"]) == pytest.approx(item["metrics"]["overall_spl"])
             with open(curve["path"], encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream))
             assert len(rows) == len(item["display_payload"]["x"])
-        assert len(list(Path(task.analysis_result_directory).rglob("*.csv"))) == 4
+        assert len(list(Path(task.analysis_result_directory).rglob("*.csv"))) == 3
     finally:
         started = time.monotonic()
         manager.close(timeout=5, terminate_timeout=2)
@@ -117,7 +127,7 @@ def test_compute_only_then_persisting_task_reuses_real_worker_and_closes(task, t
     assert pid not in {child.pid for child in multiprocessing.active_children()}
     assert f"analysis-io-{pid}" not in {thread.name for thread in threading.enumerate()}
     print(f"Compute-only resident verification: pid={pid}, same_pid=True, "
-          f"readonly_csv=0, persisted_csv=4, calibration=wav, close_s={close_seconds:.4f}, closed=True")
+          f"readonly_csv=0, persisted_csv=3, calibration=wav, close_s={close_seconds:.4f}, closed=True")
 
 
 def test_real_wavs_reuse_pid_keep_order_and_save_per_channel(task):
@@ -149,6 +159,8 @@ def test_real_wavs_reuse_pid_keep_order_and_save_per_channel(task):
             assert result["condition_id"] == current.condition_id
             assert result["execution_status"] == "分析完成"
             assert manager.pid == pid and manager.state == "ready"
+            summary = read_stereo_spl_summary(result["instance_results"])
+            assert len(result["instance_results"]) == 2
             for index, item in enumerate(result["instance_results"]):
                 expected = 20 * np.log10(0.2 * scales[number] * (index + 1) / np.sqrt(2) / 20e-6)
                 assert item["metrics"]["overall_spl"] == pytest.approx(expected, abs=1e-4)
@@ -159,13 +171,10 @@ def test_real_wavs_reuse_pid_keep_order_and_save_per_channel(task):
                 with open(curve_artifact["path"], encoding="utf-8-sig", newline="") as stream:
                     assert len(list(csv.DictReader(stream))) == len(item["display_payload"]["x"])
                 assert artifact["status"] == "saved"
-                with open(artifact["path"], encoding="utf-8-sig", newline="") as stream:
-                    row, = csv.DictReader(stream)
-                assert len(row) == 4
-                assert float(row["总体声压级dB"]) == pytest.approx(expected, abs=1e-4)
-                assert f"_CH{index + 1}_" in Path(artifact["path"]).name
+                assert float(summary[index]["总体声压级dB(Z)"]) == pytest.approx(expected, abs=1e-4)
+                assert f"_CH{index + 1}_" in Path(curve_artifact["path"]).name
         assert observed == [t.task_id for t in tasks]
-        assert len(list(Path(task.analysis_result_directory).rglob("*.csv"))) == 12
+        assert len(list(Path(task.analysis_result_directory).rglob("*.csv"))) == 9
     finally:
         closing = manager.close()
     assert manager.closed and manager.pid is None
@@ -174,7 +183,7 @@ def test_real_wavs_reuse_pid_keep_order_and_save_per_channel(task):
     assert pid not in {child.pid for child in multiprocessing.active_children()}
     assert f"analysis-io-{pid}" not in {thread.name for thread in threading.enumerate()}
     print(f"Resident WAV verification: pid={pid}, WAV=3x3s/44100Hz/2ch/PCM24, "
-          f"startup_s={startup:.4f}, task_round_trip_s={durations}, csv_count=12, closed=True")
+          f"startup_s={startup:.4f}, task_round_trip_s={durations}, csv_count=9, closed=True")
 
 
 def test_broken_wav_does_not_kill_worker_and_snapshot_is_owned(task):
