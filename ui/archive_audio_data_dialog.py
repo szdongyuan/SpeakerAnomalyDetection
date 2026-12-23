@@ -494,6 +494,10 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
         screen = self.screen().availableGeometry()
         self.resize(min(1300, screen.width() - 40), min(520, screen.height() - 60))
 
+    def show_test_interlock_notice(self):
+        notice = QLabel(tr("请先关闭音频数据管理窗口，再启动测试。"), self)
+        self.layout().insertWidget(0, notice)
+
     def mousePressEvent(self, a0):
         print(self.size())
 

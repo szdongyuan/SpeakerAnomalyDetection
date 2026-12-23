@@ -86,6 +86,10 @@ class TcpServiceDialog(QDialog):
         self.stop_button.setEnabled(False)
         self.status.setText(tr('未启动'))
 
+    @property
+    def has_connected_client(self):
+        return bool(self._clients)
+
     def set_plc_controller(self, controller):
         self._plc_controller = controller
 

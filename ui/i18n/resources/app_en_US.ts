@@ -7326,6 +7326,11 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <location filename="../../archive_audio_data_dialog.py" line="980" />
     </message>
     <message>
+      <source>请先关闭音频数据管理窗口，再启动测试。</source>
+      <translation>Close Audio Data Management before starting a test.</translation>
+      <location filename="../../archive_audio_data_dialog.py" line="497" />
+    </message>
+    <message>
       <source>打开期间无法启动测试，是否继续？</source>
       <translation>Testing is unavailable while this window is open. Continue?</translation>
       <location filename="../../archive_audio_data_dialog.py" line="115" />
