@@ -1204,11 +1204,13 @@ class MainWindow(QMainWindow):
             return
         controller = getattr(self, "workbench_controller", None)
         incomplete = controller is not None and controller.has_unfinished_round
-        if not confirm_audio_manager_open(self, incomplete):
-            return
-        # PLC starts remain available while the operator decides.
-        if not self._refresh_audio_manager_action():
-            return
+        sequence = getattr(self, "sequence_window", None)
+        if incomplete or (sequence is not None and sequence.toolsbar.tcp_dialog.has_connected_client):
+            if not confirm_audio_manager_open(self, incomplete):
+                return
+            # PLC starts remain available while the operator decides.
+            if not self._refresh_audio_manager_action():
+                return
         self._audio_manager_open = True
         try:
             # TCP checks the button before clicking. Disable it before dialog
@@ -1241,6 +1243,7 @@ class MainWindow(QMainWindow):
             raw_audio_csv_service=self.raw_audio_csv_service,
             recording_service=self.recording_bridge.service,
             **guards)
+        dlg.show_test_interlock_notice()
         if bridge is None:
             dlg.exec()
             return
