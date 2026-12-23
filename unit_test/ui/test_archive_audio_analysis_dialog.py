@@ -5,7 +5,9 @@ from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np
 import pytest
+import soundfile as sf
 from PyQt5.QtCore import QPoint, QPointF, QTimer, Qt
 from PyQt5.QtGui import QColor, QImage, QWheelEvent
 from PyQt5.QtTest import QTest
@@ -13,6 +15,8 @@ from PyQt5.QtWidgets import QApplication, QLabel, QWidget
 
 from ui.archive_audio_analysis_dialog import ArchiveAudioAnalysisDialog
 from base.audio_analysis_result_source import SavedScalar
+from base.wav_calibration_metadata import append_owned_recording_calibration_metadata_result
+from unit_test.base.vkinging_fakes import wav_metadata
 from ui import audio_analysis_result_loader as loading
 from unit_test.base.test_audio_analysis_result_source import recording, write_csv
 from unit_test.ui.test_language_switching import language
@@ -99,6 +103,75 @@ def test_ai_summary_shows_one_row_and_no_diagnostic_list(qapp, tmp_path, verdict
         assert not dialog.scalar_area.isVisible()
         assert dialog.ai_error.text() == ("" if score else "缺少标定信息")
     finally:
+        close_view(dialog)
+
+
+def test_mixed_wav_loads_once_on_demand_and_keeps_saved_rms(qapp, tmp_path, monkeypatch):
+    wav, _, data = recording(tmp_path)
+    wav.parent.mkdir(parents=True)
+    metadata = wav_metadata(("calibrated", "none", "none"), physical_channels=(5, 0, 2))
+    metadata["recorded_channels"][1].update(
+        signal_type="acceleration", sensitivity=dict(value=100., source="nominal", unit="mV/(m/s²)"))
+    samples = np.tile([[.125, .25, .5], [-.125, -.25, -.5]], (512, 1))
+    sf.write(wav, samples, 44100, subtype="PCM_24")
+    assert append_owned_recording_calibration_metadata_result(wav, metadata).appended
+    for i in (1, 2):
+        write_csv(data / f"RMS_{i}_振动RMS汇总.csv", [
+            ["通道", "分析起始时间(s)", "分析结束时间(s)", "振动 RMS m/s²", "下限m/s²", "上限m/s²", "判定结果"],
+            ["CH2", 0, .01 * i, .125 * i, "", .2, "NG" if i == 2 else "OK"],
+        ])
+    entered, release = threading.Event(), threading.Event()
+    original = sf.read
+
+    def delayed_read(*args, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        return original(*args, **kwargs)
+
+    read = Mock(side_effect=delayed_read)
+    monkeypatch.setattr(sf, "read", read)
+    dialog = ArchiveAudioAnalysisDialog(str(wav))
+    try:
+        dialog.show()
+        wait_until(lambda: dialog.results is not None)
+        assert [dialog.item_combo.itemText(i) for i in range(2)] == ["麦克风时域波形", "振动时域波形"]
+        assert dialog.item_combo.count() == 2 and dialog.item_combo.currentIndex() == -1
+        read.assert_not_called()
+        dialog.item_combo.setCurrentIndex(0)
+        wait_until(entered.is_set)
+        dialog.item_combo.setCurrentIndex(1)
+        dialog.item_combo.setCurrentIndex(0)
+        release.set()
+        wait_until(lambda: dialog.plot_view.isVisible())
+        assert read.call_count == 1
+        assert [dialog.channel_combo.itemText(i) for i in range(2)] == ["CH1", "CH3"]
+        mic, = dialog.plot_view.result.curves
+        assert mic.y_unit == "Pa"
+        assert not dialog.limits_check.isVisible()
+        np.testing.assert_allclose(mic.y, samples[:, 0] * 100)
+        dialog.channel_combo.setCurrentIndex(1)
+        wait_until(lambda: dialog.loader._thread is None)
+        assert dialog.plot_view.result.curves[0].y_unit == "FS"
+        dialog.item_combo.setCurrentIndex(1)
+        wait_until(lambda: dialog.scalar_table.isVisible())
+        curve, = dialog.plot_view.result.curves
+        assert curve.y_unit == "m/s²" and dialog.channel_combo.currentText() == "CH2"
+        np.testing.assert_allclose(curve.y, samples[:, 1] * 100)
+        text = table_text(dialog)
+        assert all(v in text for v in ("RMS_1", "RMS_2", "0.125", "0.25", "0.2", "NG", "OK"))
+        assert not dialog.plot_view.limit_items
+        assert not dialog.limits_check.isVisible()
+        assert read.call_count == 1
+        dialog.item_combo.setCurrentIndex(0)
+        wait_until(lambda: dialog.loader._thread is None)
+        assert not dialog.scalar_table.isVisible() and not dialog.scalars
+        assert read.call_count == 1
+        wav.unlink()
+        dialog.item_combo.setCurrentIndex(1)
+        wait_until(lambda: dialog.loader._thread is None)
+        assert "0.125" in table_text(dialog) and not dialog.plot_view.isVisible()
+    finally:
+        release.set()
         close_view(dialog)
 
 

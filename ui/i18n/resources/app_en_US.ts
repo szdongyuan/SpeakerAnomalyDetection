@@ -7728,6 +7728,38 @@ Extend the analysis interval to at least {seconds:g} s.</translation>
       <location filename="../../product_test/station_editor.py" line="270" />
     </message>
     <message>
+      <source>麦克风时域波形</source>
+      <translation>Microphone Waveform</translation>
+    </message>
+    <message>
+      <source>请选择波形</source>
+      <translation>Select a waveform</translation>
+    </message>
+    <message>
+      <source>数字幅值</source>
+      <translation>Digital amplitude</translation>
+    </message>
+    <message>
+      <source>分析区间</source>
+      <translation>Analysis interval</translation>
+    </message>
+    <message>
+      <source>录音过大，内存不足</source>
+      <translation>Not enough memory to load this recording.</translation>
+    </message>
+    <message>
+      <source>录音通道与记录不一致</source>
+      <translation>WAV channel types do not match the recording.</translation>
+    </message>
+    <message>
+      <source>录音通道数与记录不一致</source>
+      <translation>WAV channel count does not match the recording.</translation>
+    </message>
+    <message>
+      <source>录音为空或包含无效采样值</source>
+      <translation>The recording is empty or contains invalid samples.</translation>
+    </message>
+    <message>
       <source>振动时域波形</source>
       <translation>Vibration Waveform</translation>
       <location filename="../display.py" line="10" />

@@ -13,7 +13,15 @@ class ChannelCurveStyle(NamedTuple):
 
 
 LINE_STYLES = ('solid', 'dashed', 'dotted', 'dash_dot')
-_CHANNEL_COLORS = ('#2563EB', '#166534', '#C026D3', '#D97706', '#0891B2')
+WAV_CHANNEL_COLORS = (DEFAULT_CURVE_COLORS['main_curve_color'], '#2563EB', '#E68A2E',
+                      '#9A63C3', '#D5586B', '#499BAA')
+
+
+def wav_channel_color(number, overrides=None):
+    """Use the one-based WAV column even when only a subset is displayed."""
+    if overrides and number in overrides:
+        return overrides[number]
+    return WAV_CHANNEL_COLORS[(number - 1) % len(WAV_CHANNEL_COLORS)]
 
 
 def _similar_color(left, right):
@@ -25,10 +33,11 @@ def _similar_color(left, right):
     return left == right or (min(s1, s2, v1, v2) > .18 and min(gap, 1 - gap) < 1 / 12)
 
 
-def resolve_channel_styles(config, wav_channels):
+def resolve_channel_styles(config, wav_channels, *, analysis_type=''):
     """Resolve one-based WAV identities before filtering any visible channels."""
     channels = sorted(set(wav_channels))
     base = resolve_curve_colors(config)['main_curve_color']
+    custom_base = base != WAV_CHANNEL_COLORS[0]
     display = config.get('display') or {}
     saved = display.get('channel_curve_styles') if isinstance(display, dict) else None
     saved = saved if isinstance(saved, dict) else {}
@@ -43,10 +52,16 @@ def resolve_channel_styles(config, wav_channels):
     styles = {}
     for index, channel in enumerate(channels):
         color = result.get(channel)
+        if color is None and custom_base and analysis_type == 'FBA':
+            # The band editor has one shared color for all normal bars.
+            color = base
         if color is None:
-            palette = (base, *_CHANNEL_COLORS)
-            color = next((c for c in palette if not any(_similar_color(c, u) for u in used)),
-                         palette[index % len(palette)])
+            color = wav_channel_color(channel)
+            if index == 0 and custom_base:
+                color = base
+            if any(_similar_color(color, u) for u in used):
+                color = next((c for c in WAV_CHANNEL_COLORS if not any(_similar_color(c, u) for u in used)),
+                             color)
             used.append(color)
         entry = saved.get(str(channel))
         style = entry.get('line_style') if isinstance(entry, dict) else None
@@ -94,6 +109,7 @@ def build_curve_color_config(config, colors):
 
 
 __all__ = [
+    "WAV_CHANNEL_COLORS", "wav_channel_color",
     "ChannelCurveStyle", "LINE_STYLES", "resolve_channel_styles",
     "show_threshold_lines",
     "build_curve_color_config",

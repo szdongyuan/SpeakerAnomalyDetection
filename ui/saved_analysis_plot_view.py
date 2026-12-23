@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QScrollArea, QVBoxLa
 
 from ui.i18n import tr
 from ui.i18n.saved_analysis import saved_segment
-from base.analysis_curve_style import resolve_curve_colors
+from base.analysis_curve_style import resolve_curve_colors, wav_channel_color
 from base.analysis_display_format import format_analysis_measurement
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME
 from ui.plotting import renderers
@@ -61,8 +61,9 @@ class _PlotDataRelease(QObject):
 class SavedAnalysisPlotView(QScrollArea):
     """Own graph objects and viewport subscriptions, never files or verdict logic."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, waveform_colors=None):
         super().__init__(parent)
+        self._waveform_colors = waveform_colors
         self.setWidgetResizable(True)
         self.setFrameShape(self.NoFrame)
         self.plots = []
@@ -128,8 +129,15 @@ class SavedAnalysisPlotView(QScrollArea):
         self.result = result
         styles = dict(style.channel_styles) if style is not None else {}
         for curve in result.curves:
-            channel_style = styles.get(int(curve.channel_id[2:])) if curve.channel_id else None
+            waveform = curve.analysis_type in ("MICROPHONE_WAVEFORM", "VIBRATION_WAVEFORM")
+            number = int(curve.channel_id[2:]) if curve.channel_id else None
+            channel_style = styles.get(number)
             colors = dict(style.colors) if channel_style is not None else resolve_curve_colors({})
+            if number and channel_style is None:
+                colors['main_curve_color'] = wav_channel_color(number, self._waveform_colors if waveform else None)
+            elif waveform and self._waveform_colors is not None and channel_style is not None:
+                # A legacy vibration CSV may inherit the RMS item's pen.
+                channel_style = channel_style._replace(color=wav_channel_color(number, self._waveform_colors))
             if curve.segment_label:
                 title = QLabel(saved_segment(curve.segment_label))
                 title.setTextFormat(Qt.PlainText)
@@ -141,9 +149,12 @@ class SavedAnalysisPlotView(QScrollArea):
             font.setPixelSize(14)
             for side in ('left', 'bottom'):
                 plot.getAxis(side).setTickFont(font)
+                if waveform:
+                    plot.getAxis(side).enableAutoSIPrefix(False)
             plot.showGrid(x=True, y=True, alpha=.15)
             plot.setLabel('bottom', escape(tr(curve.x_label)))
-            plot.setLabel('left', escape(curve.y_unit or tr('单位未记录')))
+            unit = tr("数字幅值") if waveform and curve.y_unit == "FS" else curve.y_unit
+            plot.setLabel('left', escape(unit or tr('单位未记录')))
             legend = StationPlotLegend(self._body)
             legend.align_right = True
             heading = self._plot_heading(legend, _profile_summary(curve, result.metrics))
@@ -167,7 +178,9 @@ class SavedAnalysisPlotView(QScrollArea):
                 x = curve.x
                 item = self._draw_curve(plot, x, curve.y, colors, 'curve', curve.analysis_type, channel_style)
                 sampled.append(item)
-                entries.append((item, tr('分析曲线'), False))
+                if waveform and curve.channel_id and curve.source_path.lower().endswith(".wav"):
+                    item.setPen(pg.mkPen(item.opts['pen'].color(), width=1))
+                entries.append((item, curve.channel_id if waveform else tr('分析曲线'), False))
             if curve.y_unit and curve.y_unit == curve.limit_unit:
                 for role, values in (('lower', curve.lower), ('upper', curve.upper)):
                     if values is not None and np.isfinite(values).any():

@@ -279,7 +279,7 @@ def test_mono_record_in_stereo_config_shows_graphs_and_exact_missing_channel_tex
     view = click_view(r.details)
     session = current_session(r)
     assert view.navigation.count() == 5
-    assert view.navigation.item(4).text() == '时域波形'
+    assert view.navigation.item(4).text() == '麦克风时域波形'
     assert view.content.diagnostic_text() == '录音缺少 CH2' and not view.content.plots
     if all_missing:
         assert not r.submissions and not session.pending_items
@@ -339,8 +339,8 @@ def test_real_worker_details_all_types_are_read_only_and_production_still_persis
 
     session.presenter.show_result = observe_item
     wait_until(lambda: not r.controller._record_analysis._tasks, timeout=60000)
-    wait_until(lambda: session.presenter._waveform is not None)
-    read.assert_called_once_with(session.reference)
+    assert session.presenter._waveform is None
+    read.assert_not_called()
     assert view.navigation.currentRow() == 0
     assert list(session.presenter.results) == ['SPL', 'FFT', 'FBA', 'Spec', 'LOUD', 'unsupported']
     assert [keys for keys, _, _ in updates] == [(key,) for key in session.presenter.results]
@@ -369,7 +369,9 @@ def test_real_worker_details_all_types_are_read_only_and_production_still_persis
                 assert all(channel.metrics['calibration_source'] == 'wav' for channel in result.channels)
                 assert all(channel.judgement == 'NG' for channel in result.channels)
     view.navigation.setCurrentRow(len(session.items))
-    assert view.navigation.currentItem().text() == '时域波形'
+    assert view.navigation.currentItem().text() == '麦克风时域波形'
+    wait_until(lambda: session.presenter._waveform is not None)
+    read.assert_called_once_with(session.reference)
     assert len(view.content.curves) == 2 and view.current_result.isHidden()
     assert all(len(curve.full_y) == 17640 for curve in view.content.curves)
     view.navigation.setCurrentRow(0)

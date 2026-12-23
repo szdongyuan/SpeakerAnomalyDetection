@@ -19,7 +19,7 @@ from base.workbench_config_values import (
 )
 from base.workbench_recording_config import WorkbenchRecordingConfig
 from base.workbench_ui_config import WorkbenchPlotCell, WorkbenchPlotLayout, WorkbenchUiConfig
-from base.workbench_plot_config import parse_plot_templates
+from base.workbench_plot_config import parse_plot_templates, parse_waveform_channel_colors
 from consts.product_test_project_consts import (
     CONDITION_NAME_KEY, PRODUCT_CONDITION_FIELDS, PROJECT_NAME_KEY, REGISTRY_ACTIVE_FILE_KEY, REGISTRY_CONFIGS_KEY,
     REGISTRY_FILE_KEY, RESULT_ROOT_DIRECTORY_KEY, TEST_QUEUE_KEY, TRIGGER_STATE_KEY,
@@ -178,7 +178,8 @@ def _load_plot_layout(path: Path) -> WorkbenchPlotLayout | None:
         cells.append(tuple(
             _load_plot_cell(cell, path, f"{field}[{column}]") for column, cell in enumerate(row_data)
         ))
-    return WorkbenchPlotLayout(rows, columns, tuple(cells))
+    colors = _config_value(path, "plot layout", parse_waveform_channel_colors, data)
+    return WorkbenchPlotLayout(rows, columns, tuple(cells), waveform_channel_colors=colors)
 
 
 def _load_channel(data, path: Path, field: str) -> WorkbenchChannel:

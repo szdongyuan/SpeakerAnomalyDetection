@@ -231,7 +231,8 @@ class MainWindow(QMainWindow):
         def create_record_view(record, parent):
             dialog = RecordAnalysisDialog(parent)
             dialog.show_record(record)
-            return dialog, RecordAnalysisPresenter(dialog)
+            return dialog, RecordAnalysisPresenter(
+                dialog, waveform_colors=self.workbench_controller.get_waveform_colors())
 
         self.audio_label_sync_bridge = AudioLabelSyncBridge(
             WorkbenchAudioLabelRepository(DATABASE_PATH, writer=self._audio_db_writer), self,
@@ -1226,6 +1227,9 @@ class MainWindow(QMainWindow):
         relocation = getattr(self, "wav_relocation", None)
         bridge = getattr(self, "audio_label_sync_bridge", None)
         guards = {}
+        controller = getattr(self, "workbench_controller", None)
+        if controller is not None:
+            guards["waveform_colors"] = controller.get_waveform_colors()
         if relocation is not None:
             guards["is_relocating"] = relocation.is_relocating
             guards["label_changed"] = relocation.moved.emit

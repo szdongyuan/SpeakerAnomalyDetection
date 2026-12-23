@@ -11,7 +11,9 @@ from ui.i18n.runtime import tr
 def saved_item_name(name, analysis_type=""):
     if not english_ui():
         return name
-    if analysis_type == "VIBRATION_WAVEFORM" and name == "振动":
+    if analysis_type == "MICROPHONE_WAVEFORM" and name == "麦克风时域波形":
+        return tr("麦克风时域波形")
+    if analysis_type == "VIBRATION_WAVEFORM" and name in ("振动", "振动时域波形"):
         return tr("振动时域波形")
     if name.endswith("（历史图片）"):
         title = name.removesuffix("（历史图片）")

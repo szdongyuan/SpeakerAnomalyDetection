@@ -84,7 +84,7 @@ def apply_saved_plot_styles(wav_path, items, *, repository=None, cancel_requeste
             channels = [index + 1 for index in selected if index < len(station.channels)]
             candidates.append(SavedPlotStyle(
                 tuple(resolve_curve_colors(parameters).items()),
-                tuple(resolve_channel_styles(parameters, channels).items()),
+                tuple(resolve_channel_styles(parameters, channels, analysis_type=kind).items()),
                 show_threshold_lines(parameters),
                 f'{analysis.context.project_name} / {condition.condition_name} / {key}',
             ))

@@ -19,6 +19,10 @@ def vibration_parameters(columns, index, channel):
             or (channel.physical_channel_index is not None
                 and saved["physical_input_channel"] != channel.physical_channel_index)):
         raise ValueError(f"CH{index + 1} 与录制的振动通道不匹配")
+    return recorded_vibration_parameters(saved)
+
+
+def recorded_vibration_parameters(saved):
     if "soundcard_vibration" in saved:
         settings = saved["soundcard_vibration"] or {}
         return settings.get("full_scale_peak_volts"), settings.get("sensitivity")

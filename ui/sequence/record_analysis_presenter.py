@@ -1,14 +1,18 @@
 """Local item/channel selection and rendering of detached result models."""
 
 from ui.i18n import tr
+from ui.sequence.record_analysis_dialog import WaveformGroup
 from ui.sequence.workbench_status import WorkbenchStatus as Status
-from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer, render_waveform
+from ui.sequence.record_analysis_renderers import (
+    RecordAnalysisContent, RecordAnalysisRenderer, render_waveform, update_rms_summary,
+)
 from ui.sequence.record_analysis_results import build_record_analysis_results
 
 
 class RecordAnalysisPresenter:
-    def __init__(self, dialog):
+    def __init__(self, dialog, *, waveform_colors=None):
         self.dialog = dialog
+        self._waveform_colors = waveform_colors
         self.renderer = RecordAnalysisRenderer()
         self.items = {}
         self.results = {}
@@ -17,6 +21,9 @@ class RecordAnalysisPresenter:
         self.disposed = False
         self._status = ('待分析', '')
         self._load_waveform = None
+        self._waveform_groups = {}
+        self._reading_waveform = False
+        self._rms_keys = ()
         self._waveform = None
         self._waveform_error = ''
         dialog.item_selected.connect(self._select_item)
@@ -32,43 +39,70 @@ class RecordAnalysisPresenter:
         self.results = self._missing_channel_results()
         self.selected_key = None
         self.selected_channel = None
-        self.dialog.set_analysis_items(items)
-        if self._load_waveform is not None:
-            self.dialog.add_waveform_item()
+        self._rms_keys = tuple(item.config_key for item in items if item.analysis_type == 'VIBRATION_RMS'
+                               and WaveformGroup.VIBRATION in self._waveform_groups)
+        self.dialog.set_analysis_items(item for item in items if item.config_key not in self._rms_keys)
+        for group in self._waveform_groups:
+            self.dialog.add_waveform_item(group)
         if not items:
             self.show_status(Status.CONDITION_NOT_CONFIGURED)
+        elif self.selected_key is None:
+            self._render()
 
-    def enable_waveform(self, load):
+    def enable_waveform(self, load, channels):
         self._load_waveform = load
-        self.dialog.add_waveform_item()
+        for group in WaveformGroup:
+            indices = tuple(i for i, channel in enumerate(channels) if channel.signal_type == group.value)
+            if indices:
+                self._waveform_groups[group] = indices
+                self.dialog.add_waveform_item(group)
         self.dialog.waveform_retry_requested.connect(self._retry_waveform)
-        # Retrying a busy analysis file can also unblock its failed preview.
-        self.dialog.retry_requested.connect(self._retry_waveform)
-        load()
 
     def _retry_waveform(self):
         if self._waveform_error:
-            self.show_waveform(None, '')
-            self._load_waveform()
+            self._waveform_error = ''
+            self._render_waveform()
 
     def show_waveform(self, waveform, error):
+        self._reading_waveform = False
         self._waveform = waveform
         self._waveform_error = error
-        if self.selected_key == '':
+        if self.selected_key in self._waveform_groups:
             self._render_waveform()
 
     def _render_waveform(self):
         waveform = self._waveform
-        self.dialog.set_retry_available(bool(self._waveform_error), waveform=True)
+        self.dialog.set_retry_available(bool(self._waveform_error), waveform=True,
+                                        include_analysis=bool(self._rms_keys) and
+                                        self.selected_key is WaveformGroup.VIBRATION)
         if self._waveform_error:
             self.dialog.show_status(Status.WAVEFORM_UNAVAILABLE, self._waveform_error)
-            return
-        if waveform is None:
+        elif waveform is None:
             self.dialog.show_status(Status.LOADING_WAVEFORM)
+        else:
+            indices = self._waveform_groups[self.selected_key]
+            channels = tuple(waveform.channels[i] for i in indices)
+            units = {waveform.units[i] for i in indices} if waveform.units else {'幅值'}
+            # Physical and relative amplitudes cannot share a vertical axis.
+            if len(units) > 1 and self.selected_channel not in indices:
+                self.selected_channel = indices[0]
+            self.dialog.show_status(f'{waveform.sample_rate} Hz  ·  {len(waveform.times) / waveform.sample_rate:g} s')
+            self.dialog.set_channels(channels, self.selected_channel,
+                                     allow_all=len(channels) > 1 and len(units) == 1)
+            self.dialog.set_content(render_waveform(
+                waveform, channels, self.selected_channel, waveform_colors=self._waveform_colors,
+            ))
+        self._update_rms()
+        if waveform is None and not self._waveform_error and not self._reading_waveform:
+            self._reading_waveform = True
+            self._load_waveform()
+
+    def _update_rms(self):
+        if self.selected_key not in (None, WaveformGroup.VIBRATION) or not self._rms_keys:
             return
-        self.dialog.show_status(f'{waveform.sample_rate} Hz  ·  {len(waveform.times) / waveform.sample_rate:g} s')
-        self.dialog.set_channels(waveform.channels, self.selected_channel, allow_all=len(waveform.channels) > 1)
-        self.dialog.set_content(render_waveform(waveform, self.selected_channel))
+        if self.dialog.content is None:
+            self.dialog.set_content(RecordAnalysisContent())
+        update_rms_summary(self.dialog.content, self._rms_keys, self.results, self._status)
 
     def show_result(self, results):
         """Keep finished items available while other items are being calculated."""
@@ -76,12 +110,16 @@ class RecordAnalysisPresenter:
             self.results.update(results)
             if self.selected_key in results:
                 self._render()
+            elif any(key in results for key in self._rms_keys):
+                self._update_rms()
 
     def show_status(self, text, detail=''):
         if not self.disposed:
             self.results = self._missing_channel_results()
             self._status = (text, detail)
-            if self.selected_key != '':
+            if self.selected_key in self._waveform_groups:
+                self._update_rms()
+            else:
                 self._render()
 
     def _missing_channel_results(self):
@@ -100,8 +138,14 @@ class RecordAnalysisPresenter:
     def _render(self):
         if self.disposed:
             return
-        if self.selected_key == '':
+        if self.selected_key in self._waveform_groups:
             self._render_waveform()
+            return
+        if self.selected_key is None and self._waveform_groups and (
+                self._rms_keys or self._status[0] == Status.CONDITION_NOT_CONFIGURED):
+            # The only analyses are now summaries. Loading samples still requires a click.
+            self.dialog.show_status(tr('请选择波形'))
+            self._update_rms()
             return
         item = self.items.get(self.selected_key)
         result = self.results.get(self.selected_key)
@@ -144,7 +188,6 @@ class RecordAnalysisPresenter:
         self.disposed = True
         if self._load_waveform is not None:
             self.dialog.waveform_retry_requested.disconnect(self._retry_waveform)
-            self.dialog.retry_requested.disconnect(self._retry_waveform)
         self._waveform = self._load_waveform = None
         self.results.clear()
         self.items.clear()
