@@ -266,6 +266,20 @@ def _preparation_issues(task, task_path, station_path, analysis_path):
     return issues
 
 
+def _display_instances(value, instances, path, task_id):
+    if value is None:
+        return None
+    available = {(i.config_key, i.analysis_type, i.channel_index) for i in instances}
+    selected = set()
+    for index, key in enumerate(_list(value, path, task_id)):
+        if (not isinstance(key, (list, tuple)) or len(key) != 3
+                or not isinstance(key[0], str) or not isinstance(key[1], str)
+                or type(key[2]) is not int or tuple(key) not in available):
+            _fail(f"{path}[{index}]", "绘图目标必须匹配任务中的分析项、类型和 WAV 通道", task_id)
+        selected.add(tuple(key))
+    return frozenset(selected)
+
+
 def build_analysis_batch(payload: dict) -> AnalysisBatch:
     """Build isolated tasks or raise AnalysisInputError before returning any batch.
 
@@ -316,6 +330,9 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
             instances=instances,
             persist_artifacts=persist_artifacts,
             stream_item_results=stream_items,
+            display_instances=_display_instances(
+                raw_task.get("display_instances"), instances, f"{path}.display_instances", task_id,
+            ),
         )
         built.append(task)
         issues.extend(_preparation_issues(task, path, station_path, analysis_path))

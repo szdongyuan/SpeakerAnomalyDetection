@@ -24,6 +24,22 @@ def test_curve_snapshot_copies_arrays_and_discards_extra_fields():
     assert result[1]['name'] == '曲线 2'
 
 
+def test_curve_preserves_float64_precision_and_gaps_in_mixed_lists():
+    x = [0, 1.0, 1.0000000000000002, 2, 3]
+    y = [-0.0, np.float32(0.1), None, 2**53 - 1, 5e-324]
+    curve, = validate_curve_series([{'x': x, 'y': y}], context='SPL', allow_gaps=True)
+    np.testing.assert_array_equal(curve['x'], x)
+    np.testing.assert_array_equal(curve['y'], [-0.0, float(y[1]), np.nan, 2**53 - 1, 5e-324])
+    assert np.signbit(curve['y'][0])
+
+
+@pytest.mark.parametrize('invalid', [True, False, np.bool_(True), '1'])
+def test_numeric_curve_rejects_non_numeric_tail_even_with_gaps(invalid):
+    with pytest.raises(TypeError, match=r'SPL.*series\[0\].y'):
+        validate_curve_series([{'x': [0, 1, 2], 'y': [1.0, None, invalid]}],
+                              context='SPL', allow_gaps=True)
+
+
 @pytest.mark.parametrize('value,error', [
     ('123', TypeError), ([True, 1], TypeError), ([1j], TypeError),
     (['1'], TypeError), (np.array([False]), TypeError),

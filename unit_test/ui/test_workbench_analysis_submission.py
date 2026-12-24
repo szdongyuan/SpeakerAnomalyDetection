@@ -126,6 +126,7 @@ def test_round_snapshot_survives_inflight_refresh_without_replacing_new_display(
     assert context["round_id"] == original_round.round_id
     assert context["product_code"] == "007"
     assert context["analysis_version"] == original_round.analysis_version
+    assert task["display_instances"] == []
     assert w.controller._current_round_id is None
     assert original_round.round_id in w.controller._result_state._rounds
     w.controller.start_recording()
@@ -355,6 +356,8 @@ def test_four_stations_two_conditions_read_saved_wavs(recording_workbench, tmp_p
     import soundfile as sf
     from base.analysis.service import AnalysisService
     from base.wav_calibration_metadata import append_wav_calibration_metadata
+    from base.workbench_plot_config import parse_plot_templates
+    from unit_test.base.workbench_plot_fixtures import template_layout
 
     w = recording_workbench
     source = w.config.analysis.context.stations[0]
@@ -376,10 +379,16 @@ def test_four_stations_two_conditions_read_saved_wavs(recording_workbench, tmp_p
         if c == conditions[-1]:
             items["Spec"] = {"type": "Spec", "analysis_channels": [0], "n_fft": 256, "hop_length": 128}
         queues[c.test_queue] = AnalysisTestQueue("wav", {"display_sequence": list(items), **items})
+    layout = template_layout()
+    spl = layout["plot_templates"]["spl"]
+    spl["analysis_item_name"] = "SPL 0"
+    layout["plot_templates"]["spec"] = {
+        **spl, "analysis_item_name": "Spec", "analysis_type": "Spec", "chart_type": "heatmap",
+        "channel_display": {"show_all_analyzed_channels": False, "display_wav_channels": [1]},
+    }
+    layout["cells"][0][0] = {"plot_template": "spec"}
     w.config = configuration_with(w.config, stations=tuple(stations), conditions=conditions,
-                                  test_queues=queues,
-                                  plot_layout=replace(w.config.ui.layout, columns=4, cells=(
-                                      w.config.ui.layout.cells[0] + (w.config.ui.layout.cells[0][0],),)))
+                                  test_queues=queues, plot_layout=parse_plot_templates(layout))
     w.repository.result = w.config
     w.controller.refresh_configuration()
     service = AnalysisService()
@@ -428,11 +437,13 @@ def test_four_stations_two_conditions_read_saved_wavs(recording_workbench, tmp_p
                 assert item["metrics"]["sample_rate"] == 44100
                 assert item["metrics"]["wav_duration_sec"] == 3
                 assert item["metrics"]["calibration_source"] == "wav"
-                if item["analysis_type"] == "Spec":
+                if item["analysis_type"] == "Spec" and result["station_id"] == ids[0]:
                     display = item["display_payload"]
                     assert display["reduction"] == "none"
                     assert np.asarray(display["values_db"]).shape == (
                         len(display["frequency_hz"]), len(display["time_s"]))
+                elif item["analysis_type"] == "Spec":
+                    assert item["display_payload"] is None
                 if item["analysis_type"] == "SPL":
                     value = expected[result["station_id"], result["condition_id"]] + 20 * np.log10(item["channel_index"] + 1)
                     assert item["metrics"]["overall_spl"] == pytest.approx(value, abs=0.001)
@@ -443,8 +454,9 @@ def test_four_stations_two_conditions_read_saved_wavs(recording_workbench, tmp_p
                     path = Path(artifact["path"])
                     with path.open(encoding="utf-8-sig", newline="") as stream:
                         row, = list(csv.DictReader(stream))
-                    assert len(row) == 4
-                    assert float(row["总体声压级dB"]) == pytest.approx(value, abs=0.001)
+                    assert set(row) == {"通道", "总体声压级dB(Z)", "下限dB(Z)", "上限dB(Z)", "判定结果"}
+                    assert row["通道"] == "CH" + str(item["channel_index"] + 1)
+                    assert float(row["总体声压级dB(Z)"]) == pytest.approx(value, abs=0.001)
                     csv_paths.append(path)
         assert len(set(csv_paths)) == 16
         expected_directories = {wav.parents[2] / "csv" / "not_labeled" / wav.stem for wav in originals}

@@ -375,6 +375,103 @@ def test_group_reports_underlying_soundfile_virtual_io_fault(tmp_path, monkeypat
     assert sound_files and all(handle.closed for handle in sound_files)
 
 
+def test_four_station_metadata_follows_each_wav_order_and_channel_range(tmp_path):
+    req = request(tmp_path, "ve")
+    device = req.device.to_dict()
+    device["channel_range_indices"] = ((7, 1), (1, 3), (4, 4))
+    limits = {7: 5., 1: 1., 4: .5}
+    plans = []
+    for station, inputs in zip("ABCD", [(7,), (1, 4), (4, 7, 1), (1, 7)], strict=True):
+        metadata = wav_metadata(("none",) * len(inputs), req.sample_rate, inputs)
+        metadata["acquisition"]["machine_id"] = device["machine_id"]
+        channels = []
+        for i, physical in enumerate(inputs):
+            entry = metadata["recorded_channels"][i]
+            limit = limits[physical]
+            entry.update(range_min=-limit, range_max=limit, volts_per_count=limit / 2**23)
+            if physical == 1:
+                entry.update(signal_type="acceleration",
+                             sensitivity={"value": 100., "unit": "mV/g", "source": "nominal"})
+            channels.append(StationWavChannel(f"ch-{physical}", f"input {physical}",
+                                              entry["signal_type"], "device", physical, i))
+        plans.append(StationRecordingPlan(station, f"{station}.wav", channels, metadata))
+    req = replace(req, device=device, station_group=replace(req.station_group, stations=plans))
+    samples = audio(req)[:req.target_samples] * .1
+    with running_capture(req) as (capture, _):
+        assert capture.started.wait(3), capture.outcome
+        capture._native_stream.feed(samples)
+        result = capture.wait(5)
+    assert isinstance(result, RecordingResult), result
+    for saved, plan in zip(result.station_files, plans, strict=True):
+        assert saved.station_id == plan.station_id
+        assert read_wav_calibration_metadata(saved.path) == plan.calibration_metadata.to_dict()
+        actual, _ = sf.read(saved.path, dtype="float32", always_2d=True)
+        scales = np.array([limits[ch] for ch in plan.physical_channels], dtype=np.float32)
+        expected = samples[req.trim_samples:, plan.physical_channels] / scales
+        np.testing.assert_array_equal(actual, quantize_pcm24(expected))
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_parallel_metadata_waits_for_distinct_station_files(tmp_path, monkeypatch, cancel):
+    import base.wav_calibration_metadata as metadata_module
+
+    req = request(tmp_path)
+    both_open = threading.Barrier(3)
+    release = threading.Event()
+
+    def open_for_metadata(path, mode):
+        if mode == "r+b":
+            both_open.wait(timeout=5)
+            assert release.wait(5)
+        return open(path, mode)
+
+    monkeypatch.setattr(metadata_module, "open", open_for_metadata, raising=False)
+    with running_capture(req) as (capture, backend):
+        assert capture.started.wait(3), capture.outcome
+        backend.stream.feed(audio(req)[:req.target_samples])
+        try:
+            both_open.wait(timeout=5)
+            if cancel:
+                capture.cancel()
+            assert not capture.done.is_set()
+        finally:
+            release.set()
+        outcome = capture.wait(5)
+    assert isinstance(outcome, RecordingCancelled if cancel else RecordingResult)
+    assert outcome.handles_released
+    for plan in req.station_group.stations:
+        path = Path(req.path) / plan.filename
+        assert sf.info(path).channels == len(plan.channels)
+        assert read_wav_calibration_metadata(path) == normalize_wav_calibration_metadata(
+            plan.calibration_metadata.to_dict())
+
+
+def test_parallel_metadata_exception_still_collects_other_station_ownership(tmp_path):
+    from base.wav_calibration_metadata import WavCalibrationMetadataAppendResult
+
+    req = request(tmp_path)
+    both_started = threading.Barrier(2)
+    retained = object()
+    path_b = str(Path(req.path) / "B.wav")
+
+    def append(path, metadata, *, logger):
+        both_started.wait(timeout=5)
+        if Path(path).name == "A.wav":
+            raise OSError("first writer fault")
+        return WavCalibrationMetadataAppendResult(
+            appended=False, handles_released=False, retained_handles=((path, retained),),
+            close_errors=("second writer close fault",),
+        )
+
+    with running_capture(req, metadata_appender=append) as (capture, backend):
+        assert capture.started.wait(3), capture.outcome
+        backend.stream.feed(audio(req)[:req.target_samples])
+        outcome = capture.wait(6)
+    assert isinstance(outcome, RecordingFailure) and outcome.stage == "metadata"
+    assert not outcome.handles_released
+    assert capture._unreleased_finalization_handles == [(path_b, retained)]
+
+
 def test_group_metadata_append_checks_identity_of_open_file(tmp_path, monkeypatch):
     import base.wav_calibration_metadata as metadata_module
 

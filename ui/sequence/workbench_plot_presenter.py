@@ -46,6 +46,15 @@ class WorkbenchPlotPresenter:
                     if binding is not None:
                         self._targets.append((row, column, binding, segment))
 
+    def display_instances(self, station_id, condition_id):
+        """Include every selectable WAV channel, even when currently hidden."""
+        return sorted({
+            (binding.analysis_item, binding.analysis_type, channel - 1)
+            for _, _, binding, segment in self._targets
+            if binding.station_id == station_id and binding.condition_id == condition_id
+            for channel, _ in segment.channels
+        })
+
     def _invalidate_requests(self):
         self._request_ids.clear()
         self._started_request = None

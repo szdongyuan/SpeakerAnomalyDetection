@@ -59,6 +59,8 @@ class AnalysisTask:
     stream_item_results: bool = False
     # Only the service may supply a managed model root, never a queue or payload.
     model_root: str | None = None
+    # None returns all plots (including history review). Empty means metrics only.
+    display_instances: frozenset[tuple[str, str, int]] | None = None
 
 
 @dataclass(frozen=True)

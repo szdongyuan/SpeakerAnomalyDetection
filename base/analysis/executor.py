@@ -26,6 +26,17 @@ _LOGGER = logging.getLogger(__name__)
 _SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES | {"VIBRATION_RMS"}
 
 
+def _outgoing_results(task, results):
+    """Filter only the transport copy. Pending CSV writers still own the full curves."""
+    if task.display_instances is None:
+        return results
+    return [
+        item if (item["config_key"], item["analysis_type"], item["channel_index"]) in task.display_instances
+        else dict(item, display_payload=None)
+        for item in results
+    ]
+
+
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                  on_judgement_ready=None, on_item_result=None, save_executor=None, ai_models=None) -> dict:
     """Return a fixed result, without UI, current-config queries or processes.
@@ -63,7 +74,7 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                 on_item_result({
                     "task_id": task.task_id, "station_id": task.station_id,
                     "condition_id": task.condition_id, "config_key": instance.config_key,
-                    "instance_results": plain_data(results[item_start:index + 1]),
+                    "instance_results": plain_data(_outgoing_results(task, results[item_start:index + 1])),
                 })
                 item_start = index + 1
             if index == last_required and on_judgement_ready is not None:
@@ -100,7 +111,7 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
             for key, group in summary_groups.items():
                 for _, result in group:
                     result["artifacts"].insert(0, summaries[key].copy())
-        return plain_data(task_result(task, results))
+        return plain_data(task_result(task, _outgoing_results(task, results)))
     finally:
         # Also drain on calculation/callback/submission failure: no writes may
         # escape into the next task of this resident worker.

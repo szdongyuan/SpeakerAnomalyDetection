@@ -16,6 +16,9 @@ def _real_array(value, *, dimensions, context, field, allow_gaps=False):
         # or string/number lists and lose the caller's original value types.
         def check_numbers(items):
             for item in items:
+                # Analysis results are mostly Python floats. Exact types exclude bool.
+                if type(item) is float or type(item) is int:
+                    continue
                 if isinstance(item, (list, tuple)):
                     check_numbers(item)
                 elif isinstance(item, np.ndarray):

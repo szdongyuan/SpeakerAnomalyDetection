@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import islice, repeat
 import math
 
@@ -14,7 +15,7 @@ from base.analysis_artifact_paths import (
     build_csv_path,
     format_channel_name,
 )
-from base.csv_writer import write_csv_atomic as _write_csv_atomic
+from base.csv_writer import NumericCsvRows, write_csv_atomic as _write_csv_atomic
 from base.spl_csv_schema import overall_spl_csv_columns
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES, fluctuation_display_metrics
 from consts.acoustic_analysis.specific_consts.loudness_reference_consts import SSTS_SPECIFIC_LOUDNESS_REF_LINES
@@ -257,12 +258,24 @@ def _curve_values(curve, key):
     return () if value is None else value
 
 
-def _csv_column(values):
+@lru_cache(maxsize=32)
+def _formatted_axis_block(dtype, data):
+    # Cache compact text, not thousands of Python strings or mutable arrays.
+    values = np.frombuffer(data, dtype=dtype)
+    return ",".join(map(_format_csv_float, values.tolist()))
+
+
+def _csv_column(values, *, cache_axis=False):
     """Convert dense float columns in bounded blocks, keeping mixed cells on the scalar path."""
     if type(values) is np.ndarray and values.ndim == 1 and values.dtype in (np.float32, np.float64):
         block_size = 8192
         for start in range(0, len(values), block_size):
-            yield from map(_format_csv_float, values[start:start + block_size].tolist())
+            block = values[start:start + block_size]
+            if cache_axis:
+                # Reuse only byte-identical axes, including dtype and signed zero.
+                yield from _formatted_axis_block(block.dtype, block.tobytes()).split(",")
+            else:
+                yield from map(_format_csv_float, block.tolist())
     else:
         yield from map(_csv_number, values)
 
@@ -311,10 +324,9 @@ def iter_curve_csv_table(
         count = len(x_values)
         return islice(_csv_column(values), count) if len(values) else repeat("", count)
 
-    # A short limit column must fail the write, never truncate the measurement.
-    rows = zip(
-        _csv_column(x_values), *(_csv_column(curve) for curve in curves),
-        limit_column(lower), limit_column(upper), strict=True,
+    rows = NumericCsvRows(
+        _csv_column(x_values, cache_axis=True), *(_csv_column(curve) for curve in curves),
+        limit_column(lower), limit_column(upper),
     )
     return config_item_name, tuple(header), rows
 

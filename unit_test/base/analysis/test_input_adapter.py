@@ -12,6 +12,28 @@ def test_persistence_defaults_to_true(batch_payload):
     assert any(issue.error_type == "MissingOutputDirectory" for issue in batch.preparation_issues)
 
 
+def test_plot_selection_is_frozen_per_task_and_empty_differs_from_missing(batch_payload):
+    tasks = batch_payload["tasks"]
+    tasks[0]["display_instances"] = [["FFT 1", "FFT", 2], ("FFT 1", "FFT", 2)]
+    tasks[1]["display_instances"] = []
+    built = build_analysis_batch(batch_payload).tasks
+    tasks[0]["display_instances"][0][2] = 0
+    assert built[0].display_instances == frozenset({("FFT 1", "FFT", 2)})
+    assert built[1].display_instances == frozenset()
+    assert built[2].display_instances is None
+
+
+@pytest.mark.parametrize("key", [
+    ["FFT 1", "FFT", True], ["FFT 1", "SPL", 0], ["SPL 1", "SPL", 1],
+    ["other", "FFT", 0], ["FFT 1", "FFT"], None,
+])
+def test_plot_selection_must_match_configured_instance(batch_payload, key):
+    batch_payload["tasks"][0]["display_instances"] = [key]
+    with pytest.raises(AnalysisInputError) as caught:
+        build_analysis_batch(batch_payload)
+    assert caught.value.issue.field_path == "tasks[0].display_instances[0]"
+
+
 @pytest.mark.parametrize("persist", [True, False])
 def test_persistence_switch_controls_only_output_preparation_issue(batch_payload, persist):
     for task in batch_payload["tasks"]:
