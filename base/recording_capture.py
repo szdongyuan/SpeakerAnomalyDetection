@@ -5,6 +5,7 @@ and ``done`` and enforces its own process-level deadlines. ``wait`` is only for
 non-GUI owners/tests. No callbacks, queues or raw audio are sent through IPC here.
 """
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
@@ -948,13 +949,9 @@ class RecordingCapture:
         metadata_appended = req.purpose == "main"
         if req.purpose == "main":
             self._stage = "metadata"
-            for path, channel_count, metadata, label in files:
-                if self._cancelled.is_set():
-                    return
-                appended = self._append_metadata(path, channel_count, metadata, label)
-                if appended is None:
-                    return
-                metadata_appended = metadata_appended and appended
+            metadata_appended = self._finalize_metadata(files)
+            if metadata_appended is None:
+                return
         # Metadata append/readback may outlast a cancellation request. Preserve
         # its ownership and error checks above, then avoid optional success I/O
         # while the worker is completing bounded cancellation cleanup.
@@ -1017,46 +1014,76 @@ class RecordingCapture:
                            else "saved WAV shape, rate or PCM24 format differs from request")
                 raise ValueError(f"{label}{message}")
 
-    def _append_metadata(self, path, channel_count, snapshot, label):
+    def _finalize_metadata(self, files):
+        # One slot per closed WAV, never per input channel. Only the capture
+        # thread adopts handles, reports failures and verifies the finished group.
+        results = [None] * len(files)
+
+        def append(index):
+            if not self._cancelled.is_set():
+                path, _, snapshot, _ = files[index]
+                results[index] = self._append_metadata(path, snapshot)
+
+        try:
+            if len(files) == 1:
+                append(0)
+            else:
+                with ThreadPoolExecutor(max_workers=min(4, len(files)), thread_name_prefix="wav-metadata") as pool:
+                    list(pool.map(append, range(len(files))))
+        finally:
+            # Even on cancellation or an exception, join all writers before
+            # collecting ownership. One failure must not hide another open file.
+            for (_, _, _, label), result in zip(files, results, strict=True):
+                if isinstance(result, WavCalibrationMetadataAppendResult):
+                    self._adopt_metadata_result(result, label)
+
+        if self._failure is not None:
+            return None
+        complete = True
+        for file, result in zip(files, results, strict=True):
+            if result is None and self._cancelled.is_set():
+                continue
+            appended = result.appended if isinstance(result, WavCalibrationMetadataAppendResult) else bool(result)
+            self._verify_metadata(*file, appended)
+            if self._failure is not None:
+                return None
+            complete = complete and appended
+        return complete
+
+    def _append_metadata(self, path, snapshot):
         metadata = snapshot.to_dict() if snapshot is not None else None
         expected_identity = self._station_file_identities.get(path)
         identity_options = {} if expected_identity is None else {"expected_file_identity": expected_identity}
         append_options = (
             identity_options if self._metadata_appender is append_owned_recording_calibration_metadata_result else {}
         )
-        metadata_result = self._metadata_appender(path, metadata, logger=self._logger, **append_options)
-        if isinstance(metadata_result, WavCalibrationMetadataAppendResult):
-            self._owned_temporary_paths.update(metadata_result.cleanup_paths)
-            if self.request.station_group is not None:
-                for temporary, device, inode in metadata_result.cleanup_file_identities:
-                    if temporary in metadata_result.cleanup_paths:
-                        self._owned_temporary_identities[temporary] = (device, inode)
-            self._unreleased_finalization_handles.extend(metadata_result.retained_handles)
-            self._warnings.extend(metadata_result.close_errors)
-            self._warnings.extend(metadata_result.rollback_errors)
-            if (not metadata_result.handles_released
-                    or metadata_result.retained_handles):
-                self._handles_released = False
-                self._fail("metadata", label + (
-                    metadata_result.primary_error or "; ".join(metadata_result.close_errors)
-                    or "WAV metadata file handles were not released"))
-                return
-            if metadata_result.target_identity_verified is False:
-                self._fail("metadata", label + (
-                    metadata_result.primary_error or "WAV metadata target identity was not verified"))
-                return
-            if metadata_result.rollback_succeeded is False:
-                self._fail("metadata", label + (
-                    "; ".join(filter(None, (metadata_result.primary_error, *metadata_result.rollback_errors)))
-                    or "WAV metadata rollback could not be confirmed"))
-                return
-            if self._is_ve and metadata_result.primary_error is not None:
-                self._fail("metadata", label + metadata_result.primary_error)
-                return
-            metadata_appended = metadata_result.appended
-        else:
-            # Compatibility for explicitly injected bool-only test appenders.
-            metadata_appended = bool(metadata_result)
+        return self._metadata_appender(path, metadata, logger=self._logger, **append_options)
+
+    def _adopt_metadata_result(self, result, label):
+        self._owned_temporary_paths.update(result.cleanup_paths)
+        if self.request.station_group is not None:
+            for temporary, device, inode in result.cleanup_file_identities:
+                if temporary in result.cleanup_paths:
+                    self._owned_temporary_identities[temporary] = (device, inode)
+        self._unreleased_finalization_handles.extend(result.retained_handles)
+        self._warnings.extend(result.close_errors)
+        self._warnings.extend(result.rollback_errors)
+        if not result.handles_released or result.retained_handles:
+            self._handles_released = False
+            self._fail("metadata", label + (
+                result.primary_error or "; ".join(result.close_errors)
+                or "WAV metadata file handles were not released"))
+        elif result.target_identity_verified is False:
+            self._fail("metadata", label + (
+                result.primary_error or "WAV metadata target identity was not verified"))
+        elif result.rollback_succeeded is False:
+            self._fail("metadata", label + (
+                "; ".join(filter(None, (result.primary_error, *result.rollback_errors)))
+                or "WAV metadata rollback could not be confirmed"))
+        elif self._is_ve and result.primary_error is not None:
+            self._fail("metadata", label + result.primary_error)
+
+    def _verify_metadata(self, path, channel_count, snapshot, label, metadata_appended):
         if not metadata_appended:
             if self._is_ve:
                 raise ValueError(f"{label}required VE WAV calibration metadata was not appended")
@@ -1064,6 +1091,8 @@ class RecordingCapture:
         # Optional metadata failure is a warning only while audio remains readable.
         self._check_wav(path, channel_count, label, after_metadata=True)
         if metadata_appended:
+            expected_identity = self._station_file_identities.get(path)
+            identity_options = {} if expected_identity is None else {"expected_file_identity": expected_identity}
             diagnostic = inspect_wav_calibration_metadata(path, logger=self._logger, **identity_options)
             self._unreleased_finalization_handles.extend(diagnostic.retained_handles)
             self._warnings.extend(diagnostic.close_errors)
@@ -1077,12 +1106,11 @@ class RecordingCapture:
                 self._fail("metadata", label + diagnostic.primary_error)
                 return
             # Compare against the immutable request, not the writer's mutable copy.
-            expected = normalize_wav_calibration_metadata(snapshot.to_dict() if self._is_ve else metadata)
+            expected = normalize_wav_calibration_metadata(snapshot.to_dict() if snapshot is not None else None)
             if (diagnostic.status is not WavCalibrationMetadataReadStatus.VALID
                     or expected is None or diagnostic.metadata != expected
                     or (self._is_ve and diagnostic.declared_backend != VE_BACKEND)):
                 raise ValueError(f"{label}final WAV calibration metadata differs from frozen request")
-        return metadata_appended
 
     def _close_finalization_handle(self, handle, path, close):
         try:

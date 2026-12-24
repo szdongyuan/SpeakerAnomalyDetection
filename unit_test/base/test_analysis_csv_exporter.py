@@ -1,5 +1,6 @@
 import csv
 from datetime import datetime
+import io
 import math
 from pathlib import Path
 
@@ -41,10 +42,49 @@ def test_curve_csv_preserves_precision_and_empty_cells_across_blocks(dtype):
         assert row == (f"{float(x[i]):.10g}", expected_y, "-3.12345679", expected_upper)
 
 
-def test_short_curve_limit_cannot_publish_a_truncated_csv(tmp_path):
+@pytest.mark.parametrize("count", [0, 4096, 8193])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_curve_file_matches_standard_csv_byte_for_byte(tmp_path, count, dtype):
+    x = np.arange(2 * count, dtype=dtype)[::2] / 44100
+    y = np.resize(np.array([-0., 1.23456789155, 1e-24, np.nan, np.inf, -np.inf], dtype=dtype), count)
+    outputs = [
+        {"raw_channel": 0, "csv_curve": {"x": x, "y": y, "upper": [None] * count}},
+        {"raw_channel": 1, "csv_curve": {"x": x.copy(), "y": -y}},
+    ]
+    _, header, rows = iter_curve_csv_table("curve", '时间,"秒"', "声压\n级", outputs, {})
+    path = tmp_path / "curve.csv"
+    write_csv_atomic(path, header, rows)
+
+    def number(value):
+        return f"{float(value):.10g}" if math.isfinite(value) else ""
+
+    reference = io.StringIO(newline="")
+    writer = csv.writer(reference)
+    writer.writerow(header)
+    writer.writerows((number(t), number(v), number(-v), "", "") for t, v in zip(x, y, strict=True))
+    assert path.read_bytes() == reference.getvalue().encode("utf-8-sig")
+
+
+def test_cached_axis_tracks_mutations_signed_zero_and_dtype():
+    def formatted(axis):
+        output = {"raw_channel": 0, "csv_curve": {"x": axis, "y": np.ones(len(axis))}}
+        _, _, rows = iter_curve_csv_table("curve", "t", "y", [output], {})
+        return [row[0] for row in rows]
+
+    x = np.array([0., 1., 2.])
+    assert formatted(x) == formatted(x.copy()) == ["0", "1", "2"]
+    x[0] = -0.
+    x[1] = 1.25
+    assert formatted(x) == ["-0", "1.25", "2"]
+    assert formatted(x.view(np.float32)) == [f"{v:.10g}" for v in x.view(np.float32)]
+
+
+@pytest.mark.parametrize("count", [2, 8193])
+def test_short_curve_limit_cannot_publish_a_truncated_csv(tmp_path, count):
     path = tmp_path / "curve.csv"
     path.write_bytes(b"original")
-    output = {"raw_channel": 0, "csv_curve": {"x": [0, 1], "y": [2, 3], "upper": [4]}}
+    axis = np.arange(count, dtype=float)
+    output = {"raw_channel": 0, "csv_curve": {"x": axis, "y": axis, "upper": axis[:-1]}}
     _, header, rows = iter_curve_csv_table("curve", "t", "y", [output], {})
     with pytest.raises(ValueError):
         write_csv_atomic(path, header, rows)

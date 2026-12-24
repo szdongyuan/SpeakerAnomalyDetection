@@ -238,6 +238,30 @@ def test_demo_follows_completed_batch_only_and_is_not_submitted(plotted, qt_app)
     demo.close_detail()
 
 
+def test_plot_requests_follow_each_station_and_keep_unplotted_analysis(plotted):
+    w = plotted
+    layout = template_layout()
+    templates = layout['plot_templates']
+    for number in (1, 2):
+        template = deepcopy(templates['spl'])
+        template['channel_display'] = {'show_all_analyzed_channels': False, 'display_wav_channels': [number]}
+        templates[f'ch{number}'] = template
+        layout['cells'][0][number - 1] = {'plot_template': f'ch{number}'}
+    w.repository.result = configuration_with(w.config, plot_layout=parse_plot_templates(layout))
+    w.controller.refresh_configuration()
+    for condition in ('warm', 'cold'):
+        start(w)
+        w.complete()
+        payload = w.analysis.submissions[-1]
+        assert [task['display_instances'] for task in payload['tasks']] == [
+            [('声压级', 'SPL', 0)], [('声压级', 'SPL', 1)],
+            [('声压级', 'SPL', 0), ('声压级', 'SPL', 1)],
+            [('声压级', 'SPL', 0), ('声压级', 'SPL', 1)],
+        ]
+        assert all(task['condition_id'] == condition for task in payload['tasks'])
+        assert all('频谱' in q['analysis_config']['display_sequence'] for q in payload['test_queues'].values())
+
+
 def test_four_station_conditions_channels_limits_and_detail_from_memory(plotted, qt_app):
     w = plotted
     cell = w.grid._cells[0, 0]

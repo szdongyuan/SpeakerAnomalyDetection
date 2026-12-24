@@ -945,6 +945,11 @@ class MotorWorkbenchController:
                 for station in item.completion.stations
             }
             payload = build_analysis_payload((item,), result_directories=directories)
+            current = context.analysis_version == self._analysis_version
+            for task in payload["tasks"]:
+                task["display_instances"] = self._plot_presenter.display_instances(
+                    task["station_id"], task["condition_id"],
+                ) if current else []
             batch = build_analysis_batch(payload)
             issues = check_recorded_analysis_input(item, batch)
             task_metrics = {

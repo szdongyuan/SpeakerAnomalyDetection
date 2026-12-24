@@ -292,6 +292,43 @@ def test_result_root_and_wav_stem_control_csv_layout(task, tmp_path):
     assert all(wav.read_bytes() == content for wav, content in originals.items())
 
 
+@pytest.mark.parametrize("selected", [frozenset(), frozenset({("A", "SPL", 1), ("S", "Spec", 0)})])
+def test_plot_selection_preserves_csv_judgement_and_streamed_metrics(task, selected):
+    from concurrent.futures import ThreadPoolExecutor
+
+    config = {"weighting": "Z", "limit_checked": True, "limit_metric": "overall_spl",
+              "scalar_upper_enabled": True, "scalar_upper_value": 40, "scalar_lower_enabled": False}
+    task = replace(task, instances=(
+        AnalysisInstance("A", "SPL", 0, config),
+        AnalysisInstance("A", "SPL", 1, config),
+        AnalysisInstance("B", "SPL", 1, config),
+        AnalysisInstance("S", "Spec", 0, {"n_fft": 512, "hop_length": 256}),
+    ))
+    root = Path(task.analysis_result_directory)
+    reference = execute_task(task)
+    assert reference["execution_status"] == "分析完成"
+    assert reference["instance_results"][0]["judgement"] == "NG"
+    files = {p: p.read_bytes() for p in root.rglob("*.csv")}
+    assert len(files) == 5
+    for path in files:
+        path.write_bytes(b"must be replaced")
+    for item in reference["instance_results"]:
+        if (item["config_key"], item["analysis_type"], item["channel_index"]) not in selected:
+            item["display_payload"] = None
+
+    streamed = []
+    with ThreadPoolExecutor(max_workers=1) as writer:
+        actual = execute_task(replace(task, display_instances=selected),
+                              on_item_result=streamed.append, save_executor=writer)
+    assert actual == reference
+    assert {p: p.read_bytes() for p in root.rglob("*.csv")} == files
+    assert [e["config_key"] for e in streamed] == ["A", "B"]
+    for event in streamed:
+        for item in event["instance_results"]:
+            key = (item["config_key"], item["analysis_type"], item["channel_index"])
+            assert (item["display_payload"] is not None) == (key in selected)
+
+
 def test_config_dispatches_fft_fba_and_full_calibrated_spectrogram(task):
     instances = (
         AnalysisInstance("FFT", "FFT", 0, {"n_fft": 4096, "weighting": "Z"}),
