@@ -4,7 +4,6 @@ import re
 import sys
 import textwrap
 import types
-from copy import deepcopy
 from pathlib import Path
 from datetime import datetime
 
@@ -22,7 +21,6 @@ from base.acquisition_recording_defaults import (
     normalize_record_only_detail,
 )
 from base.pre_processing.alignment_processing import AlignmentProcessing
-from base.stimulus_defaults import has_default_stimulus_source
 from consts.audio_consts import normalize_float_bit_depth
 
 
@@ -142,6 +140,7 @@ def _namespace_resolve_duplex_sample_rate(mic, speaker):
 
 def _build_method_namespace():
     from base.language_manager import translate
+    from base.stimulus_defaults import has_default_stimulus
     source = SOURCE_PATH.read_text(encoding="utf-8")
     tree = ast.parse(source)
     sequence_window_class = next(
@@ -214,8 +213,7 @@ def _build_method_namespace():
 
     namespace = {
         "translate": translate,
-        "deepcopy": deepcopy,
-        "has_default_stimulus_source": has_default_stimulus_source,
+        "has_default_stimulus": has_default_stimulus,
         "resolve_output_amplitude": resolve_output_amplitude,
         "QApplication": DummyApplication,
         "QSignalBlocker": DummySignalBlocker,

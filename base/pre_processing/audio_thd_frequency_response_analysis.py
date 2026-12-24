@@ -22,7 +22,6 @@ from consts.frequency_stepped_consts import (
     FREQUENCY_STEPPED_DEFAULT_MAX_HARMONIC_ORDER,
     FREQUENCY_STEPPED_METHOD,
     FREQUENCY_STEPPED_MIN_PERCEPTUAL_HARMONIC_ORDER,
-    FREQUENCY_STEPPED_WAV_ERROR_KEY,
 )
 from consts.harmonic_detection_consts import (
     HARMONIC_DETECTION_METHOD_FOURIER,
@@ -69,8 +68,6 @@ def _validate_cached_frequency_stepped_segments(stimulus_metadata, signal_length
 
 
 def _frequency_stepped_analysis_segments(recorded_signal, stimulus_metadata, sample_rate):
-    if diagnostic := stimulus_metadata.get(FREQUENCY_STEPPED_WAV_ERROR_KEY):
-        raise ValueError(diagnostic)
     recorded = np.asarray(recorded_signal, dtype=float)
     if recorded.ndim != 1:
         recorded = np.ravel(recorded)

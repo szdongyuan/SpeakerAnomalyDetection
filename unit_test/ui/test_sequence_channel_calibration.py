@@ -17,7 +17,7 @@ from base.data_struct.golden_sample_context import create_golden_analysis_input,
 from base import soundcard_calibration_manager as calibration_manager
 from base.output_calibration import resolve_output_amplitude
 from base.soundcard_calibration_manager import MicChannelCalibrationResult
-from base.stimulus_defaults import has_default_stimulus_source
+from base.stimulus_defaults import has_default_stimulus
 from consts.acoustic_analysis.common_consts import (
     GOLDEN_SAMPLE_CHECKED_KEY,
     GOLDEN_SAMPLE_RESULT_PATH_KEY,
@@ -58,13 +58,13 @@ def _load_class_method(
     ast.fix_missing_locations(module)
     from base.language_manager import translate
     namespace["translate"] = translate
+    namespace["has_default_stimulus"] = has_default_stimulus
     exec(compile(module, str(source_path), "exec"), namespace)
     return namespace[method_name]
 
 
 def _load_record_golden_sample_method(namespace: dict):
     namespace.setdefault("create_golden_context", create_golden_context)
-    namespace.setdefault("has_default_stimulus_source", has_default_stimulus_source)
     namespace.setdefault("create_golden_analysis_input", create_golden_analysis_input)
     namespace.setdefault("resolve_output_amplitude", resolve_output_amplitude)
     namespace.setdefault("build_recording_wav_calibration_metadata", lambda *args, **kwargs: {"recorded_channels": []})

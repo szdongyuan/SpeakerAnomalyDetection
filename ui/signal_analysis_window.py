@@ -65,7 +65,6 @@ from base.golden_sample_comparison import (
 )
 from base.golden_sample_export_payload import build_golden_sample_curve_exports
 from base.stimulus_signal.methods import analysis_stimulus_method
-from consts.frequency_stepped_consts import FREQUENCY_STEPPED_WAV_ERROR_KEY
 from base.core_algorithm.response.frequency_band_analyzer import (
     FrequencyBandAnalyzer,
     BandAnalysisResult,
@@ -330,7 +329,6 @@ def _analysis_stimulus_metadata(stimulus_info: dict, sample_rate):
         return metadata
 
     passthrough_keys = (
-        FREQUENCY_STEPPED_WAV_ERROR_KEY,
         "frequency_mode",
         "frequencies",
         "segments",
