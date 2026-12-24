@@ -1,6 +1,3 @@
-
-from ui.i18n import LanguageMenu, initialize_language, show_startup_warnings, tr
-from ui.i18n.recording import archive_error
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +7,12 @@ if __name__ == "__main__":
     from multiprocessing import freeze_support
     freeze_support()
 
+from base.qt_runtime import preload_system_msvcp
+
+preload_system_msvcp()
+
+from ui.i18n import LanguageMenu, initialize_language, show_startup_warnings, tr
+from ui.i18n.recording import archive_error
 from PyQt5.QtCore import Qt, QPoint, QUrl, QTimer, pyqtSignal
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QDesktopServices
 from PyQt5.QtWidgets import QAction, QApplication, QDialog, QDialogButtonBox, QLabel, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
