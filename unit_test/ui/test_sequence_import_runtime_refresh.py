@@ -161,7 +161,7 @@ def test_stale_mode_state_preserves_same_import_stimulus_config_refresh():
     assert window.data_btn.enabled is True
 
 
-def test_stimulus_config_update_rebuilds_reference_at_imported_rate(monkeypatch):
+def test_stimulus_config_update_defers_reference_at_imported_rate(monkeypatch):
     window = _runtime_window()
     original_mono = window.data_struct.store_wave_data
     original_multi = window.data_struct.store_wave_data_multi
@@ -187,6 +187,10 @@ def test_stimulus_config_update_rebuilds_reference_at_imported_rate(monkeypatch)
 
     sequence_widget.SequenceWindow.on_sequence_config_updated(window)
 
+    assert calls == []
+    assert window.data_struct.stimulus_data is None
+    assert window.data_btn.enabled is True
+    assert window._refresh_import_stimulus_analysis_reference(window.sequence_config[0]["seq1"]["acq"]["detail"])
     assert calls[0][2] == 32000
     assert window.sequence_config[0]["seq1"]["acq"]["detail"]["stimulus_info"]["sample_rate"] == 44100
     assert window.data_struct.store_wave_data is original_mono
@@ -222,6 +226,8 @@ def test_failed_stimulus_refresh_clears_only_reference(monkeypatch, failure):
 
     sequence_widget.SequenceWindow.on_sequence_config_updated(window)
 
+    assert warnings == []
+    assert not window._refresh_import_stimulus_analysis_reference(window.sequence_config[0]["seq1"]["acq"]["detail"])
     assert len(warnings) == 1
     assert warnings[0][1] == "提示"
     expected_message = (

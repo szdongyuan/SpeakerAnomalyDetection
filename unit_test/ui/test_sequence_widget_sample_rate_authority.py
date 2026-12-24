@@ -85,7 +85,7 @@ def test_play_and_record_blocks_mismatched_samplerates(monkeypatch):
 def test_play_and_record_uses_device_samplerate_not_stimulus_config_rate(monkeypatch):
     win = _window(
         "PLAY_AND_RECORD",
-        {"stimulus_info": {"sample_rate": 44100, "total_time": 0.01}},
+        {"stimulus_info": {"sample_rate": 44100, "total_time": 0.01, "stimulus_method": "chirp"}},
         mic={"samplerate": 48000, "hostapi": 1, "name": "mic"},
         speaker={"samplerate": 48000, "hostapi": 1, "name": "speaker", "index": 2},
     )
@@ -106,6 +106,9 @@ def test_play_and_record_uses_device_samplerate_not_stimulus_config_rate(monkeyp
 
     assert sample_rate == 48000
     assert stimulus_dict["sr"] == 48000
+    assert len(stimulus_dict["data"]) == 480
+    assert stimulus_dict["data"] is win.data_struct.stimulus_data
+    assert np.any(stimulus_dict["data"])
     assert recorded_dict["sample_rate"] == 48000
 
 

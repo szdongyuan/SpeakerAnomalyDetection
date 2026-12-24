@@ -1,28 +1,26 @@
-import hashlib
 import copy
+import json
 import os
-import re
 import logging
+from types import SimpleNamespace
 
 import numpy as np
 
-from base.file_ops import FileOps
 from base.pre_processing.swept_sine_chirps import StimulusSignal
 from base.stimulus_signal.frequency_stepped import (
     generate_frequency_stepped,
     resolve_frequency_stepped_schedule,
 )
 from base.stimulus_signal.methods import normalize_stimulus_method
-from base.save_data import save_audio_simple
-from base.load_audio import load_audio_simple
+from base.load_audio import load_audio_preserve_rate, load_audio_simple
 from base.log_manager import LogManager
 from consts.frequency_stepped_consts import (
-    FREQUENCY_STEPPED_FILENAME_KEYS,
+    FREQUENCY_STEPPED_CANONICAL_METADATA_KEYS,
     FREQUENCY_STEPPED_GENERATOR_KEYS,
+    FREQUENCY_STEPPED_LABEL,
     FREQUENCY_STEPPED_METHOD,
     SUPPORTED_STIMULUS_METHODS,
 )
-from consts import model_consts
 from consts.running_consts import DEFAULT_DIR
 
 
@@ -34,43 +32,6 @@ def _get_logger(logger=None):
     except Exception:
         logging.basicConfig(level=logging.INFO)
         return logging.getLogger("core")
-
-
-def _sanitize_filename(name: str) -> str:
-    """
-    Make a string safe for use as a filename on Windows/macOS/Linux.
-    """
-    if not name:
-        return "stimulus"
-    # Replace reserved characters on Windows: \ / : * ? " < > |
-    name = re.sub(r'[\\\\/:*?"<>|]+', "_", name)
-    name = name.strip().strip(".")
-    return name or "stimulus"
-
-
-def _build_stimulus_name_from_info(stimulus_info: dict) -> str:
-    try:
-        info = stimulus_info or {}
-        if normalize_stimulus_method(info.get("stimulus_method", "")) == FREQUENCY_STEPPED_METHOD:
-            values = []
-            for key in FREQUENCY_STEPPED_FILENAME_KEYS:
-                if key not in info or info.get(key) is None:
-                    continue
-                value = info.get(key)
-                if key == "stimulus_method":
-                    value = FREQUENCY_STEPPED_METHOD
-                values.append(str(value))
-            raw = "_".join(values)
-        else:
-            raw = "_".join(str(v) for v in info.values())
-    except Exception:
-        raw = ""
-    raw = _sanitize_filename(raw)
-    # Prevent extremely long filenames on Windows
-    if len(raw) > 180:
-        digest = hashlib.md5(raw.encode("utf-8")).hexdigest()[:10]
-        raw = raw[:160] + "_" + digest
-    return raw
 
 
 def _iter_candidate_paths(raw_path: str, base_dirs: list) -> list:
@@ -104,16 +65,100 @@ def _iter_candidate_paths(raw_path: str, base_dirs: list) -> list:
 
 
 def required_stimulus_wav_key(detail):
-    """Return the source file key when parameters alone cannot reproduce the waveform."""
+    """Return the selected manual WAV key, if any."""
     info = detail.get("stimulus_info") or {}
-    method = normalize_stimulus_method(info.get("stimulus_method", "chirp"))
-    if method == FREQUENCY_STEPPED_METHOD:
-        return None
-    if info.get("use_custom_stimulus") is not True and detail.get("load_stimulus_signal_path"):
+    custom = isinstance(info, dict) and info.get("use_custom_stimulus") is True
+    if not custom and detail.get("load_stimulus_signal_path"):
         return "load_stimulus_signal_path"
-    if method == "noise" and detail.get("stimulus_signal_path"):
-        return "stimulus_signal_path"
     return None
+
+
+def runtime_stimulus_definition(detail):
+    """Compare the selected source and known fields used to prepare its samples."""
+    detail = detail or {}
+    info = detail.get("stimulus_info")
+    if not isinstance(info, dict):
+        info = {}
+    method = normalize_stimulus_method(info.get("stimulus_method", ""))
+    wav_key = required_stimulus_wav_key(detail)
+    path = detail[wav_key] if wav_key else None
+
+    if method == FREQUENCY_STEPPED_METHOD:
+        keys = tuple(key for key in FREQUENCY_STEPPED_GENERATOR_KEYS if key != "sample_rate")
+    elif path:
+        # The loaded waveform sets the duration. Keep the authored analysis inputs.
+        keys = ("stimulus_type", "repeat_times", "start_freq", "stop_freq", "num_steps")
+    elif method == "noise":
+        keys = ("stimulus_type", "total_time", "repeat_times")
+    else:
+        keys = ("stimulus_type", "total_time", "repeat_times", "start_freq", "stop_freq")
+        if method == "step":
+            keys += ("num_steps",)
+    # JSON distinguishes integer, float and boolean inputs the generators treat differently.
+    return json.dumps([path, method, {key: info[key] for key in keys if key in info}], sort_keys=True)
+
+
+class QueueStimulusCache:
+    """A single generated waveform and its derived metadata for a queue item."""
+
+    def __init__(self, *, reuse=None):
+        self._reuse = reuse
+        self.clear()
+
+    def clear(self):
+        self._key = None
+        self._prepared = None
+
+    def retain_definition(self, detail):
+        if self._key is not None and self._key[2] != runtime_stimulus_definition(detail):
+            self.clear()
+
+    @staticmethod
+    def _key_for(detail, queue_path, rate):
+        path = os.path.normcase(os.path.abspath(queue_path)) if queue_path else None
+        return path, rate, runtime_stimulus_definition(detail)
+
+    def adopt_prepared(self, draft, detail, queue_path, rate):
+        """Promote a successful draft only if it matches the saved acquisition."""
+        if draft is not None and draft._key == self._key_for(detail, queue_path, rate):
+            self._key, self._prepared = draft._key, draft._prepared
+
+    def prepare(self, target, detail, queue_path, runtime_sample_rate, logger):
+        if detail is None or required_stimulus_wav_key(detail):
+            self.clear()
+            return _prepare_runtime_stimulus(target, detail, queue_path, runtime_sample_rate, logger)
+
+        rate = _runtime_sample_rate_value(runtime_sample_rate)
+        key = self._key_for(detail, queue_path, rate)
+        if self._key == key:
+            prepared = self._prepared
+        elif self._reuse is not None and self._reuse._key == key:
+            prepared = self._reuse._prepared
+        else:
+            self.clear()
+            prepared = SimpleNamespace()
+            if not _prepare_runtime_stimulus(prepared, detail, queue_path, rate, logger):
+                return False
+            if prepared.sample_rate != rate:
+                raise ValueError(f"Generated stimulus sampling rate {prepared.sample_rate} does not match {rate}")
+            metadata = prepared.stimulus_info
+            keys = {"stimulus_method"}
+            if metadata["stimulus_method"] == FREQUENCY_STEPPED_METHOD:
+                keys = FREQUENCY_STEPPED_CANONICAL_METADATA_KEYS | {"resolution"}
+            prepared.stimulus_info = {key: value for key, value in metadata.items() if key in keys}
+            self._key, self._prepared = key, prepared
+
+        samples = prepared.stimulus_data
+        info = copy.deepcopy(detail["stimulus_info"])
+        info.update(copy.deepcopy(prepared.stimulus_info))
+        alignment = getattr(prepared, "alignment_sample_count", None)
+        if info["stimulus_method"] == FREQUENCY_STEPPED_METHOD:
+            info.setdefault("stimulus_label", FREQUENCY_STEPPED_LABEL)
+        else:
+            _sync_waveform_runtime_metadata(info, samples, rate)
+            info.pop("alignment_sample_count", None)
+        _publish_runtime_stimulus(target, samples, rate, info, alignment)
+        return True
 
 
 def resolve_stimulus_wav_path(raw_path, config_path=None):
@@ -124,32 +169,38 @@ def resolve_stimulus_wav_path(raw_path, config_path=None):
     return next((path for path in candidates if os.path.isfile(path)), candidates[0])
 
 
-def _try_load_existing_wav(detail: dict, sample_rate: int, base_dirs: list, logger=None, keys=None):
-    """
-    Try loading wav from configured detail path keys.
-    Returns (y, used_abs_path) or (None, None).
-    """
+def load_selected_stimulus_wav(detail, sample_rate, config_path=None, logger=None, *,
+                               read_resampled=None, read_native=None, data_dir=None):
+    """Decode the selected WAV using the data-directory and queue-directory search order."""
+    config_dir = os.path.dirname(config_path) if config_path else None
+    return _try_load_existing_wav(
+        detail, sample_rate, [DEFAULT_DIR if data_dir is None else data_dir, config_dir], logger=logger,
+        read_resampled=read_resampled, read_native=read_native,
+    )
+
+
+def _try_load_existing_wav(detail, sample_rate, base_dirs, logger=None, *, read_resampled=None, read_native=None):
+    key = required_stimulus_wav_key(detail)
+    if key is None:
+        return None, None, None
     logger = _get_logger(logger)
-
-    if keys is None:
-        keys = ("stimulus_signal_path", "load_stimulus_signal_path")
-
-    for key in keys:
-        raw = (detail or {}).get(key)
-        for p in _iter_candidate_paths(raw, base_dirs):
-            if not p:
-                continue
-            if not os.path.exists(p):
-                continue
-            try:
-                y, _ = load_audio_simple(p, sample_rate)
-                if y is None or not np.size(y) or not np.all(np.isfinite(y)):
-                    continue
-                return y, p
-            except Exception as e:
-                logger.warning(f"Failed to load stimulus wav at {p}: {e}")
-                continue
-    return None, None
+    read_resampled = read_resampled or load_audio_simple
+    read_native = read_native or load_audio_preserve_rate
+    for path in _iter_candidate_paths(detail[key], base_dirs):
+        if not os.path.exists(path):
+            continue
+        try:
+            if sample_rate is None:
+                samples, rate = read_native(path)
+            else:
+                samples, _ = read_resampled(path, sample_rate)
+                rate = sample_rate
+            if samples is not None and _waveform_sample_count(samples) and np.all(np.isfinite(samples)):
+                return samples, path, rate
+            logger.warning(f"Invalid stimulus WAV samples at {path}")
+        except Exception as exc:
+            logger.warning(f"Failed to load stimulus wav at {path}: {exc}")
+    return None, None, None
 
 
 def _waveform_sample_count(stimulus_signal) -> int:
@@ -159,15 +210,34 @@ def _waveform_sample_count(stimulus_signal) -> int:
     return int(signal.shape[0])
 
 
-def _sync_loaded_wav_runtime_metadata(stimulus_info: dict, stimulus_signal, sample_rate: int) -> None:
-    if not isinstance(stimulus_info, dict):
-        return
+def _sync_waveform_runtime_metadata(stimulus_info: dict, stimulus_signal, sample_rate: int) -> None:
     sample_count = _waveform_sample_count(stimulus_signal)
     stimulus_info["sample_rate"] = int(sample_rate)
     stimulus_info["total_time"] = float(sample_count) / float(sample_rate)
-    for key in ("sample_count", "num_samples", "playback_sample_count", "alignment_sample_count"):
+    stimulus_info["playback_sample_count"] = sample_count
+    for key in ("sample_count", "num_samples"):
         if key in stimulus_info:
             stimulus_info[key] = sample_count
+
+
+def _manual_wav_runtime_info(stimulus_info, samples, rate):
+    info = copy.deepcopy(stimulus_info)
+    method = normalize_stimulus_method(info.get("stimulus_method", "chirp"))
+    if method == FREQUENCY_STEPPED_METHOD:
+        try:
+            schedule = resolve_frequency_stepped_schedule(info, rate).metadata
+        except (TypeError, ValueError, OverflowError):
+            schedule = {}
+        if schedule.get("playback_sample_count") == _waveform_sample_count(samples):
+            info.update(schedule)
+        else:
+            for key in FREQUENCY_STEPPED_CANONICAL_METADATA_KEYS.difference(FREQUENCY_STEPPED_GENERATOR_KEYS):
+                info.pop(key, None)
+            method = "external_wav"
+    elif method not in SUPPORTED_STIMULUS_METHODS:
+        method = "external_wav"
+    info.update(stimulus_method=method, use_custom_stimulus=False)
+    return info, method
 
 
 def _require_supported_stimulus_method(method):
@@ -194,7 +264,9 @@ def _runtime_sample_rate_value(runtime_sample_rate) -> int:
 
 def _runtime_stimulus_info(detail: dict, runtime_sample_rate: int) -> dict:
     stimulus_info = dict((detail or {}).get("stimulus_info") or {})
-    method = normalize_stimulus_method(stimulus_info.get("stimulus_method", "chirp"))
+    if not stimulus_info.get("stimulus_method"):
+        raise ValueError("Missing stimulus parameters")
+    method = normalize_stimulus_method(stimulus_info["stimulus_method"])
     _require_supported_stimulus_method(method)
     stimulus_info["stimulus_method"] = method
     stimulus_info["sample_rate"] = runtime_sample_rate
@@ -276,47 +348,42 @@ def _generate_stimulus_data_at_rate(detail: dict, stimulus_info: dict, sample_ra
     return stimulus_data, sample_rate, stimulus_info, method
 
 
-def noise_filename_stem(data, sample_rate):
-    # Two independent noise realizations can have identical settings.
-    digest = hashlib.sha256(np.asarray(data, dtype="<f4").tobytes()).hexdigest()
-    return f"noise_{sample_rate}_{digest}"
+def _prepare_runtime_stimulus(data_struct, detail, using_config_path, runtime_sample_rate, logger):
+    if detail is None:
+        return False
+
+    key = required_stimulus_wav_key(detail)
+    if key:
+        rate = _runtime_sample_rate_value(runtime_sample_rate)
+        samples, _, _ = load_selected_stimulus_wav(detail, rate, using_config_path, logger)
+        if samples is None:
+            return False
+        info, method = _manual_wav_runtime_info(detail.get("stimulus_info") or {}, samples, rate)
+    else:
+        runtime_detail = {"stimulus_info": copy.deepcopy(detail.get("stimulus_info"))}
+        samples, rate, info, method = _generate_stimulus_data(runtime_detail, runtime_sample_rate, logger=logger)
+
+    if key or method != FREQUENCY_STEPPED_METHOD:
+        _sync_waveform_runtime_metadata(info, samples, rate)
+
+    alignment = None
+    if method == FREQUENCY_STEPPED_METHOD:
+        alignment = info.get("alignment_sample_count")
+    else:
+        info.pop("alignment_sample_count", None)
+
+    _publish_runtime_stimulus(data_struct, samples, rate, info, alignment)
+    return True
 
 
-def generate_and_save_stimulus(detail: dict, *, runtime_sample_rate: int, logger=None):
-    """
-    Generate stimulus from detail["stimulus_info"], save to STORED_STIMULUS_PATH,
-    and update detail["stimulus_signal_path"] (relative to DEFAULT_DIR).
-
-    Returns (stimulus_data, sample_rate, saved_abs_path) or (None, sr, None) on failure.
-    """
-    sample_rate = _runtime_sample_rate_value(runtime_sample_rate)
-    stimulus_info = _runtime_stimulus_info(detail, sample_rate)
-    return _generate_and_save_stimulus_at_rate(detail, stimulus_info, sample_rate, logger=logger)
-
-
-def _generate_and_save_stimulus_at_rate(detail: dict, stimulus_info: dict, sample_rate: int, logger=None):
-    logger = _get_logger(logger)
-    stimulus_data, sample_rate, stimulus_info, _method = _generate_stimulus_data_at_rate(
-        detail, stimulus_info, sample_rate, logger=logger,
-    )
-
-    # Save to disk
-    try:
-        if _method == "noise":
-            stimulus_name = noise_filename_stem(stimulus_data, sample_rate)
-        else:
-            stimulus_name = _build_stimulus_name_from_info(stimulus_info)
-        save_path = os.path.join(model_consts.STORED_STIMULUS_PATH, f"{stimulus_name}.wav")
-        os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        save_audio_simple(save_path, stimulus_data, sample_rate)
-        rel = FileOps.get_relative_path(save_path, DEFAULT_DIR)
-        detail["stimulus_signal_path"] = rel
-        # We re-generated, so the original loaded wav is not relevant anymore
-        detail["load_stimulus_signal_path"] = None
-        return stimulus_data, sample_rate, save_path
-    except Exception as e:
-        logger.error(f"Failed to save regenerated stimulus wav: {e}")
-        return stimulus_data, sample_rate, None
+def _publish_runtime_stimulus(data_struct, samples, rate, info, alignment):
+    if alignment is not None:
+        data_struct.alignment_sample_count = alignment
+    elif hasattr(data_struct, "alignment_sample_count"):
+        del data_struct.alignment_sample_count
+    data_struct.stimulus_data = samples
+    data_struct.stimulus_info = info
+    data_struct.sample_rate = rate
 
 
 def set_data_struct_stimulus_signal(
@@ -326,59 +393,14 @@ def set_data_struct_stimulus_signal(
     *,
     runtime_sample_rate: int,
     logger=None,
+    cache=None,
 ) -> bool:
-    """Prepare playback or a golden capture. Only new noise needs a persisted WAV."""
-    if detail is None:
-        return False
-    logger = _get_logger(logger)
-    sample_rate = _runtime_sample_rate_value(runtime_sample_rate)
-    stimulus_info = _runtime_stimulus_info(detail, sample_rate)
-    method = stimulus_info["stimulus_method"]
-    config_dir = os.path.dirname(using_config_path) if using_config_path else None
-    key = required_stimulus_wav_key(detail)
-    modified = False
-    stimulus_signal = None
-    if key:
-        stimulus_signal, _ = _try_load_existing_wav(
-            detail, sample_rate, [DEFAULT_DIR, config_dir], logger=logger, keys=(key,)
-        )
-        if stimulus_signal is None:
-            raise ValueError(f"Cannot load stimulus WAV: {detail[key]}")
-    elif method == "noise":
-        stimulus_signal, sample_rate, saved_path = _generate_and_save_stimulus_at_rate(
-            detail, stimulus_info, sample_rate, logger=logger
-        )
-        if not saved_path:
-            raise ValueError("Cannot save noise stimulus WAV")
-        modified = True
-    elif method != FREQUENCY_STEPPED_METHOD and detail.get("stimulus_signal_path"):
-        # Older queues may have used a resampled WAV when recording their golden
-        # sample. Keep that exact playback when available, even across rate changes.
-        stimulus_signal, _ = _try_load_existing_wav(
-            detail, sample_rate, [DEFAULT_DIR, config_dir], logger=logger, keys=("stimulus_signal_path",)
-        )
-    if stimulus_signal is None:
-        stimulus_signal, sample_rate, stimulus_info, method = _generate_stimulus_data_at_rate(
-            detail, stimulus_info, sample_rate, logger=logger
-        )
-
-    # Apply to data_struct
-    if hasattr(data_struct, "alignment_sample_count"):
-        delattr(data_struct, "alignment_sample_count")
-    current_stimulus_info = detail.get("stimulus_info") or stimulus_info
-    if method == FREQUENCY_STEPPED_METHOD:
-        data_struct.stimulus_info = current_stimulus_info
-    else:
-        data_struct.stimulus_info = dict(current_stimulus_info)
-        data_struct.stimulus_info.pop("alignment_sample_count", None)
-    data_struct.stimulus_data = stimulus_signal
-    data_struct.sample_rate = sample_rate
-    if method == FREQUENCY_STEPPED_METHOD:
-        try:
-            data_struct.alignment_sample_count = int(data_struct.stimulus_info.get("alignment_sample_count"))
-        except (TypeError, ValueError, AttributeError):
-            pass
-    return modified
+    """Prepare playback or a golden capture. The return value reports configuration changes."""
+    if detail is not None and not set_data_struct_analysis_reference_signal(
+        data_struct, detail, using_config_path, runtime_sample_rate=runtime_sample_rate, logger=logger, cache=cache,
+    ):
+        raise ValueError(f"Cannot load stimulus WAV: {detail['load_stimulus_signal_path']}")
+    return False
 
 
 def set_data_struct_analysis_reference_signal(
@@ -388,46 +410,8 @@ def set_data_struct_analysis_reference_signal(
     *,
     runtime_sample_rate: int,
     logger=None,
+    cache=None,
 ) -> bool:
-    logger = _get_logger(logger)
-    if detail is None:
-        return False
-
-    sample_rate = _runtime_sample_rate_value(runtime_sample_rate)
-    runtime_detail = copy.deepcopy(detail)
-    stimulus_info = _runtime_stimulus_info(runtime_detail, sample_rate)
-    method = stimulus_info["stimulus_method"]
-
-    config_dir = os.path.dirname(using_config_path) if using_config_path else None
-    base_dirs = [DEFAULT_DIR, config_dir]
-    key = required_stimulus_wav_key(runtime_detail)
-    if key:
-        stimulus_signal, _ = _try_load_existing_wav(
-            runtime_detail, sample_rate, base_dirs, logger=logger, keys=(key,)
-        )
-        if stimulus_signal is None:
-            return False
-        if key == "load_stimulus_signal_path":
-            _sync_loaded_wav_runtime_metadata(stimulus_info, stimulus_signal, sample_rate)
-    else:
-        stimulus_signal, sample_rate, stimulus_info, method = _generate_stimulus_data_at_rate(
-            runtime_detail, stimulus_info, sample_rate, logger=logger
-        )
-
-    if hasattr(data_struct, "alignment_sample_count"):
-        delattr(data_struct, "alignment_sample_count")
-    current_stimulus_info = runtime_detail.get("stimulus_info") or stimulus_info
-    if method == FREQUENCY_STEPPED_METHOD:
-        data_struct.stimulus_info = current_stimulus_info
-    else:
-        data_struct.stimulus_info = dict(current_stimulus_info)
-        data_struct.stimulus_info.pop("alignment_sample_count", None)
-    data_struct.stimulus_data = stimulus_signal
-    data_struct.sample_rate = sample_rate
-    if method == FREQUENCY_STEPPED_METHOD:
-        try:
-            data_struct.alignment_sample_count = int(data_struct.stimulus_info.get("alignment_sample_count"))
-        except (TypeError, ValueError, AttributeError):
-            pass
-    return True
-
+    if cache is not None:
+        return cache.prepare(data_struct, detail, using_config_path, runtime_sample_rate, logger)
+    return _prepare_runtime_stimulus(data_struct, detail, using_config_path, runtime_sample_rate, logger)

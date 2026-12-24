@@ -62,17 +62,26 @@ def _production_summary(data):
 
 @pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.parametrize("setup", [48000], indirect=True)
-def test_confirming_config_prepares_polarity_before_recording(app, setup, monkeypatch, streaming):
+@pytest.mark.parametrize("different_stimulus", [False, True])
+def test_polarity_validates_prepared_stimulus_before_recording(app, setup, monkeypatch, streaming, different_stimulus):
+    from base.data_struct.data_deal_struct import DataDealStruct
+    from base.stimulus_resolver import QueueStimulusCache, StimulusSignal
     from ui.sequence import sequence_widget
 
     data, path = setup
+    fixture_waveform = data.stimulus_data
+    sample_rate = data.sample_rate
+    data.clear_data = lambda: DataDealStruct.clear_data(data)
     analysis_config = {
         "display_sequence": ["POL1"], "POL1": {"type": "POL"},
         "golden_sample_result_path": str(path),
     }
     window = Mock(
         data_struct=data, analysis_config={}, using_config_path="sequence.json",
-        sequence_config=[{"seq1": {"acq": {"mode": "PLAY_AND_RECORD", "detail": {}}}}],
+        sequence_config=[{"seq1": {"acq": {"mode": "PLAY_AND_RECORD", "detail": {
+            "stimulus_info": {"stimulus_method": "chirp", "stop_freq": 3000, "total_time": 0.5}
+        }}}}],
+        stimulus_cache=QueueStimulusCache(),
         mic={"samplerate": data.sample_rate}, speaker={"samplerate": data.sample_rate}, mic_channels=[0],
         count_board=None, player_status_flag=False, _record_workflow_busy=False, tcp_flag=False,
         analysis_window=[], _analysis_result_summary_window=None,
@@ -83,20 +92,43 @@ def test_confirming_config_prepares_polarity_before_recording(app, setup, monkey
         lambda: sequence_widget.SequenceWindow.init_data_struct_stimulus_config(window)
     )
     window.checked_work_status_message.return_value = False
-    window.reset_work_pram.return_value = ({"data": data.stimulus_data}, {"input_channels": [0]}, data.sample_rate)
-    window._should_use_streaming_recording.return_value = streaming
-    monkeypatch.setattr(
-        sequence_widget.AnalysisModelSelect, "set_data_struct_stimulus_signal", lambda *args, **kwargs: False
+    window.reset_work_pram.side_effect = (
+        lambda *args, **kwargs: sequence_widget.SequenceWindow.reset_work_pram(window, *args, **kwargs)
     )
+    window._prepare_output_calibration.return_value = SimpleNamespace(error=None, amplitude=0.25)
+    window._build_current_wav_calibration_metadata.return_value = {}
+    monkeypatch.setattr(sequence_widget, "get_recorded_info", lambda *args: ("recorded.wav", {}))
+    if not different_stimulus:
+        monkeypatch.setattr(
+            StimulusSignal, "generate_chirps", staticmethod(lambda **info: (fixture_waveform, sample_rate))
+        )
+    warnings = []
+    monkeypatch.setattr(sequence_widget.MessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    window._should_use_streaming_recording.return_value = streaming
     compare = Mock(wraps=polarity_reference.compare_polarity)
     monkeypatch.setattr(polarity_reference, "compare_polarity", compare)
 
     sequence_widget.SequenceWindow.on_sequence_config_updated(window)
-    assert compare.call_count == 1
+    assert compare.call_count == 0
     sequence_widget.SequenceWindow.judge_play_and_record(window)
-    assert compare.call_count == 1
-    start = window._start_streaming_recording if streaming else window._start_blocking_recording
-    start.assert_called_once_with(*window.reset_work_pram.return_value)
+    if different_stimulus:
+        assert any("激励已变化，请重新录制黄金样本" in warning for warning in warnings)
+        window._start_streaming_recording.assert_not_called()
+        window._start_blocking_recording.assert_not_called()
+        assert data.store_wave_data is fixture_waveform
+        assert data.stimulus_data is fixture_waveform
+    else:
+        assert compare.call_count == 1
+        start = window._start_streaming_recording if streaming else window._start_blocking_recording
+        start.assert_called_once()
+        stimulus, recorded, rate = start.call_args.args
+        assert stimulus["data"] is data.stimulus_data is fixture_waveform
+        assert recorded["input_channels"] == [0]
+        assert rate == sample_rate
+        window._record_workflow_busy = False
+        sequence_widget.SequenceWindow.judge_play_and_record(window)
+        assert compare.call_count == 1
+        assert start.call_count == 2
 
 
 def test_polarity_window_reuses_only_the_verified_preparation(app, setup, monkeypatch):

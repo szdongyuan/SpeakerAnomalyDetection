@@ -398,7 +398,7 @@ def test_confirm_regenerates_generated_waveform_after_selected_speaker_samplerat
 
     assert not saved_audio
     assert len(window.stimulus_data) == 441
-    assert window.final_save_data["stimulus_signal_path"] is None
+    assert "stimulus_signal_path" not in window.final_save_data
     assert window.final_save_data["stimulus_info"]["sample_rate"] == 44100
 
 

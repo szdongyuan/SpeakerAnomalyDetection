@@ -209,18 +209,25 @@ def test_ui_import_shim_reraises_plain_audio_sample_rate_import_error(monkeypatc
             sys.modules[module_name] = original_module
 
 
-def test_generate_and_save_uses_runtime_sample_rate_not_config(monkeypatch, tmp_path):
-    monkeypatch.setattr(stimulus_resolver.model_consts, "STORED_STIMULUS_PATH", str(tmp_path))
+def test_playback_generates_at_runtime_sample_rate_without_modifying_config():
     detail = _chirp_detail(config_rate=44100)
+    target = SimpleNamespace()
 
-    data, sample_rate, _ = stimulus_resolver.generate_and_save_stimulus(
-        detail,
-        runtime_sample_rate=48000,
-    )
+    stimulus_resolver.set_data_struct_stimulus_signal(target, detail, runtime_sample_rate=48000)
 
-    assert sample_rate == 48000
-    assert detail["stimulus_info"]["sample_rate"] == 48000
-    assert len(data) == int(0.01 * 48000)
+    assert target.sample_rate == 48000
+    assert target.stimulus_info["sample_rate"] == 48000
+    assert len(target.stimulus_data) == int(0.01 * 48000)
+    assert detail == _chirp_detail(config_rate=44100)
+
+
+@pytest.mark.parametrize("detail", [
+    {"stimulus_signal_path": "old.wav"},
+    {"stimulus_signal_path": "old.wav", "stimulus_info": {"use_custom_stimulus": False}},
+])
+def test_obsolete_path_without_stimulus_parameters_reports_configuration_error(detail):
+    with pytest.raises(ValueError, match="Missing .*stimulus parameters"):
+        stimulus_resolver.set_data_struct_stimulus_signal(SimpleNamespace(), detail, runtime_sample_rate=48000)
 
 
 def test_set_data_struct_requires_runtime_sample_rate():
@@ -238,7 +245,7 @@ def test_existing_wav_loads_with_runtime_sample_rate(monkeypatch):
     monkeypatch.setattr(stimulus_resolver, "load_audio_simple", fake_load)
     monkeypatch.setattr(stimulus_resolver.os.path, "exists", lambda path: True)
     detail = _chirp_detail(config_rate=44100)
-    detail["stimulus_signal_path"] = "existing.wav"
+    detail["load_stimulus_signal_path"] = "existing.wav"
     data_struct = SimpleNamespace()
 
     stimulus_resolver.set_data_struct_stimulus_signal(
@@ -427,9 +434,7 @@ def test_sequence_init_play_and_record_resolves_duplex_runtime_rate(monkeypatch)
         return False
 
     monkeypatch.setattr(
-        sequence_widget.AnalysisModelSelect,
-        "set_data_struct_stimulus_signal",
-        staticmethod(fake_set_data_struct_stimulus_signal),
+        sequence_widget, "set_data_struct_stimulus_signal", fake_set_data_struct_stimulus_signal,
     )
     win = SimpleNamespace(
         sequence_config=[
@@ -444,7 +449,8 @@ def test_sequence_init_play_and_record_resolves_duplex_runtime_rate(monkeypatch)
     sequence_widget.SequenceWindow.init_data_struct_stimulus_config(win)
 
     assert win.data_struct.sample_rate == 48000
-    assert calls[-1][3] == 48000
+    assert calls == []
+    assert win.data_struct.stimulus_data is None
 
 
 def test_sequence_init_play_and_record_mismatch_clears_stale_runtime_stimulus_state(monkeypatch):
@@ -474,9 +480,7 @@ def test_sequence_init_play_and_record_mismatch_clears_stale_runtime_stimulus_st
         mic_channels=[0],
     )
     monkeypatch.setattr(
-        sequence_widget.AnalysisModelSelect,
-        "set_data_struct_stimulus_signal",
-        staticmethod(lambda *args, **kwargs: calls.append((args, kwargs))),
+        sequence_widget, "set_data_struct_stimulus_signal", lambda *args, **kwargs: calls.append((args, kwargs)),
     )
     monkeypatch.setattr(sequence_widget, "get_recorded_info", lambda *args: ("out.wav", {}))
     monkeypatch.setattr(sequence_widget.MessageBox, "warning", lambda *args, **kwargs: None)
@@ -498,9 +502,7 @@ def test_sequence_init_import_stimulus_audio_defers_reference_generation(monkeyp
 
     calls = []
     monkeypatch.setattr(
-        sequence_widget.AnalysisModelSelect,
-        "set_data_struct_stimulus_signal",
-        staticmethod(lambda *args, **kwargs: calls.append((args, kwargs))),
+        sequence_widget, "set_data_struct_stimulus_signal", lambda *args, **kwargs: calls.append((args, kwargs)),
     )
     win = SimpleNamespace(
         sequence_config=[

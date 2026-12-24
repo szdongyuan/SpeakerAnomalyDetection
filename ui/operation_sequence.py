@@ -30,14 +30,15 @@ from base.acquisition_recording_defaults import (
 )
 from base.audio_sample_rate import resolve_duplex_sample_rate, resolve_input_sample_rate
 from base.stimulus_defaults import (
-    default_wav_length,
-    has_default_stimulus,
+    configured_stimulus_sample_count,
     load_default_stimulus,
-    prepare_default_stimulus,
+    stimulus_config_fields,
 )
 from base.stimulus_resolver import (
+    QueueStimulusCache,
     required_stimulus_wav_key,
     resolve_stimulus_wav_path,
+    load_selected_stimulus_wav,
     set_data_struct_stimulus_signal as _safe_set_data_struct_stimulus_signal,
 )
 from base.soundcard_audio_processor import SoundcardAudioProcessor
@@ -175,22 +176,21 @@ def _operation_sequence_signal_len(mode, detail, mic=None, speaker=None, *, usin
         return 0
     if not result.ok:
         return 0
-    if mode == "PLAY_AND_RECORD" and has_default_stimulus(detail):
-        wav_length = default_wav_length(detail, result.sample_rate, using_config_path)
-        if wav_length is not None:
-            return wav_length
+    if mode == "PLAY_AND_RECORD":
+        return configured_stimulus_sample_count(detail or {}, result.sample_rate, using_config_path) or 0
     return _signal_len_from_rate(detail, result.sample_rate)
 
 
 class AnalysisModelSelect(QDialog):
 
-    def __init__(self, using_config_path, mic=None, speaker=None, mic_channels=None):
+    def __init__(self, using_config_path, mic=None, speaker=None, mic_channels=None, *, stimulus_cache=None):
         super().__init__()
         # When main window has no active config selected ("无配置"), using_config_path can be None.
         # Fall back to the built-in default sequence config so the test-queue window can still open.
         if not using_config_path:
             using_config_path = DEFAULT_DIR + "ui/ui_config/none_path.json"
         self.using_config_path = using_config_path
+        self.stimulus_draft = QueueStimulusCache(reuse=stimulus_cache)
         # When user selects a target path via “新建”, confirm should save to that path
         # without touching main window's using_config_path registry.
         self._new_target_path_selected = False
@@ -556,19 +556,21 @@ class AnalysisModelSelect(QDialog):
             return
 
         try:
-            # Prepare this golden operation's paired stimulus.
-            if has_default_stimulus(detail):
-                prepare_default_stimulus(
-                    golden_context, detail, runtime_sample_rate, queue_path=self.using_config_path,
-                    write_wav=True, logger=self.default_logger,
-                )
-            else:
-                self.set_data_struct_stimulus_signal(
-                    golden_context, detail, using_config_path=self.using_config_path,
-                    runtime_sample_rate=runtime_sample_rate, logger=self.default_logger,
-                )
+            # Keep the waveform for the last saved baseline until this attempt saves successfully.
+            attempt_cache = copy.copy(_safe_dialog_attr(self, "stimulus_draft", None))
+            kwargs = {"cache": attempt_cache} if attempt_cache is not None else {}
+            self.set_data_struct_stimulus_signal(
+                golden_context, detail, using_config_path=self.using_config_path,
+                runtime_sample_rate=runtime_sample_rate, logger=self.default_logger, **kwargs,
+            )
         except Exception as e:
             MessageBox.warning(self, translate("提示"), translate("加载激励失败: {0}").format(str(e)[:200]))
+            return
+
+        if polarity_keys and not is_supported_polarity_stimulus(
+            (golden_context.stimulus_info or {}).get("stimulus_method", "")
+        ):
+            MessageBox.warning(self, translate("极性检测"), translate(reason_text("unsupported_stimulus")))
             return
 
         try:
@@ -741,6 +743,8 @@ class AnalysisModelSelect(QDialog):
 
         # Store path into sequence analysis config; persisted when user clicks 保存/确定
         analysis_cfg[GOLDEN_SAMPLE_RESULT_PATH_KEY] = json_path.replace("\\", "/")
+        if attempt_cache is not None:
+            self.stimulus_draft = attempt_cache
 
     def load_btn_clicked(self):
         default_dir = os.path.normpath(os.path.join(DEFAULT_DIR, "ui", "ui_config", "analysis_sequence_config"))
@@ -802,15 +806,36 @@ class AnalysisModelSelect(QDialog):
         self.select_list.config_path = file_path
         self.select_list.clear_option_list()
 
-    def format_config_data(self, config_data):
+    def format_config_data(self, config_data, *, destination=None):
+        source = _safe_dialog_attr(self.select_list, "config_path")
+        moved = (source and destination
+                 and os.path.dirname(os.path.abspath(source)) != os.path.dirname(os.path.abspath(destination)))
+        save_config = []
         for item in config_data:
-            item.auto_analysis = self.auto_analysis_box.isChecked()
-        save_config = [x.config_info for x in config_data]
+            config = copy.deepcopy(item.config_info)
+            sequence = config[item.seq_name]
+            sequence["analysis_list"]["auto_analysis"] = self.auto_analysis_box.isChecked()
+            if item.mode in ("PLAY_AND_RECORD", "IMPORT_STIMULUS_AUDIO"):
+                detail = sequence["acq"]["detail"] or {}
+                fields = ("sample_rate", "total_time")
+                if item.mode == "PLAY_AND_RECORD":
+                    fields += ("use_streaming_recording", "recording_start_delay_ms", "monitor_playback")
+                stimulus = stimulus_config_fields(detail)
+                if moved:
+                    key = required_stimulus_wav_key(stimulus)
+                    if key:
+                        _, resolved, _ = load_selected_stimulus_wav(stimulus, None, source)
+                        if resolved is None:
+                            # Pin the failed source so the destination cannot supply a different WAV.
+                            stimulus[key] = resolve_stimulus_wav_path(stimulus[key], source)
+                        else:
+                            stimulus[key] = FileOps.get_relative_path(resolved, DEFAULT_DIR)
+                sequence["acq"]["detail"] = {**stimulus, **{key: detail[key] for key in fields if key in detail}}
+            save_config.append(config)
         return save_config
 
     def save_btn_clicked(self):
-        save_config = self.format_config_data(self.select_list.config)
-        if not save_config:
+        if not self.select_list.config:
             MessageBox.warning(self, translate("警告"), translate("没有配置测试内容"))
             return
 
@@ -826,6 +851,7 @@ class AnalysisModelSelect(QDialog):
             filter="JSON Files (*.json)",
         )
         if file_path:
+            save_config = self.format_config_data(self.select_list.config, destination=file_path)
             if not LoadUiConfig.save_sequence_config_to_json(save_config, file_path):
                 MessageBox.warning(self, translate("警告"), translate("保存配置文件失败"))
                 self.close()
@@ -834,9 +860,7 @@ class AnalysisModelSelect(QDialog):
             LoadUiConfig.append_sequence_config_registry_entry(file_path)
 
     def ok_btn_clicked(self):
-        save_config = self.format_config_data(self.select_list.config)
-
-        if not save_config:
+        if not self.select_list.config:
             MessageBox.warning(self, translate("警告"), translate("没有配置测试内容"))
             return
 
@@ -854,6 +878,7 @@ class AnalysisModelSelect(QDialog):
                     )
                     LoadUiConfig.update_using_config_path(DEFAULT_DIR + "ui/ui_config/sequence_config.json")
                     self.using_config_path = DEFAULT_DIR + "ui/ui_config/sequence_config.json"
+        save_config = self.format_config_data(self.select_list.config, destination=self.using_config_path)
         if not LoadUiConfig.save_sequence_config_to_json(save_config, self.using_config_path):
             MessageBox.warning(self, translate("警告"), translate("保存配置文件失败"))
             self.close()
@@ -876,6 +901,7 @@ class AnalysisModelSelect(QDialog):
         *,
         runtime_sample_rate: int,
         logger=None,
+        cache=None,
     ):
         return _safe_set_data_struct_stimulus_signal(
             data_struct,
@@ -883,6 +909,7 @@ class AnalysisModelSelect(QDialog):
             using_config_path=using_config_path,
             runtime_sample_rate=runtime_sample_rate,
             logger=logger,
+            cache=cache,
         )
 
     # NOTE: removed update_test_file_current_model (no current model field in test log anymore)
@@ -1050,16 +1077,10 @@ class OptionList(ListView):
         model = None
         if name == self.config[0].name:
             detail = self.config[0].detail
-            if (self.config[0].mode in ("PLAY_AND_RECORD", "IMPORT_STIMULUS_AUDIO")
-                    and not has_default_stimulus(detail)):
-                key = required_stimulus_wav_key(detail)
-                if key or detail.get("stimulus_signal_path"):
-                    # Resolve old queue-relative WAVs on a copy for the editor.
-                    key = key or "stimulus_signal_path"
-                    detail = dict(detail)
-                    detail[key] = resolve_stimulus_wav_path(detail[key], self.config_path)
             if "播放与录制" in self.config[0].name:
-                model = PlayRecordConfigWindow(detail, mic=self.mic, speaker=self.speaker)
+                model = PlayRecordConfigWindow(
+                    detail, mic=self.mic, speaker=self.speaker, using_config_path=self.config_path,
+                )
             elif "录制音频" in self.config[0].name:
                 model = RecordConfigWindow(
                     self.config[0].detail,
@@ -1070,11 +1091,11 @@ class OptionList(ListView):
             elif "导入音频" in self.config[0].name:
                 model = ImportAudioConfigWindow(self.config[0].detail, mic=self.mic)
             elif "导入激励与音频" in self.config[0].name:
-                model = ImportStimulusAudioConfigWindow(detail, mic=self.mic, speaker=self.speaker)
+                model = ImportStimulusAudioConfigWindow(
+                    detail, mic=self.mic, speaker=self.speaker, using_config_path=self.config_path,
+                )
             if model is None:
                 return
-            if self.config[0].mode in ("PLAY_AND_RECORD", "IMPORT_STIMULUS_AUDIO"):
-                model.using_config_path = self.config_path
             result = model.exec()
             if result is not None:
                 self.config[0].detail = result

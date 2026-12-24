@@ -225,7 +225,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _clear_sequence_stimulus_runtime_state(sequence_window):
         data_struct = getattr(sequence_window, "data_struct", None)
-        if data_struct is None:
+        if data_struct is None or getattr(data_struct, "store_wave_data", None) is not None:
             return
         for attr_name in ("sample_rate", "stimulus_data", "stimulus_info"):
             if hasattr(data_struct, attr_name):
@@ -235,6 +235,9 @@ class MainWindow(QMainWindow):
 
     def _refresh_sequence_stimulus_after_device_attach(self, sequence_window):
         if not self._sequence_window_uses_play_and_record(sequence_window):
+            return
+        data_struct = getattr(sequence_window, "data_struct", None)
+        if getattr(data_struct, "store_wave_data", None) is not None:
             return
         self._clear_sequence_stimulus_runtime_state(sequence_window)
         init_stimulus_config = getattr(sequence_window, "init_data_struct_stimulus_config", None)
@@ -371,12 +374,16 @@ class MainWindow(QMainWindow):
             mic=self.mic,
             speaker=self.speaker,
             mic_channels=self.mic_channels,
+            stimulus_cache=self.sequence_window.stimulus_cache,
         )
         analysis_model_select_dialog.exec()
         if not hasattr(analysis_model_select_dialog, "config_saved") or analysis_model_select_dialog.config_saved:
             sleep(0.1)
             # Refresh active sequence config only after a successful save.
-            self.sequence_window.on_sequence_config_updated()
+            self.sequence_window.on_sequence_config_updated(
+                stimulus_draft=getattr(analysis_model_select_dialog, "stimulus_draft", None),
+                saved_queue_path=getattr(analysis_model_select_dialog, "using_config_path", None),
+            )
 
     def show_statusbar_layout(self):
         # create status bar, show the user data and device data, and close drag status bar modify window size

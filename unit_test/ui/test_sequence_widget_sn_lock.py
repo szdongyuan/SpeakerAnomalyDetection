@@ -5,6 +5,7 @@ import sys
 import textwrap
 import types
 from pathlib import Path
+from copy import deepcopy
 from datetime import datetime
 
 import numpy as np
@@ -15,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from base.load_config import LoadUiConfig
+from base.stimulus_resolver import runtime_stimulus_definition, set_data_struct_stimulus_signal
 from base.output_calibration import OutputCalibrationCache, resolve_output_amplitude
 from base.acquisition_recording_defaults import (
     normalize_play_record_detail,
@@ -58,6 +60,7 @@ TARGET_METHODS = {
     "_run_post_recording_followup",
     "start_this_play",
     "checked_work_status_message",
+    "_has_runtime_samples",
     "judge_play_and_record",
     "reset_work_pram",
     "_prepare_output_calibration",
@@ -78,6 +81,7 @@ TARGET_METHODS = {
     "eventFilter",
 }
 TARGET_MODULE_HELPERS = {
+    "_commit_analysis_reference_state",
     "_clear_data_struct_stimulus_runtime_state",
     "_clear_wav_calibration_runtime_state",
     "_clear_sequence_stimulus_runtime_state",
@@ -140,7 +144,6 @@ def _namespace_resolve_duplex_sample_rate(mic, speaker):
 
 def _build_method_namespace():
     from base.language_manager import translate
-    from base.stimulus_defaults import has_default_stimulus
     source = SOURCE_PATH.read_text(encoding="utf-8")
     tree = ast.parse(source)
     sequence_window_class = next(
@@ -213,7 +216,10 @@ def _build_method_namespace():
 
     namespace = {
         "translate": translate,
-        "has_default_stimulus": has_default_stimulus,
+        "deepcopy": deepcopy,
+        "SimpleNamespace": types.SimpleNamespace,
+        "runtime_stimulus_definition": runtime_stimulus_definition,
+        "set_data_struct_stimulus_signal": set_data_struct_stimulus_signal,
         "resolve_output_amplitude": resolve_output_amplitude,
         "QApplication": DummyApplication,
         "QSignalBlocker": DummySignalBlocker,
@@ -281,6 +287,7 @@ def _build_method_namespace():
     for method_name in TARGET_METHODS:
         exec(method_sources[method_name], namespace)
 
+    namespace["SequenceWindow"] = types.SimpleNamespace(_has_runtime_samples=namespace["_has_runtime_samples"])
     return namespace
 
 
@@ -663,6 +670,8 @@ def _build_fake_window(namespace, *, use_streaming=True, mode="RECORD_ONLY", res
     window._active_replay_output_backup_path = None
     window._active_replay_output_replaced = False
     acq_detail = {}
+    if mode == "PLAY_AND_RECORD":
+        acq_detail["stimulus_info"] = {"stimulus_method": "chirp", "total_time": 0.01}
     if use_streaming is not None:
         acq_detail["use_streaming_recording"] = bool(use_streaming)
     window.sequence_config = [{"seq1": {"acq": {"mode": mode, "detail": acq_detail}}}]
@@ -1094,6 +1103,8 @@ def test_existing_sequence_config_without_recording_delay_runs_to_blocking_start
                         "sample_rate": 48000,
                         "total_time": 1.0,
                         "use_streaming_recording": False,
+                        **({"stimulus_info": {"stimulus_method": "chirp", "total_time": 0.01}}
+                           if mode == "PLAY_AND_RECORD" else {}),
                     },
                 },
                 "analysis_list": {"display_sequence": [], "auto_analysis": False},
@@ -1166,6 +1177,8 @@ def test_existing_sequence_config_without_recording_delay_runs_to_streaming_star
                         "sample_rate": 48000,
                         "total_time": 1.0,
                         "use_streaming_recording": True,
+                        **({"stimulus_info": {"stimulus_method": "chirp", "total_time": 0.01}}
+                           if mode == "PLAY_AND_RECORD" else {}),
                     },
                 },
                 "analysis_list": {"display_sequence": [], "auto_analysis": False},
@@ -2999,6 +3012,7 @@ def test_sequence_config_update_keeps_reloaded_play_record_sample_rate():
     namespace = _build_method_namespace()
     window = _build_fake_window(namespace, use_streaming=True, mode="PLAY_AND_RECORD")
     window.data_struct.sample_rate = 44100
+    window.data_struct.store_wave_data = None
     window.sequence_config = [
         {
             "seq1": {
