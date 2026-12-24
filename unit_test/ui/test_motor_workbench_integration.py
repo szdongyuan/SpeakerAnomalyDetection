@@ -1849,6 +1849,23 @@ def test_tcp_service_rechecks_manual_activity_after_confirmation(daily_round_win
         _cancel_test_capture(window, r.requests)
 
 
+def test_tcp_service_waits_for_history_analysis(daily_round_window):
+    window = daily_round_window.window
+    tcp = window.sequence_window.toolsbar.tcp_dialog
+    tcp.port.setMinimum(0)
+    tcp.port.setValue(0)
+    # History tasks remain in the shared service after the detail view closes.
+    window.analysis_service.pending_task_count = 1
+    try:
+        tcp.start_button.click()
+        assert not tcp.server.isListening()
+        assert "正在分析" in tcp.status.text()
+        window.analysis_service.pending_task_count = 0
+        _start_tcp_service(tcp)
+    finally:
+        tcp.stop_service()
+
+
 def test_tcp_service_waits_for_capture_archive_and_analysis(daily_round_window):
     r, window = daily_round_window, daily_round_window.window
     tcp = window.sequence_window.toolsbar.tcp_dialog
