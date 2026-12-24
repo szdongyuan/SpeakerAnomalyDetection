@@ -16,11 +16,11 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 import soundfile as sf
-from PyQt5.QtCore import QCoreApplication, QEvent, QObject, QThread, Qt, pyqtSignal
+from PyQt5.QtCore import QCoreApplication, QEvent, QObject, QThread, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPixmap
-from PyQt5.QtNetwork import QHostAddress, QTcpSocket
+from PyQt5.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QLabel, QMainWindow, QMenuBar, QMessageBox, QWidget
+from PyQt5.QtWidgets import QApplication, QLabel, QMainWindow, QMenuBar, QMessageBox, QPushButton, QWidget
 
 import main_window as main_module
 from base import hardware_analysis_channel_sync, load_config, recording_calibration_snapshot, station_stage_reservations
@@ -1716,6 +1716,170 @@ def _cancel_test_capture(window, requests):
     _wait_for_qt(window.sequence_window.player_btn.isEnabled)
 
 
+def _start_tcp_service(tcp):
+    tcp.port.setMinimum(0)  # Let Windows choose an available local port.
+    tcp.port.setValue(0)
+    tcp.start_button.click()
+    assert tcp.server.isListening(), tcp.status.text()
+
+
+def test_tcp_service_locks_manual_start_until_stopped(daily_round_window, config_files):
+    r, window = daily_round_window, daily_round_window.window
+    _configure_plc_product(config_files)
+    window.on_workbench_configuration_committed()
+    sequence = window.sequence_window
+    tcp, button = sequence.toolsbar.tcp_dialog, sequence.player_btn
+    _wait_for_qt(button.isEnabled)
+    _start_tcp_service(tcp)
+    client = QTcpSocket()
+    try:
+        assert not button.isEnabled() and "TCP" in button.toolTip()
+        button.click()
+        window.workbench_controller.start_recording()
+        assert not r.requests
+        client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
+        assert client.waitForConnected(2000)
+        service = window.workbench_controller._recording.bridge.service
+        service.can_start_recording = False
+        assert not plc_command(client, _wait_for_qt, "initialize", "busy")["success"]
+        service.can_start_recording = True
+        window.workbench_controller.refresh_recording_state()
+        assert not button.isEnabled()
+        assert plc_command(client, _wait_for_qt, "initialize", "init")["success"]
+        client.abort()
+        _wait_for_qt(lambda: not tcp.has_connected_client)
+        window.workbench_controller.refresh_recording_state()
+        assert not button.isEnabled()
+        window.workbench_controller.start_recording()
+        assert not r.requests
+    finally:
+        client.abort()
+        tcp.stop_button.click()
+    assert button.isEnabled()
+    r.start(window)
+    _cancel_test_capture(window, r.requests)
+
+
+@pytest.mark.parametrize("action", ["cancel", "occupied", "accept"])
+def test_tcp_service_partial_round(daily_round_window, config_files, startup, action):
+    r, window = daily_round_window, daily_round_window.window
+    _configure_plc_product(config_files)
+    window.on_workbench_configuration_committed()
+    c, sequence = window.workbench_controller, window.sequence_window
+    tcp = sequence.toolsbar.tcp_dialog
+    first = r.record(window)
+    r.deliver(window, first)
+    assert c.has_unfinished_round and not c.audio_tasks_pending
+    previous = c._station_panel.get_station_data(1)
+    assert previous["forward"] != "--"
+    wavs = {Path(task["wav_path"]): Path(task["wav_path"]).read_bytes() for task in first}
+    assert wavs and _archive_row_count(startup.database_path) == len(wavs)
+    occupied = QTcpServer()
+    assert occupied.listen(QHostAddress.LocalHost, 0)
+    tcp.port.setMinimum(0)
+    tcp.port.setValue(occupied.serverPort() if action == "occupied" else 0)
+    tcp.show()
+    prompts = []
+
+    def answer():
+        box = QApplication.activeModalWidget()
+        if box is None:
+            return
+        buttons = box.findChildren(QPushButton)
+        prompts.append((box.windowTitle(), [b.text() for b in buttons if b.isDefault()]))
+        choice = "取消" if action == "cancel" else "结束本轮并启动"
+        for button in buttons:
+            if button.text() == choice:
+                QTest.mouseClick(button, Qt.LeftButton)
+                return
+        box.reject()
+
+    client = QTcpSocket()
+    try:
+        QTimer.singleShot(0, answer)
+        tcp.start_button.click()
+        assert prompts == [("当前测试尚未完成", ["取消"])]
+        assert sequence.toolsbar.sample_number_lineedit.text() == "1"
+        assert _archive_row_count(startup.database_path) == len(wavs)
+        assert all(path.read_bytes() == content for path, content in wavs.items())
+        if action != "accept":
+            assert not tcp.server.isListening() and c.has_unfinished_round
+            assert c._station_panel.get_station_data(1) == previous
+            if action == "occupied":
+                assert "启动失败" in tcp.status.text()
+            request, _ = r.start(window)
+            assert request.station_group.condition_id == "c2"
+        else:
+            assert tcp.server.isListening() and not c.has_unfinished_round
+            assert c._station_panel.get_station_data(1)["forward"] == "--"
+            assert not sequence.player_btn.isEnabled()
+            assert not c._result_state.records_for(r.clock.value.date())
+            client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
+            assert client.waitForConnected(2000)
+            reply = _start_plc_forward(client)
+            assert reply["success"], reply
+            assert len(r.requests) == 2
+            assert r.requests[-1][0].station_group.condition_id == "c1"
+            assert sequence.toolsbar.sample_number_lineedit.text() == "1"
+        _cancel_test_capture(window, r.requests)
+    finally:
+        client.abort()
+        tcp.stop_service()
+        occupied.close()
+
+
+def test_tcp_service_rechecks_manual_activity_after_confirmation(daily_round_window, monkeypatch):
+    r, window = daily_round_window, daily_round_window.window
+    tcp = window.sequence_window.toolsbar.tcp_dialog
+    first = r.record(window)
+    r.deliver(window, first)
+
+    def confirm():
+        r.start(window)
+        return True
+
+    monkeypatch.setattr(tcp, "_confirm_end_round", confirm)
+    tcp.port.setMinimum(0)
+    tcp.port.setValue(0)
+    try:
+        tcp.start_button.click()
+        assert not tcp.server.isListening() and "录制" in tcp.status.text()
+        assert r.requests[-1][0].station_group.condition_id == "c2"
+    finally:
+        _cancel_test_capture(window, r.requests)
+
+
+def test_tcp_service_waits_for_capture_archive_and_analysis(daily_round_window):
+    r, window = daily_round_window, daily_round_window.window
+    tcp = window.sequence_window.toolsbar.tcp_dialog
+    tcp.port.setMinimum(0)
+    tcp.port.setValue(0)
+    c = window.workbench_controller
+    submit = c._recording.submit_archive
+    attempts = []
+
+    def check_busy():
+        tcp.start_button.click()
+        attempts.append((tcp.server.isListening(), tcp.status.text()))
+
+    def during_archive(*args):
+        check_busy()
+        submit(*args)
+
+    c._recording = replace(c._recording, submit_archive=during_archive)
+    request, _ = r.start(window)
+    check_busy()
+    tasks = r.finish(window)
+    assert len(attempts) == 2
+    assert all(not listening and "录制" in message for listening, message in attempts)
+    tcp.start_button.click()
+    assert not tcp.server.isListening() and "分析" in tcp.status.text()
+    assert window.workbench_controller.has_unfinished_round
+    r.deliver(window, tasks)
+    assert r.start(window)[0].station_group.condition_id != request.station_group.condition_id
+    _cancel_test_capture(window, r.requests)
+
+
 @pytest.mark.parametrize("connection", ["same", "reconnect", "disconnect_while_waiting"])
 def test_plc_initialize_locks_manual_start_until_reply(daily_round_window, config_files, connection):
     _configure_plc_product(config_files)
@@ -1727,7 +1891,7 @@ def test_plc_initialize_locks_manual_start_until_reply(daily_round_window, confi
     button = window.sequence_window.player_btn
     _wait_for_qt(button.isEnabled)
     tcp = window.sequence_window.toolsbar.tcp_dialog
-    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    _start_tcp_service(tcp)
 
     def connect():
         client = QTcpSocket()
@@ -1748,7 +1912,8 @@ def test_plc_initialize_locks_manual_start_until_reply(daily_round_window, confi
             assert not tcp._plc_timer.isActive() and tcp._plc_owner is None
             callbacks.cancelled(SimpleNamespace(request=request), RecordingCancelled(
                 request.request_id, request.path, 0, 0))
-            _wait_for_qt(button.isEnabled)
+            _wait_for_qt(lambda: not controller.recording_busy)
+            assert not button.isEnabled()
             assert plc_command(client, _wait_for_qt, "initialize", "retry")["success"]
             return
         client.write(b'{"type":"initialize","request_id":"reset"}\n')
@@ -1768,7 +1933,7 @@ def test_plc_initialize_locks_manual_start_until_reply(daily_round_window, confi
         controller.refresh_recording_state()
         if connection == "disconnect_while_waiting":
             tcp._resume_plc_command()
-            assert button.isEnabled() and tcp._plc_owner is None
+            assert not button.isEnabled() and tcp._plc_owner is None
             return
         # The next timer tick has not yet acknowledged initialization.
         assert not button.isEnabled()
@@ -1796,7 +1961,7 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
     button = window.sequence_window.player_btn
     _wait_for_qt(lambda: button.isEnabled() and window.function_audio_manager.isEnabled())
     tcp = window.sequence_window.toolsbar.tcp_dialog
-    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    _start_tcp_service(tcp)
     client = QTcpSocket()
     client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
     assert client.waitForConnected(2000)
@@ -1815,7 +1980,7 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
         return Mock(exec=execute)
 
     def confirm(parent, incomplete):
-        assert button.isEnabled()
+        assert not button.isEnabled()
         if start_during_confirm:
             assert _start_plc_forward(client)["success"] is True
         return True
@@ -1829,7 +1994,7 @@ def test_audio_manager_respects_plc_start_before_and_after_confirmation(
             factory.assert_not_called()
         else:
             factory.assert_called_once()
-            assert button.isEnabled() and window.function_audio_manager.isEnabled()
+            assert not button.isEnabled() and window.function_audio_manager.isEnabled()
             assert _start_plc_forward(client)["success"] is True
         assert len(r.requests) == 1
         assert not window.function_audio_manager.isEnabled()
@@ -1848,7 +2013,7 @@ def test_idle_audio_manager_blocks_starts_even_when_plc_connects_after_opening(
     button = window.sequence_window.player_btn
     _wait_for_qt(lambda: button.isEnabled() and window.function_audio_manager.isEnabled())
     tcp = window.sequence_window.toolsbar.tcp_dialog
-    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    _start_tcp_service(tcp)
     client = QTcpSocket()
     confirm = Mock(return_value=False)
     monkeypatch.setattr(main_module, "confirm_audio_manager_open", confirm)
@@ -1868,7 +2033,7 @@ def test_idle_audio_manager_blocks_starts_even_when_plc_connects_after_opening(
         window.on_audio_manager_init()
         confirm.assert_not_called()
         dialog.exec.assert_called_once()
-        assert button.isEnabled() and window.function_audio_manager.isEnabled()
+        assert not button.isEnabled() and window.function_audio_manager.isEnabled()
         assert _start_plc_forward(client)["success"] is True
         assert len(r.requests) == 1
     finally:
@@ -1940,7 +2105,7 @@ def test_plc_skips_plot_prompt_without_acknowledging_for_operator(
     window.on_workbench_configuration_committed()
     _wait_for_qt(sequence.player_btn.isEnabled)
     tcp = sequence.toolsbar.tcp_dialog
-    assert tcp.server.listen(QHostAddress.LocalHost, 0)
+    _start_tcp_service(tcp)
     client = QTcpSocket()
     client.connectToHost(QHostAddress.LocalHost, tcp.server.serverPort())
     assert client.waitForConnected(2000)
@@ -2835,7 +3000,7 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         _wait_for_qt(button.isEnabled)
         assert button.isEnabled() and _icon_color(button) == play_color
         server = sequence.toolsbar.tcp_dialog.server
-        assert server.listen(QHostAddress.LocalHost, 0)
+        _start_tcp_service(sequence.toolsbar.tcp_dialog)
         client = QTcpSocket()
         client.connectToHost(QHostAddress.LocalHost, server.serverPort())
         assert client.waitForConnected(2000), client.errorString()
@@ -2852,6 +3017,8 @@ def test_real_toolbar_archives_click_snapshot_across_midnight_and_product_switch
         _wait_for_qt(archive_entered.is_set)
         client.abort()
         _wait_for_qt(lambda: sequence.toolsbar.tcp_dialog._plc_owner is None)
+        sequence.toolsbar.tcp_dialog.stop_service()
+        assert not button.isEnabled()
         _set_recording_identity(window, "M-03", "009")
         sequence.lineedit_s_or_n.clear()
         manager = ProductTestProjectConfigManager(

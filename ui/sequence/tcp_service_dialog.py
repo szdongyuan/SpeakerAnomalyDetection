@@ -2,7 +2,7 @@
 import json
 import time
 
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PyQt5.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QLabel,
                              QLineEdit, QPushButton, QSpinBox, QVBoxLayout)
@@ -44,6 +44,8 @@ class TcpServiceDialog(QDialog):
         self.port.setRange(1, 65535)
         self.port.setValue(9000)
         self.status = QLabel(tr('未启动'))
+        self.status.setWordWrap(True)
+        self.status.setMinimumWidth(380)
         self.active_station_sn_codes = None
         self.start_button = QPushButton(tr('启动服务'))
         self.stop_button = QPushButton(tr('停止服务'))
@@ -61,14 +63,66 @@ class TcpServiceDialog(QDialog):
         layout.addWidget(self.status)
         layout.addLayout(buttons)
 
+    def _confirm_end_round(self):
+        box = QDialog(self)
+        box.setWindowTitle(tr("当前测试尚未完成"))
+        box.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(16)
+        message = QLabel(tr("还有工况未录制。启动 TCP 服务将结束本轮手动测试，已保存的录音将保留。"))
+        message.setWordWrap(True)
+        message.setMinimumWidth(360)
+        layout.addWidget(message)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        cancel = QPushButton(tr("取消"))
+        proceed = QPushButton(tr("结束本轮并启动"))
+        cancel.clicked.connect(box.reject)
+        proceed.clicked.connect(box.accept)
+        actions.addWidget(cancel)
+        actions.addWidget(proceed)
+        layout.addLayout(actions)
+        cancel.setDefault(True)
+        cancel.setFocus()
+        try:
+            return box.exec_() == QDialog.Accepted
+        finally:
+            box.deleteLater()
+
+    def _can_start_service(self):
+        controller = self._plc_controller
+        if controller is None:
+            return True
+        reason = controller.tcp_start_block_reason()
+        if reason:
+            self.status.setText(reason)
+            return False
+        round_id = controller.unfinished_round_id
+        if round_id is not None:
+            if not self._confirm_end_round():
+                self.status.setText(tr('未启动'))
+                return False
+            # The modal dialog runs a nested event loop. Only end the confirmed round.
+            reason = controller.tcp_start_block_reason()
+            if reason or controller.unfinished_round_id != round_id:
+                self.status.setText(reason or tr("测试状态已变化，请重新启动 TCP 服务。"))
+                return False
+        return True
+
     def start_service(self):
         address = QHostAddress()
         if not address.setAddress(self.host.text().strip()):
             self.status.setText(tr('IP 地址无效'))
             return
+        if not self._can_start_service():
+            return
         if not self.server.listen(address, self.port.value()):
             self.status.setText(tr('启动失败：') + self.server.errorString())
             return
+        # A failed bind must leave the operator's partial round resumable.
+        if self._plc_controller is not None:
+            self._plc_controller.set_tcp_service_running(True)
         self.status.setText(tr('监听中：%s:%s') % (self.host.text().strip(), self.port.value()))
         self.host.setEnabled(False)
         self.port.setEnabled(False)
@@ -80,6 +134,8 @@ class TcpServiceDialog(QDialog):
         for client in self.server.findChildren(QTcpSocket):
             client.abort()
             client.deleteLater()
+        if self._plc_controller is not None:
+            self._plc_controller.set_tcp_service_running(False)
         self.host.setEnabled(True)
         self.port.setEnabled(True)
         self.start_button.setEnabled(True)

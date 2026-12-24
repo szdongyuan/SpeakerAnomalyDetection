@@ -9509,5 +9509,33 @@ Recording path not synced. Current WAV location: {path}</translation>
       <source>请检查通道映射或测试队列配置。</source>
       <translation>Check the channel mapping or test queue settings.</translation>
     </message>
+    <message>
+      <source>正在录制、保存或归档，请在完成后启动 TCP 服务。</source>
+      <translation>Wait for recording, saving or archiving to finish before starting the TCP server.</translation>
+    </message>
+    <message>
+      <source>正在分析，请在完成后启动 TCP 服务。</source>
+      <translation>Wait for analysis to finish before starting the TCP server.</translation>
+    </message>
+    <message>
+      <source>TCP 服务运行中，请先停止服务再手动录音。</source>
+      <translation>Stop the TCP server to enable manual recording.</translation>
+    </message>
+    <message>
+      <source>当前测试尚未完成</source>
+      <translation>Unfinished test</translation>
+    </message>
+    <message>
+      <source>还有工况未录制。启动 TCP 服务将结束本轮手动测试，已保存的录音将保留。</source>
+      <translation>Some conditions have not been recorded. Starting the TCP server will end this manual test round and keep all saved recordings.</translation>
+    </message>
+    <message>
+      <source>结束本轮并启动</source>
+      <translation>End round and start server</translation>
+    </message>
+    <message>
+      <source>测试状态已变化，请重新启动 TCP 服务。</source>
+      <translation>The test status has changed. Try starting the TCP server again.</translation>
+    </message>
     </context>
 </TS>

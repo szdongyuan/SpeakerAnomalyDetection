@@ -582,6 +582,79 @@ def test_analysis_failure_before_reverse_still_allows_reverse(plc, rounds):
     assert plc.controller.plc_start('forward', 'r2')[0]
 
 
+@pytest.mark.parametrize("partial", [True, False])
+def test_tcp_listening_clears_manual_display_before_plc_connects(plc, rounds, qt_app, monkeypatch, partial):
+    w, c = plc, plc.controller
+    layout = template_layout()
+    spl = layout["plot_templates"]["spl"]
+    spl["analysis_item_name"] = "SPL"
+    layout["plot_templates"]["vibration"] = dict(
+        spl, title="振动时域波形", analysis_type="VIBRATION_WAVEFORM", data_source="recording_waveform",
+    )
+    layout["rows"] = 2
+    layout["cells"].append([{"plot_template": "vibration"} for _ in range(layout["columns"])])
+    stations = w.config.recording.context.stations
+    mic = stations[0].channels[0]
+    sensor = replace(mic, channel_id="vibration", channel_name="CH2", signal_type="acceleration",
+                     hardware_channel=replace(mic.hardware_channel, physical_channel_index=1))
+    w.repository.result = configuration_with(
+        w.config, stations=tuple(replace(s, channels=(mic, sensor)) for s in stations),
+        plot_layout=parse_plot_templates(layout),
+    )
+    c.refresh_configuration()
+    day = rounds.clock.value.date()
+    c.bind_summary_counts(lambda _: None, None, day)
+    # This capture fixture has no files. Supply the displayed samples directly.
+    monkeypatch.setattr(c._plot_presenter.waveforms, "submit", lambda *_: None)
+    for _ in range(3 if partial else 2):
+        c.start_recording()
+        w.complete()
+        deliver_results(rounds, rounds.service.submissions[-1])
+        c.poll_analysis_events()
+    assert c.has_unfinished_round == partial
+    records = c._result_state.records_for(day)
+    wavs = c._wav_state.records_for(day)
+    total = c.refresh_summary_counts(day, force=True)
+    assert records and wavs and total.ok == len(records)
+    sound, vibration = c._plot_grid._cells[0, 0], c._plot_grid._cells[1, 0]
+    sound.set_condition_curve_data("warm", [dict(x=[0, 1], y=[50, 60], wav_channel=1)])
+    vibration.set_vibration_data("warm", [(dict(x=[0, 1], y=[0, 1], name="CH2", wav_channel=2), "m/s²", None)])
+    vibration.set_vibration_rms("warm", {2: ("RMS", "0.5 m/s²")})
+    tcp = TcpServiceDialog()
+    tcp.set_plc_controller(c)
+    tcp.port.setMinimum(0)
+    tcp.port.setValue(0)
+    monkeypatch.setattr(tcp, "_confirm_end_round", lambda: True)
+    try:
+        for cell in (sound, vibration):
+            cell.open_detail()
+            assert cell._detail_dialog.cell._condition_series
+        assert vibration.overall_labels["warm"].text()
+        tcp.start_button.click()
+        qt_app.processEvents()
+        assert tcp.server.isListening() and not tcp.has_connected_client
+        for cell in (sound, vibration):
+            for view in (cell, cell._detail_dialog.cell):
+                assert not view._condition_series and not view._condition_summaries
+                assert not view._condition_states
+                assert not view.overall_labels["warm"].text()
+                assert "本轮已终止" not in view.condition_labels["warm"].text()
+                assert not view.empty_labels["cold"].text()
+        for ordinal in range(1, len(stations) + 1):
+            station = c._station_panel.get_station_data(ordinal)
+            assert station["forward"] == station["reverse"] == station["result"] == "--"
+            assert station["rows"] == [["SPL", "--", "--"]]
+        assert not c._plot_presenter._request_ids
+        assert c.refresh_summary_counts(day, force=True) == total
+        assert c._result_state.records_for(day) == records
+        assert c._wav_state.records_for(day) == wavs
+        rounds.assert_number(2)
+    finally:
+        tcp.stop_service()
+        sound.close_detail()
+        vibration.close_detail()
+
+
 def test_initialize_clears_display_but_preserves_daily_results_and_wavs(plc, rounds, qt_app):
     w, c = plc, plc.controller
     layout = template_layout()
@@ -908,7 +981,10 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
     dialog.set_plc_controller(c)
     c.tcp_result_callback = dialog.publish_result
     c._recording = replace(c._recording, read_station_sn_codes=lambda: dialog.active_station_sn_codes)
-    assert dialog.server.listen(QHostAddress.LocalHost, 0)
+    dialog.port.setMinimum(0)
+    dialog.port.setValue(0)
+    dialog.start_service()
+    assert dialog.server.isListening()
     owner, observer = QTcpSocket(), QTcpSocket()
 
     def send(peer, command, rid='r1', **params):
@@ -924,7 +1000,7 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
         for peer in (owner, observer):
             peer.connectToHost(QHostAddress.LocalHost, dialog.server.serverPort())
         wait_until(lambda: len(dialog._clients) == 2)
-        assert w.states[-1][0]
+        assert not w.states[-1][0]
         owner.write(b'true\n')
         owner.flush()
         assert receive(owner)['success'] is False
@@ -1013,8 +1089,10 @@ def test_live_tcp_handoff_and_disconnect(plc, rounds, count, failed_forward):
         assert not w.states[-1][0]
         capture(w, 3)
         w.complete(3, outcome='cancelled')
-        assert len(w.requests) == 4 and w.states[-1][0]
+        assert len(w.requests) == 4 and not w.states[-1][0]
         assert not observer.canReadLine()
+        dialog.stop_service()
+        assert w.states[-1][0]
         c.start_recording()
         assert len(w.requests) == 5
     finally:
