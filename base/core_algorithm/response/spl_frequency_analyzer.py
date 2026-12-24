@@ -15,6 +15,7 @@ from typing import Dict, Optional
 import numpy as np
 
 from base.stimulus_signal.frequency_stepped import resolve_frequency_stepped_schedule
+from consts.frequency_stepped_consts import FREQUENCY_STEPPED_WAV_ERROR_KEY
 
 
 class SplFrequencyMethod(str, Enum):
@@ -113,6 +114,8 @@ def _validate_cached_frequency_stepped_segments(stimulus_metadata: Dict, signal_
 
 
 def _frequency_stepped_analysis_segments(recorded_signal: np.ndarray, stimulus_metadata: Dict, sample_rate: int):
+    if diagnostic := stimulus_metadata.get(FREQUENCY_STEPPED_WAV_ERROR_KEY):
+        raise ValueError(diagnostic)
     recorded = _as_1d_float_array(recorded_signal)
     _validate_cached_frequency_stepped_segments(stimulus_metadata, int(recorded.size), sample_rate)
     schedule = resolve_frequency_stepped_schedule(stimulus_metadata, sample_rate)

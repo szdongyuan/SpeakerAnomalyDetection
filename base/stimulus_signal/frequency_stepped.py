@@ -17,6 +17,9 @@ from consts.frequency_stepped_consts import (
 )
 
 
+_MAX_WAVEFORM_SAMPLES = np.iinfo(np.intp).max // np.dtype(float).itemsize
+
+
 @dataclass(frozen=True)
 class FrequencyStepSegment:
     repetition_index: int
@@ -188,10 +191,12 @@ def generate_frequency_stepped(
         generate_waveform=generate_waveform,
     )
     per_repetition_sample_count = int(base_segments[-1].boundary_zero_sample + 1)
-    segments = _repeat_segments(base_segments, repeat_times, per_repetition_sample_count)
     alignment_sample_count = int(per_repetition_sample_count * repeat_times)
     fadeout_tail_sample_count = int(round(sample_rate * FREQUENCY_STEPPED_FADEOUT_TAIL_DURATION_S))
     playback_sample_count = int(alignment_sample_count + fadeout_tail_sample_count)
+    if playback_sample_count > _MAX_WAVEFORM_SAMPLES:
+        raise ValueError("repeat_times and step durations exceed the representable waveform size")
+    segments = _repeat_segments(base_segments, repeat_times, per_repetition_sample_count)
 
     if generate_waveform:
         body = np.tile(one_repetition, repeat_times)
@@ -306,6 +311,26 @@ def resolve_frequency_stepped_schedule(stimulus_metadata: dict, sample_rate: int
     return _with_preserved_resolver_metadata(normalized_metadata, generated)
 
 
+def validate_frequency_stepped_schedule_metadata(stimulus_metadata, schedule):
+    """Check supplied segmentation fields against a resolved plan at the same rate."""
+    if "segments" in stimulus_metadata:
+        segment_payload = stimulus_metadata["segments"]
+        if not isinstance(segment_payload, (list, tuple)):
+            raise ValueError("segments must contain a list of segment metadata")
+        segments = tuple(_cached_segment_from_payload(segment) for segment in segment_payload)
+        if not _segments_match_expected(segments, schedule.segments):
+            raise ValueError("segments do not match the current schedule")
+    if "step_durations" in stimulus_metadata and not _step_durations_match_expected(
+        stimulus_metadata["step_durations"], schedule.metadata["step_durations"],
+    ):
+        raise ValueError("step_durations do not match the current schedule")
+    for key in ("per_repetition_sample_count", "alignment_sample_count", "playback_sample_count"):
+        if key in stimulus_metadata:
+            sample_count = _nonnegative_integral_int(stimulus_metadata[key], key)
+            if sample_count != schedule.metadata[key]:
+                raise ValueError(f"{key} does not match the current schedule")
+
+
 def _resolver_retained_frequencies(stimulus_metadata):
     if "frequencies" not in stimulus_metadata:
         return None
@@ -352,9 +377,17 @@ def _build_one_repetition(
 
     for step_index, frequency in enumerate(frequencies_hz):
         frequency = float(frequency)
-        base_duration_s = max(min_duration, min_cycles / frequency)
+        cycle_duration_s = min_cycles / frequency
+        base_duration_s = max(min_duration, cycle_duration_s)
+        remaining_samples = _MAX_WAVEFORM_SAMPLES - start_sample - 1
+        if base_duration_s * sample_rate > remaining_samples:
+            field = "min_cycles" if cycle_duration_s > min_duration else "min_duration"
+            raise ValueError(f"{field} exceeds the representable waveform size")
         full_cycles = math.ceil(base_duration_s * frequency)
-        boundary_offset = _boundary_index((full_cycles / frequency) * sample_rate)
+        boundary_samples = (full_cycles / frequency) * sample_rate
+        if boundary_samples > remaining_samples:
+            raise ValueError("min_duration and min_cycles exceed the representable waveform size after cycle rounding")
+        boundary_offset = _boundary_index(boundary_samples)
         end_sample = start_sample + boundary_offset
         sample_count = end_sample - start_sample
         actual_duration_s = sample_count / sample_rate
@@ -448,7 +481,7 @@ def _cached_schedule_result(stimulus_metadata, sample_rate):
         frequencies = _positive_frequency_array(stimulus_metadata["frequencies"])
         per_repetition_sample_count = int(stimulus_metadata["per_repetition_sample_count"])
         repeat_times = _positive_int(stimulus_metadata.get("repeat_times", 1), "repeat_times")
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
     try:
@@ -672,7 +705,7 @@ def _provenance_matches_metadata(provenance, metadata, sample_rate):
         if isinstance(expected, float):
             try:
                 provenance_value = float(provenance[key])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return False
             if not math.isclose(provenance_value, expected, rel_tol=0.0, abs_tol=1e-12):
                 return False
@@ -805,7 +838,7 @@ def _validate_step_durations(step_durations, base_segments):
             base_duration_s = float(duration["base_duration_s"])
             actual_duration_s = float(duration["actual_duration_s"])
             sample_count = int(duration["sample_count"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             raise ValueError("Cached step_durations entry is incomplete") from None
         if duration_step_index != step_index:
             raise ValueError("Cached step_durations step_index mismatch")
@@ -827,6 +860,8 @@ def _build_custom_frequencies(*, start_freq, stop_freq, num_steps, safe_max_freq
     start = _positive_float(start_freq, "start_freq")
     stop = _positive_float(stop_freq, "stop_freq")
     steps = _positive_int(num_steps, "num_steps")
+    if steps > _MAX_WAVEFORM_SAMPLES:
+        raise ValueError("num_steps exceeds the representable frequency array size")
     if steps == 1 and not math.isclose(start, stop, rel_tol=0.0, abs_tol=1e-12):
         raise ValueError("num_steps == 1 requires start_freq == stop_freq")
     clamped_start = min(start, safe_max_freq)
@@ -959,6 +994,8 @@ def _positive_frequency_array(frequencies):
     _reject_bool_frequency_elements(frequencies)
     try:
         values = np.asarray(frequencies, dtype=float)
+    except OverflowError:
+        raise ValueError("frequencies must be representable as finite float values") from None
     except (TypeError, ValueError):
         raise ValueError("frequencies must be a 1-D numeric sequence") from None
     if values.ndim != 1:
@@ -1013,13 +1050,13 @@ def _positive_int(value, name):
         raise ValueError(f"{name} must be a positive integer")
     try:
         result = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{name} must be a positive integer") from None
     if result != value and not (isinstance(value, str) and str(result) == value):
         try:
             if float(value) != result:
                 raise ValueError
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{name} must be a positive integer") from None
     if result <= 0:
         raise ValueError(f"{name} must be a positive integer")
@@ -1053,7 +1090,7 @@ def _finite_float(value, name):
         raise ValueError(f"{name} must be finite")
     try:
         result = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{name} must be finite") from None
     if not math.isfinite(result):
         raise ValueError(f"{name} must be finite")

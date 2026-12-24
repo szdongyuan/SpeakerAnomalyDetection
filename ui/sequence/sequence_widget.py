@@ -3,6 +3,7 @@ import os
 import re
 import threading
 import weakref
+from copy import deepcopy
 from datetime import datetime
 from types import SimpleNamespace
 import time
@@ -79,6 +80,11 @@ from consts.audio_consts import normalize_float_bit_depth
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import CheckBox, MessageBox
 from ui.operation_sequence import AnalysisModelSelect
+from base.stimulus_defaults import (
+    get_default_generated_noise,
+    has_default_stimulus_source,
+    set_default_generated_noise,
+)
 from base.stimulus_resolver import set_data_struct_analysis_reference_signal
 from ui.sequence.channel_plot_workspace import ChannelPlotWorkspace
 from ui.sequence.sequence_tools_bar import SequenceToolsBar
@@ -143,6 +149,65 @@ def _commit_analysis_reference_state(data_struct, staged_reference) -> None:
         delattr(data_struct, "alignment_sample_count")
     if hasattr(staged_reference, "alignment_sample_count"):
         data_struct.alignment_sample_count = staged_reference.alignment_sample_count
+
+
+def _stage_default_stimulus_detail(window, detail):
+    staged_detail = deepcopy(detail)
+    pending = getattr(window, "_pending_default_noise", None)
+    if pending is not None and pending[0] is detail:
+        set_default_generated_noise(staged_detail, pending[1])
+    return staged_detail
+
+
+def _default_playback_acquisition_settings(detail):
+    settings = deepcopy(normalize_play_record_detail(detail))
+    set_default_generated_noise(settings, {})
+    return settings
+
+
+def _save_default_noise_association(window, detail, noise):
+    staged_config = deepcopy(window.sequence_config)
+    set_default_generated_noise(staged_config[0]["seq1"]["acq"]["detail"], noise)
+    try:
+        saved = LoadUiConfig.save_sequence_config_to_json(staged_config, window.using_config_path)
+    except OSError as error:
+        window.default_logger.warning(f"Failed to save stimulus association to {window.using_config_path}: {error}")
+        saved = False
+    if saved:
+        set_default_generated_noise(detail, noise)
+        window._pending_default_noise = None
+    else:
+        window._pending_default_noise = (detail, noise)
+        MessageBox.warning(
+            window, translate("警告"),
+            f"{translate('保存配置文件失败')}\n{window.using_config_path}",
+        )
+
+
+def _prepare_import_analysis_reference(window, detail, sample_rate):
+    staged_reference = SimpleNamespace(sample_rate=sample_rate)
+    uses_default = has_default_stimulus_source(detail)
+    staged_detail = _stage_default_stimulus_detail(window, detail) if uses_default else detail
+    logger = LogManager.set_log_handler("core")
+    try:
+        reference_ready = set_data_struct_analysis_reference_signal(
+            staged_reference,
+            staged_detail,
+            using_config_path=window.using_config_path,
+            runtime_sample_rate=sample_rate,
+            logger=logger,
+        )
+    except Exception as error:
+        if uses_default and isinstance(error, OSError):
+            logger.error(f"Failed to prepare default stimulus for analysis: {error}")
+        return None, translate("加载分析参考激励失败: {0}").format(error)
+    if not reference_ready:
+        return None, translate("加载分析参考激励失败，请检查激励配置。")
+    if uses_default:
+        noise = get_default_generated_noise(staged_detail)
+        if noise is not None and noise != get_default_generated_noise(detail):
+            _save_default_noise_association(window, detail, noise)
+    return staged_reference, None
 
 
 def _clear_import_analysis_runtime_state(window, clear_plot: bool = True) -> None:
@@ -524,25 +589,11 @@ class SequenceWindow(QWidget):
             return False
 
         runtime_sample_rate = int(self.data_struct.sample_rate)
-        staged_reference = SimpleNamespace(sample_rate=runtime_sample_rate)
-        try:
-            reference_ready = set_data_struct_analysis_reference_signal(
-                staged_reference,
-                acq_detail,
-                using_config_path=self.using_config_path,
-                runtime_sample_rate=runtime_sample_rate,
-                logger=LogManager.set_log_handler("core"),
-            )
-        except Exception as exc:
+        staged_reference, error = _prepare_import_analysis_reference(self, acq_detail, runtime_sample_rate)
+        if error is not None:
             _clear_data_struct_stimulus_runtime_state(self.data_struct, clear_sample_rate=False)
             self.data_btn.setEnabled(False)
-            MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败: {0}").format(str(exc)[:200]))
-            return False
-
-        if not reference_ready:
-            _clear_data_struct_stimulus_runtime_state(self.data_struct, clear_sample_rate=False)
-            self.data_btn.setEnabled(False)
-            MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败，请检查激励配置。"))
+            MessageBox.warning(self, translate("提示"), error)
             return False
 
         _commit_analysis_reference_state(self.data_struct, staged_reference)
@@ -558,8 +609,6 @@ class SequenceWindow(QWidget):
         main window immediately reflects newly saved/imported entries.
         """
         try:
-            from copy import deepcopy
-
             old_acq = (
                 deepcopy(self.sequence_config[0]["seq1"]["acq"])
                 if self.sequence_config
@@ -583,8 +632,20 @@ class SequenceWindow(QWidget):
                 self.refresh_channel_windows()
 
             preserve_import_runtime = not mode_changed and new_mode == "IMPORT_STIMULUS_AUDIO"
+            was_default_playback = old_mode == "PLAY_AND_RECORD" and has_default_stimulus_source(old_detail)
+            is_default_playback = new_mode == "PLAY_AND_RECORD" and has_default_stimulus_source(new_detail)
+            preserve_default_capture = (
+                was_default_playback and is_default_playback
+                and _default_playback_acquisition_settings(old_detail) == _default_playback_acquisition_settings(new_detail)
+                and self._has_runtime_samples(getattr(self.data_struct, "store_wave_data_multi", None))
+                and self._has_runtime_samples(getattr(self.data_struct, "stimulus_data", None))
+            )
             if preserve_import_runtime:
-                if old_detail != new_detail:
+                if has_default_stimulus_source(new_detail):
+                    if old_detail != new_detail:
+                        _clear_data_struct_stimulus_runtime_state(self.data_struct, clear_sample_rate=False)
+                    self.data_btn.setEnabled(self._has_imported_recording_runtime_state())
+                elif old_detail != new_detail:
                     if self._has_imported_recording_runtime_state():
                         self._refresh_import_stimulus_analysis_reference(new_detail)
                     else:
@@ -594,8 +655,10 @@ class SequenceWindow(QWidget):
                     and self._has_import_stimulus_runtime_reference()
                 ):
                     self.data_btn.setEnabled(False)
-            else:
+            elif not preserve_default_capture:
                 self.init_data_struct_stimulus_config()
+                if new_mode == "PLAY_AND_RECORD" and (was_default_playback or is_default_playback):
+                    self.data_btn.setEnabled(False)
             self.init_fft_and_stft_flag()
 
             if self.count_board:
@@ -839,6 +902,9 @@ class SequenceWindow(QWidget):
                 _clear_sequence_stimulus_runtime_state(self, clear_sample_rate=True)
                 return
             self.data_struct.sample_rate = result.sample_rate
+            if has_default_stimulus_source(acq_config["detail"]):
+                _clear_sequence_stimulus_runtime_state(self, clear_sample_rate=False)
+                return
             try:
                 modified = AnalysisModelSelect.set_data_struct_stimulus_signal(
                     self.data_struct,
@@ -1913,22 +1979,10 @@ class SequenceWindow(QWidget):
         staged_audio_length = audio_multi.shape[0]
         staged_reference = None
         if acq_config["mode"] == "IMPORT_STIMULUS_AUDIO":
-            staged_reference = SimpleNamespace(sample_rate=sample_rate)
-            try:
-                reference_ready = set_data_struct_analysis_reference_signal(
-                    staged_reference,
-                    acq_detail,
-                    using_config_path=self.using_config_path,
-                    runtime_sample_rate=sample_rate,
-                    logger=LogManager.set_log_handler("core"),
-                )
-            except Exception as e:
+            staged_reference, error = _prepare_import_analysis_reference(self, acq_detail, sample_rate)
+            if error is not None:
                 _clear_import_analysis_runtime_state(self)
-                MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败: {0}").format(str(e)[:200]))
-                return
-            if not reference_ready:
-                _clear_import_analysis_runtime_state(self)
-                MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败，请检查激励配置。"))
+                MessageBox.warning(self, translate("提示"), error)
                 return
         # Ensure subsequent exports (CSV/Excel) use this imported file as the current record id,
         # instead of accidentally reusing a stale `recorded_path` from previous recordings.
@@ -2177,7 +2231,11 @@ class SequenceWindow(QWidget):
             if not sample_rate_result.ok:
                 MessageBox.warning(self, translate("提示"), sample_rate_result.message)
                 return True
-            if acq_mode == "PLAY_AND_RECORD" and not self._has_runtime_samples(self.data_struct.stimulus_data):
+            if (
+                acq_mode == "PLAY_AND_RECORD"
+                and not has_default_stimulus_source(acq_detail)
+                and not self._has_runtime_samples(self.data_struct.stimulus_data)
+            ):
                 MessageBox.warning(self, translate("提示"), translate("加载分析参考激励失败，请检查激励配置。"))
                 return True
             return False
@@ -2219,8 +2277,9 @@ class SequenceWindow(QWidget):
         self.recorded_path, self.recorded_signal_info = get_recorded_info(
             self.lineedit_type.text(), count_str, self.lineedit_s_or_n.text(), label
         )
-        acq_detail = self.sequence_config[0]["seq1"]["acq"]["detail"]
-        acq_mode = self.sequence_config[0]["seq1"]["acq"]["mode"]
+        acq_config = self.sequence_config[0]["seq1"]["acq"]
+        saved_acq_detail = acq_detail = acq_config["detail"]
+        acq_mode = acq_config["mode"]
         normalized_detail = None
         if acq_mode == "RECORD_ONLY":
             normalized_detail = normalize_record_only_detail(acq_detail)
@@ -2238,18 +2297,35 @@ class SequenceWindow(QWidget):
         total_time = float(acq_detail.get("total_time", 5.0))
         monitor_playback = acq_detail.get("monitor_playback", False)
         monitor_gain_db = float(acq_detail.get("monitor_gain_db", 0.0))
-        acq_mode = self.sequence_config[0]["seq1"]["acq"]["mode"]
         sample_rate = self.data_struct.sample_rate
         delay_ms = None
         if normalized_detail is not None:
             delay_ms = normalized_detail["recording_start_delay_ms"]
         output_amplitude = None
         if acq_mode == "PLAY_AND_RECORD":
+            uses_default = has_default_stimulus_source(acq_detail)
+            if uses_default:
+                _clear_sequence_stimulus_runtime_state(self, clear_sample_rate=False)
             preparation = self._prepare_output_calibration(acq_detail)
             if preparation.error:
                 MessageBox.warning(self, translate("提示"), preparation.error)
                 return None, None, None
             output_amplitude = preparation.amplitude
+            if uses_default:
+                staged_detail = _stage_default_stimulus_detail(self, saved_acq_detail)
+                staged_stimulus = SimpleNamespace(sample_rate=sample_rate)
+                association_changed = AnalysisModelSelect.set_data_struct_stimulus_signal(
+                    staged_stimulus,
+                    staged_detail,
+                    using_config_path=self.using_config_path,
+                    runtime_sample_rate=sample_rate,
+                )
+                if not SequenceWindow._has_runtime_samples(self, getattr(staged_stimulus, "stimulus_data", None)):
+                    raise ValueError(translate("加载分析参考激励失败，请检查激励配置。"))
+                noise = get_default_generated_noise(staged_detail)
+                if noise is not None and (association_changed or noise != get_default_generated_noise(saved_acq_detail)):
+                    _save_default_noise_association(self, saved_acq_detail, noise)
+                _commit_analysis_reference_state(self.data_struct, staged_stimulus)
         stimulus_dict, recorded_dict = LoadUiConfig.get_rec_and_play_dict_base_sequence_dict(
             self.data_struct, total_time, recording_start_delay_ms=delay_ms,
             output_amplitude=output_amplitude,
@@ -2592,6 +2668,9 @@ class SequenceWindow(QWidget):
         # They will be re-enabled in _on_streaming_complete()
         replayer_btn_was_enabled = self.replayer_btn.isEnabled()
         data_btn_was_enabled = self.data_btn.isEnabled()
+        acq_config = self.sequence_config[0]["seq1"]["acq"]
+        if acq_config.get("mode") == "PLAY_AND_RECORD" and has_default_stimulus_source(acq_config.get("detail")):
+            data_btn_was_enabled = False
         self.replayer_btn.setDisabled(True)
         self.data_btn.setDisabled(True)
 
@@ -2682,7 +2761,12 @@ class SequenceWindow(QWidget):
         the respective calculations for each instance and displays the windows. The window positions are
         adjusted based on the screen size to ensure they do not overlap.
         """
-        if self.sequence_config[0]["seq1"]["acq"]["mode"] == "IMPORT_STIMULUS_AUDIO":
+        acq_config = self.sequence_config[0]["seq1"]["acq"]
+        if acq_config["mode"] == "IMPORT_STIMULUS_AUDIO":
+            acq_detail = acq_config.get("detail")
+            if has_default_stimulus_source(acq_detail) and self._has_imported_recording_runtime_state():
+                if not self._refresh_import_stimulus_analysis_reference(acq_detail):
+                    return
             if not SequenceWindow._validate_import_stimulus_analysis_readiness(self):
                 return
 
