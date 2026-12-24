@@ -3,6 +3,9 @@ import sys
 
 class MainWindowLauncher(object):
     def __init__(self):
+        from base.qt_runtime import preload_system_msvcp
+        preload_system_msvcp()
+
         from PyQt5.QtCore import QThread
         from PyQt5.QtGui import QFont
         from PyQt5.QtWidgets import QApplication

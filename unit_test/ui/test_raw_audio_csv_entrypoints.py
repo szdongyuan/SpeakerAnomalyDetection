@@ -11,18 +11,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("filename", ["main_window.py", "main_window_Launcher.py"])
-def test_bootstrap_reaches_gui_after_freeze_support_without_tools_imports(filename):
+def test_bootstrap_prepares_runtime_after_freeze_support_before_gui(filename):
     # Stop at the first GUI import: even frozen children must hit bootstrap first.
     script = '''
 import builtins, multiprocessing, runpy
+import base.qt_runtime
 called = []
-multiprocessing.freeze_support = lambda: called.append(True)
+multiprocessing.freeze_support = lambda: called.append("freeze")
+base.qt_runtime.preload_system_msvcp = lambda: called.append("runtime")
 original = builtins.__import__
 class ReachedGui(Exception): pass
 def guarded(name, *args, **kwargs):
     assert name != "tools" and not name.startswith("tools."), name
     if name.startswith(("PyQt5", "ui.")):
-        assert called, "GUI imported before freeze_support"
+        assert called == ["freeze", "runtime"], called
+        assert "onnxruntime" not in sys.modules
         raise ReachedGui()
     return original(name, *args, **kwargs)
 builtins.__import__ = guarded
