@@ -239,6 +239,7 @@ class MotorWorkbenchController:
         self._pending_reverse_ack = False
         self._plc_config: WorkbenchConfiguration | None = None
         self._plc_initializing = False
+        self._tcp_service_running = False
         self._plc_phase = 'idle'
         self._plc_request_id = None
         self._plc_round_id = None
@@ -278,6 +279,33 @@ class MotorWorkbenchController:
     @property
     def has_unfinished_round(self) -> bool:
         return self._condition_index > 0 and self._recording_round is not None
+
+    @property
+    def unfinished_round_id(self) -> str | None:
+        return self._recording_round.round_id if self.has_unfinished_round else None
+
+    def tcp_start_block_reason(self) -> str:
+        if self._recording is not None and self._recording.is_closing():
+            return tr("应用正在退出。")
+        if self._confirming_start_warning:
+            return tr("正在确认测试设置。")
+        if self.recording_busy or self._registering_wavs:
+            return tr("正在录制、保存或归档，请在完成后启动 TCP 服务。")
+        if self._analysis_tasks:
+            return tr("正在分析，请在完成后启动 TCP 服务。")
+        return ""
+
+    def set_tcp_service_running(self, running: bool) -> None:
+        self._tcp_service_running = running
+        if running:
+            if self.has_unfinished_round:
+                self._cancel_round_results(self._recording_round)
+            self._reset_round_display()
+        self.refresh_recording_state()
+
+    @property
+    def _manual_start_locked(self) -> bool:
+        return self._tcp_service_running or self._plc_initializing or self._plc_config is not None
 
     def bind_execution_timer(self, schedule, cancel, *, clock=monotonic):
         """MainWindow owns the timer; only this controller decides its action."""
@@ -1027,6 +1055,9 @@ class MotorWorkbenchController:
             if self._full_cycle.round_context.round_id == context.round_id:
                 self.stop_automatic_execution()
                 return
+        self._cancel_round_results(context)
+
+    def _cancel_round_results(self, context):
         cancelled = self._result_state.cancel_round(context.round_id)
         if self._round_counter is not None:
             self._update_round_counter(self._round_counter.cancel_round,
@@ -1270,6 +1301,8 @@ class MotorWorkbenchController:
                     detail = tr("PLC 控制中，请重新初始化。")
                 elif self._plc_config.recording.context.execution.mode == 'full_cycle':
                     detail = tr("PLC 控制中，按逐工况执行，产品的自动整轮配置不变。")
+            elif self._tcp_service_running:
+                snapshot, detail = None, tr("TCP 服务运行中，请先停止服务再手动录音。")
             elif self._full_cycle is not None:
                 snapshot = None
                 detail = (tr("整轮测试：等待下一工况。") if self._full_cycle.next_at is not None
@@ -1338,12 +1371,12 @@ class MotorWorkbenchController:
         # A modal dialog processes Qt events, including configuration and device changes.
         return (accepted and revision == self._display_revision and self._recording.device.snapshot is snapshot
                 and self._recording.device.login_ready and not self._recording.is_closing()
-                and not self._plc_initializing and self._plc_config is None)
+                and not self._manual_start_locked)
 
     def start_recording(self) -> None:
         """Handle operator starts, including preflight warnings and timed full cycle."""
         if (self._recording is None or self.recording_busy or self._confirming_start_warning
-                or self._plc_initializing or self._plc_config is not None):
+                or self._manual_start_locked):
             return
         self._poll_ai_check()
         if not self._confirm_plot_start() or not self._confirm_vibration_start():
@@ -1485,17 +1518,22 @@ class MotorWorkbenchController:
 
         self._plc_config = config
         self._plc_phase, self._plc_request_id, self._plc_round_id = 'idle', None, None
-        self._condition_index = 0
-        self._recording_round = None
-        self._current_round_id = None
-        self._tcp_spl_values.clear()
-        self._plot_presenter.reset_display()
-        self._reset_station_display(self._round_stations(config), len(config.analysis.context.conditions))
+        self._reset_round_display()
         self._recording.clear_displayed_sn()
         self.refresh_recording_state()
         if self._plc_config.recording.context.execution.mode == 'full_cycle':
             return True, '产品配置为自动整轮，PLC 控制期间按逐工况执行，原配置不变。'
         return True, ''
+
+    def _reset_round_display(self) -> None:
+        self._condition_index = 0
+        self._recording_round = None
+        self._current_round_id = None
+        self._tcp_spl_values.clear()
+        self._plot_presenter.reset_display()
+        config = self._applied_config
+        if config is not None:
+            self._reset_station_display(self._round_stations(config), len(config.analysis.context.conditions))
 
     def plc_requires_initialization(self):
         return (self._plc_config is None or self._plc_config is not self._applied_config
