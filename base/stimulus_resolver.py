@@ -1,7 +1,6 @@
 import copy
 import json
 import os
-import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -27,11 +26,7 @@ from consts.running_consts import DEFAULT_DIR
 def _get_logger(logger=None):
     if logger is not None:
         return logger
-    try:
-        return LogManager.set_log_handler("core")
-    except Exception:
-        logging.basicConfig(level=logging.INFO)
-        return logging.getLogger("core")
+    return LogManager.set_log_handler("core")
 
 
 def _iter_candidate_paths(raw_path: str, base_dirs: list) -> list:
