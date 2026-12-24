@@ -69,7 +69,7 @@ def test_fft_size_editor_uses_combo_box_font(qapp):
     assert editor.font().pixelSize() == window.window_combo.font().pixelSize()
 
 
-def test_fft_parameter_fields_share_the_same_form_column(qapp):
+def test_fft_parameter_fields_align_in_two_rows(qapp):
     window = FftConfigWindow(
         FakeConfigManager({"FFT1": {"type": "FFT"}}),
         "FFT1",
@@ -78,13 +78,14 @@ def test_fft_parameter_fields_share_the_same_form_column(qapp):
     window.show()
     qapp.processEvents()
 
-    fields = (window.fft_size_box, window.window_combo, window.overlap_spin)
-    assert len({field.geometry().left() for field in fields}) == 1
-    assert len({field.geometry().right() for field in fields}) == 1
-    assert all(
-        lower.geometry().top() > upper.geometry().bottom()
-        for upper, lower in zip(fields, fields[1:])
-    )
+    size = window.fft_size_box.geometry()
+    overlap = window.overlap_spin.geometry()
+    window_function = window.window_combo.geometry()
+    assert size.left() == overlap.left()
+    assert size.right() == overlap.right()
+    assert size.bottom() < overlap.top()
+    assert size.right() < window_function.left()
+    assert abs(size.center().y() - window_function.center().y()) <= 1
     assert (
         window.section_container.minimumHeight()
         >= window.section_container.sizeHint().height()

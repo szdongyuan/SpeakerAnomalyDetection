@@ -1,13 +1,13 @@
-from base.language_manager import translate
+from base.language_manager import english_active, translate
 from consts.app_paths import resolve_data_path
 from re import match
 from shutil import copy2
 import os
 import sys
 
-from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QStandardItemModel
-from PyQt5.QtWidgets import QApplication, QFileDialog, QDialog, QVBoxLayout, QHBoxLayout, QSizePolicy
+from PyQt5.QtWidgets import QApplication, QFileDialog, QDialog, QGridLayout, QHeaderView, QVBoxLayout, QHBoxLayout, QSizePolicy
 
 from base.file_ops import FileOps
 from base.training_model_management import TrainingModelManagement
@@ -16,6 +16,7 @@ from consts import error_code
 from consts.running_consts import DEFAULT_DIR
 from machine_learning.model_builder import build_and_save_model_from_config
 from ui.custom_ui_widget.custom_table_widget import DataManageDialog
+from ui.industrial_theme import scrollable_editor, size_editor
 from ui.custom_ui_widget.widgets import PushButton, ComboBox, LineEdit, Label, GroupBox, MessageBox
 
 
@@ -28,6 +29,8 @@ def setdata(model, index, value, role=Qt.EditRole):
 
 
 class ModelInfoList(DataManageDialog):
+    editor_table = True
+
     def __init__(self, logger: LogManager):
         super().__init__()
         self.logger = logger
@@ -43,21 +46,31 @@ class ModelInfoList(DataManageDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("模型管理"))
-        self.resize(QSize(650, 300))
+        self.setMinimumSize(620, 320)
+        size_editor(self, 920, 520)
         self.create_btn_layout()
         self.set_checkable_of_column([0])
         self.set_h_header(["", translate("模型名称"), translate("输入维度"), translate("输出维度"), translate("精度"), translate("模型备注")])
         self.verticalHeader().setVisible(False)
-        self.layout().setContentsMargins(13, 20, 13, 13)
-        self.set_column_alignment(3, Qt.AlignCenter)
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setSectionResizeMode(0, QHeaderView.Fixed)
+        header.resizeSection(0, 44)
+        for column, width in enumerate((208, 166, 152, 100, 180), start=1):
+            header.resizeSection(column, max(width, header.sectionSizeHint(column)))
+        for column in (2, 3, 4):
+            self.set_column_alignment(column, Qt.AlignCenter)
         self.select_data_num.hide()
         self.load_model_info_from_db()
 
     def create_btn_layout(self):
-        ok_btn = PushButton(translate(" 确  定 "))
+        ok_btn = PushButton(translate("关闭"))
         set_new_model_btn = PushButton(translate("新建模型"))
+        set_new_model_btn.setProperty("primary", True)
         register_model_btn = PushButton(translate("注册模型"))
         del_model_btn = PushButton(translate("删除模型"))
+        del_model_btn.setProperty("danger", True)
+        del_model_btn.setAutoDefault(False)
 
         del_model_btn.clicked.connect(self.del_model_info)
         register_model_btn.clicked.connect(self.register_model_info)
@@ -121,9 +134,9 @@ class ModelInfoList(DataManageDialog):
             model_info=self.model_info, model_name=model_name, dim=dim_dict, is_new_model=is_new
         )
 
-        model_obj_data.model_input_dim_box.setEnabled(enable_widgets)
-        model_obj_data.model_output_dim_box.setEnabled(enable_widgets)
-        model_obj_data.model_config_box.setEnabled(enable_widgets)
+        if not enable_widgets:
+            for field in (*model_obj_data.dimension_fields, model_obj_data.model_config_combobox):
+                field.setEnabled(False)
 
         model_config = model_obj_data.exec()
 
@@ -341,8 +354,7 @@ class SetModelConfig(QDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("设置模型信息"))
-        self.setMinimumWidth(600)
-        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setMinimumSize(520, 330)
         if self.dim:
             self.input_dim_left = self.dim["input_left"]
             self.input_dim_right = self.dim["input_right"]
@@ -352,36 +364,15 @@ class SetModelConfig(QDialog):
             self.input_dim_right = "1"
             self.config["output_dim"] = "1"
 
-        self.yml_config_box = self.create_yml_config_box() if self.is_new_model else None
-
-        model_name_box = self.create_model_name_box()
-        self.model_input_dim_box = self.create_input_dim_box()
-        self.model_output_dim_box = self.create_output_dim_box()
-        self.model_config_box = self.create_model_config_box()
-        model_description_box = self.create_model_description_box()
-
-        self.save_path_box = self.create_save_path_box() if self.is_new_model else None
-
-        btn_layout = self.create_btn_layout()
-
-        layout = QVBoxLayout()
-
-        layout.addWidget(model_name_box)
-        layout.addWidget(self.model_input_dim_box)
-        layout.addWidget(self.model_output_dim_box)
-        layout.addWidget(model_description_box)
-
+        content = QVBoxLayout()
+        content.setContentsMargins(16, 14, 16, 14)
+        content.setSpacing(12)
+        content.addWidget(self._basic_info())
         if self.is_new_model:
-            self.model_config_box.hide()
-            if self.save_path_box:
-                layout.addWidget(self.save_path_box)
-            if self.yml_config_box:
-                layout.addWidget(self.yml_config_box)
-        else:
-            layout.addWidget(self.model_config_box)
-
-        layout.addLayout(btn_layout)
-        self.setLayout(layout)
+            content.addWidget(self._file_paths())
+        content.addStretch()
+        scrollable_editor(self, content, self.create_btn_layout())
+        size_editor(self, 720, 534 if self.is_new_model else 424)
 
     def check_model_name(self, model_name: str):
         input_str = model_name
@@ -397,77 +388,59 @@ class SetModelConfig(QDialog):
             return False
         return True
 
-    def create_model_name_box(self):
-        model_name_box = GroupBox(translate("基本信息"))
-        model_name_label = Label(translate("模型名称:"))
+    @staticmethod
+    def _form(title):
+        box = GroupBox(title)
+        grid = QGridLayout(box)
+        grid.setContentsMargins(12, 10, 12, 12)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(12)
+        grid.setColumnMinimumWidth(0, 158 if english_active() else 112)
+        grid.setColumnStretch(1, 1)
+        return box, grid
+
+    def _basic_info(self):
+        box, grid = self._form(translate("基本信息"))
         self.model_name_edit = LineEdit()
-        self.model_name_edit.setText(self.model_name)
+        self.model_name_edit.setText(self.model_name or "")
         self.model_name_edit.setPlaceholderText(translate("请输入模型名称"))
         self.model_name_edit.editingFinished.connect(self.on_model_name_edit_finished)
+        grid.addWidget(Label(translate("模型名称:")), 0, 0)
+        grid.addWidget(self.model_name_edit, 0, 1)
 
-        model_name_layout = QHBoxLayout()
-        model_name_layout.addWidget(model_name_label)
-        model_name_layout.addStretch()
-        model_name_layout.addWidget(self.model_name_edit)
+        left, right, output = LineEdit(), LineEdit(), LineEdit()
+        self.dimension_fields = (left, right, output)
+        left.setText(str(self.input_dim_left))
+        right.setText(str(self.input_dim_right))
+        output.setText(str(self.config["output_dim"]))
+        left.editingFinished.connect(self.on_input_dim_edit_left_finished)
+        right.editingFinished.connect(self.on_input_dim_edit_right_finished)
+        output.editingFinished.connect(self.on_output_dim_edit_finished)
+        dimensions = QHBoxLayout()
+        dimensions.setSpacing(10)
+        dimensions.addWidget(left, 1)
+        dimensions.addWidget(Label("×"))
+        dimensions.addWidget(right, 1)
+        grid.addWidget(Label(translate("输入维度:")), 1, 0)
+        grid.addLayout(dimensions, 1, 1)
+        grid.addWidget(Label(translate("输出维度:")), 2, 0)
+        grid.addWidget(output, 2, 1)
 
-        model_name_box.setLayout(model_name_layout)
-        return model_name_box
-
-    def create_input_dim_box(self):
-        input_dim_box = GroupBox()
-        input_dim_label = Label(translate("输入维度:"))
-        input_dim_edit_left = LineEdit()
-        label = Label("x")
-        input_dim_edit_right = LineEdit()
-
-        input_dim_edit_left.setText(str(self.input_dim_left))
-        input_dim_edit_right.setText(str(self.input_dim_right))
-
-        input_dim_edit_left.editingFinished.connect(self.on_input_dim_edit_left_finished)
-        input_dim_edit_right.editingFinished.connect(self.on_input_dim_edit_right_finished)
-
-        input_dim_layout = QHBoxLayout()
-        input_dim_layout.addWidget(input_dim_label)
-        input_dim_layout.addWidget(input_dim_edit_left)
-        input_dim_layout.addWidget(label)
-        input_dim_layout.addWidget(input_dim_edit_right)
-        input_dim_box.setLayout(input_dim_layout)
-        return input_dim_box
-
-    def create_output_dim_box(self):
-        output_dim_box = GroupBox()
-        output_dim_label = Label(translate("输出维度:"))
-        output_dim_edit = LineEdit()
-        output_dim_edit.setText(str(self.config["output_dim"]))
-        output_dim_edit.editingFinished.connect(self.on_output_dim_edit_finished)
-
-        output_dim_layout = QHBoxLayout()
-        output_dim_layout.addWidget(output_dim_label)
-        output_dim_layout.addStretch()
-        output_dim_layout.addWidget(output_dim_edit)
-        output_dim_box.setLayout(output_dim_layout)
-        return output_dim_box
-
-    def create_model_config_box(self):
-        model_config_box = GroupBox()
-        model_config_label = Label(translate("模型配置:"))
-        self.model_config_combobox = ComboBox()
-        size_policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.model_config_combobox.setSizePolicy(size_policy)
-        self.model_config_combobox.currentTextChanged.connect(self.on_combobox_clicked)
-        yaml_files_data = self.get_yaml_files()
-        for name, full_path in yaml_files_data:
-            self.model_config_combobox.addItem(name, userData=full_path)
-        if not self.is_new_model and self.dim:
-            self.model_config_combobox.setCurrentText(self.dim["config_path"])
-
-        layout = QHBoxLayout()
-        layout.addWidget(model_config_label)
-        layout.addStretch()
-        layout.addWidget(self.model_config_combobox)
-        model_config_box.setLayout(layout)
-
-        return model_config_box
+        notes = LineEdit()
+        notes.editingFinished.connect(self.on_model_description_edit_finished)
+        grid.addWidget(Label(translate("模型备注:")), 3, 0)
+        grid.addWidget(notes, 3, 1)
+        if not self.is_new_model:
+            self.model_config_combobox = ComboBox()
+            self.model_config_combobox.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            self.model_config_combobox.currentTextChanged.connect(self.on_combobox_clicked)
+            for name, full_path in self.get_yaml_files():
+                self.model_config_combobox.addItem(name, userData=full_path)
+            if self.dim:
+                self.model_config_combobox.setCurrentText(self.dim["config_path"])
+            grid.addWidget(Label(translate("模型配置:")), 4, 0)
+            grid.addWidget(self.model_config_combobox, 4, 1)
+        return box
 
     def on_combobox_clicked(self):
         if not self.is_new_model:
@@ -482,35 +455,27 @@ class SetModelConfig(QDialog):
                 os.makedirs(save_dir, exist_ok=True)
             self.save_path_edit.setText(os.path.join(save_dir, f"{self.config['model_name']}.keras"))
 
-    def create_model_description_box(self):
-        model_description_box = GroupBox()
-        model_description_label = Label(translate("模型备注:"))
-        model_description_edit = LineEdit()
-        model_description_edit.setPlaceholderText("No description")
-        model_description_edit.editingFinished.connect(self.on_model_description_edit_finished)
-        model_description_layout = QHBoxLayout()
-        model_description_layout.addWidget(model_description_label)
-        model_description_layout.addStretch()
-        model_description_layout.addWidget(model_description_edit)
-        model_description_box.setLayout(model_description_layout)
-        return model_description_box
-
-    def create_yml_config_box(self):
-        yml_box = GroupBox(translate("配置文件"))
-        yml_label = Label(translate("YML文件路径:"))
+    def _file_paths(self):
+        box, grid = self._form(translate("配置文件"))
+        self.save_path_edit = LineEdit()
+        self.save_path_edit.setPlaceholderText(translate("请选择模型保存路径"))
+        os.makedirs(os.path.join(DEFAULT_DIR, "models"), exist_ok=True)
         self.yml_path_edit = LineEdit()
         self.yml_path_edit.setPlaceholderText(translate("请选择一个YML配置文件"))
         self.yml_path_edit.setReadOnly(True)
-
-        browse_btn = PushButton(translate("浏览"))
-        browse_btn.clicked.connect(self.on_browse_yml)
-
-        yml_layout = QHBoxLayout()
-        yml_layout.addWidget(yml_label)
-        yml_layout.addWidget(self.yml_path_edit, 1)
-        yml_layout.addWidget(browse_btn)
-        yml_box.setLayout(yml_layout)
-        return yml_box
+        rows = (
+            (translate("保存路径:"), self.save_path_edit, self.on_browse_save_path),
+            (translate("YML文件路径:"), self.yml_path_edit, self.on_browse_yml),
+        )
+        for row, (title, field, callback) in enumerate(rows):
+            browse = PushButton(translate("浏览"))
+            browse.setAutoDefault(False)
+            browse.clicked.connect(callback)
+            field.textChanged.connect(field.setToolTip)
+            grid.addWidget(Label(title), row, 0)
+            grid.addWidget(field, row, 1)
+            grid.addWidget(browse, row, 2)
+        return box
 
     def on_browse_yml(self):
         default_yml_dir = os.path.join(DEFAULT_DIR, "configs/ai_model_config/")
@@ -523,23 +488,6 @@ class SetModelConfig(QDialog):
             return
         self.yml_path_edit.setText(yml_config_path)
         self.config["yml_config_path"] = yml_config_path
-
-    def create_save_path_box(self):
-        save_path_box = GroupBox(translate("模型保存路径"))
-        save_path_label = Label(translate("保存路径:"))
-        self.save_path_edit = LineEdit()
-        self.save_path_edit.setPlaceholderText(translate("请选择模型保存路径"))
-        default_save_dir = os.path.join(DEFAULT_DIR, "models/")
-        os.makedirs(default_save_dir, exist_ok=True)
-        browse_btn = PushButton(translate("浏览"))
-        browse_btn.clicked.connect(self.on_browse_save_path)
-
-        save_path_layout = QHBoxLayout()
-        save_path_layout.addWidget(save_path_label)
-        save_path_layout.addWidget(self.save_path_edit, 1)
-        save_path_layout.addWidget(browse_btn)
-        save_path_box.setLayout(save_path_layout)
-        return save_path_box
 
     def on_browse_save_path(self):
         initial_dir = os.path.dirname(self.save_path_edit.text()) if self.save_path_edit.text() else DEFAULT_DIR
@@ -554,9 +502,17 @@ class SetModelConfig(QDialog):
 
     def create_btn_layout(self):
         btn_layout = QHBoxLayout()
+        cancel_btn = PushButton(translate("取消"))
+        cancel_btn.setAutoDefault(False)
+        cancel_btn.clicked.connect(self.reject)
         ok_btn = PushButton(translate("确定"))
+        ok_btn.setProperty("primary", True)
         ok_btn.clicked.connect(self.on_close)
+        cancel_btn.setMinimumWidth(84)
+        ok_btn.setMinimumWidth(84)
+        btn_layout.setSpacing(10)
         btn_layout.addStretch()
+        btn_layout.addWidget(cancel_btn)
         btn_layout.addWidget(ok_btn)
         return btn_layout
 

@@ -3,7 +3,7 @@ from datetime import datetime
 
 from PyQt5.QtCore import Qt, QSize, pyqtSignal
 from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QVBoxLayout, QHBoxLayout, QFrame, QWidget, QStackedWidget, QSizePolicy
+from PyQt5.QtWidgets import QVBoxLayout, QHBoxLayout, QFrame, QWidget, QStackedWidget, QSizePolicy, QProgressBar
 
 from base.language_manager import translate
 from base.save_data import ensure_test_result_file
@@ -11,6 +11,7 @@ from consts import ui_style_const
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import PushButton, LineEdit, Label, MarkPushButton, MessageBox
 from ui.ui_src import ui_resources
+from ui.industrial_theme import BOARD
 
 
 class SequenceCountBoard(QWidget):
@@ -25,9 +26,9 @@ class SequenceCountBoard(QWidget):
         self.label_width = ui_style_const.scale_size_px(100)
         self.lineedit_width = max(ui_style_const.scale_size_px(80), self._minimum_content_width - self.label_width)
         self.lineedit_height = ui_style_const.scale_size_px(35)
-        self.mode_label_width = ui_style_const.scale_size_px(60)
+        self.mode_label_width = ui_style_const.scale_size_px(68)
         self.mode_button_width = max(
-            ui_style_const.scale_size_px(70),
+            ui_style_const.scale_size_px(64),
             int((self._minimum_content_width - self.mode_label_width) / 2),
         )
         self.icon_size = ui_style_const.scale_size_px(24)
@@ -38,7 +39,8 @@ class SequenceCountBoard(QWidget):
         self._test_unavailable_reason = ""
         self._collapsed = False
         self._compact_resize_enabled = False
-        self._collapse_bar_width = ui_style_const.scale_size_px(36)
+        self._content_inset = ui_style_const.scale_size_px(16)
+        self._collapse_bar_width = ui_style_const.scale_size_px(30)
         self._splitter_gap_width = ui_style_const.scale_size_px(5)
 
         self.test_btn = PushButton(translate("测试"))
@@ -89,12 +91,22 @@ class SequenceCountBoard(QWidget):
 
     def init_ui(self):
         self.setObjectName("SequenceCountBoard")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setStyleSheet(BOARD)
+        self.verdict = Label()
+        self.verdict.setObjectName("CurrentVerdict")
+        self.verdict.setAccessibleName(translate("本次判定"))
+        self.verdict.setAlignment(Qt.AlignCenter)
+        self.verdict.setMinimumHeight(68)
+        self.verdict.setMaximumHeight(132)
+        self.verdict.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.set_verdict()
         mode_btn_layout = self.create_mode_btn_layout()
 
         separator_line = QFrame()
         separator_line.setFrameShape(QFrame.HLine)
-        separator_line.setFrameShadow(QFrame.Sunken)
-        separator_line.setFixedHeight(2)
+        separator_line.setStyleSheet("border: none; background: #dce4ef;")
+        separator_line.setFixedHeight(1)
 
         test_widget = self.set_test_widget()
         mark_widget = self.set_mark_widget()
@@ -130,7 +142,7 @@ class SequenceCountBoard(QWidget):
         layout_main.addWidget(self.content_widget, stretch=1)
         layout_main.addWidget(collapse_bar_widget)
         layout_main.setSpacing(0)
-        layout_main.setContentsMargins(0, 0, self._splitter_gap_width, 0)
+        layout_main.setContentsMargins(self._content_inset, 14, self._splitter_gap_width, 14)
 
         self.setLayout(layout_main)
         self._refresh_minimum_width()
@@ -147,6 +159,7 @@ class SequenceCountBoard(QWidget):
             return
 
         self._collapsed = collapsed
+        self.layout().setContentsMargins(0 if collapsed else self._content_inset, 14, self._splitter_gap_width, 14)
         self.content_widget.setVisible(not collapsed)
         self.collapse_toggle_btn.setText(">>" if collapsed else "<<")
         self.collapse_toggle_btn.setToolTip(translate("展开计数板") if collapsed else translate("折叠计数板"))
@@ -170,7 +183,7 @@ class SequenceCountBoard(QWidget):
             max(self._minimum_content_width, self.content_widget.minimumSizeHint().width())
             + self._collapse_bar_width
             + spacing
-            + margins.left()
+            + self._content_inset
             + margins.right()
         )
         return expanded_layout_width
@@ -205,24 +218,6 @@ class SequenceCountBoard(QWidget):
         return layout
 
     def set_lineedit(self):
-        self.total_line_edit.setAlignment(Qt.AlignCenter)
-        self.ok_line_edit.setAlignment(Qt.AlignCenter)
-        self.ng_line_edit.setAlignment(Qt.AlignCenter)
-        self.yield_line_edit.setAlignment(Qt.AlignCenter)
-        self.datatime_line_edit.setAlignment(Qt.AlignCenter)
-        self.mark_total_edit.setAlignment(Qt.AlignCenter)
-        self.mark_ok_edit.setAlignment(Qt.AlignCenter)
-        self.mark_ng_edit.setAlignment(Qt.AlignCenter)
-
-        self.total_line_edit.setDisabled(True)
-        self.ok_line_edit.setDisabled(True)
-        self.ng_line_edit.setDisabled(True)
-        self.yield_line_edit.setDisabled(True)
-        self.datatime_line_edit.setDisabled(True)
-        self.mark_total_edit.setDisabled(True)
-        self.mark_ok_edit.setDisabled(True)
-        self.mark_ng_edit.setDisabled(True)
-
         line_edits = (
             self.total_line_edit,
             self.ok_line_edit,
@@ -233,7 +228,14 @@ class SequenceCountBoard(QWidget):
             self.mark_ok_edit,
             self.mark_ng_edit,
         )
+        for edit in (self.ok_line_edit, self.mark_ok_edit, self.yield_line_edit):
+            edit.setProperty("kind", "ok")
+        for edit in (self.ng_line_edit, self.mark_ng_edit):
+            edit.setProperty("kind", "ng")
+        self.datatime_line_edit.setProperty("kind", "date")
         for line_edit in line_edits:
+            line_edit.setDisabled(True)
+            line_edit.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             line_edit.setFixedHeight(self.lineedit_height)
             line_edit.setMinimumWidth(self.lineedit_width)
             line_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -247,7 +249,7 @@ class SequenceCountBoard(QWidget):
         self.ng_btn.setIconSize(QSize(self.icon_size, self.icon_size))
 
     def create_mode_btn_layout(self):
-        mode_label = Label(translate("模式："))
+        mode_label = Label(translate("工作模式"))
         mode_label.setFixedWidth(self.mode_label_width)
         self.test_btn.setFixedSize(self.mode_button_width, self.lineedit_height)
         self.mark_btn.setFixedSize(self.mode_button_width, self.lineedit_height)
@@ -264,61 +266,76 @@ class SequenceCountBoard(QWidget):
 
         return model_button_layout
 
+    def _add_counts(self, layout, total, ok, ng):
+        layout.addLayout(self.create_horizontal_layout(translate("总数"), total))
+        columns = QHBoxLayout()
+        columns.setSpacing(0)
+        for title, edit in ((translate("OK 数"), ok), (translate("NG 数"), ng)):
+            column = QVBoxLayout()
+            column.setSpacing(0)
+            column.addWidget(Label(title))
+            edit.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            edit.setMinimumWidth(self._minimum_content_width // 2)
+            column.addWidget(edit)
+            columns.addLayout(column, 1)
+        layout.addLayout(columns)
+        layout.addWidget(self._ratio_bar(total, ok))
+
     def set_test_widget(self):
-        total_layout = self.create_horizontal_layout(translate("总    数："), self.total_line_edit)
-        ok_layout = self.create_horizontal_layout(translate("OK    数："), self.ok_line_edit)
-        ng_layout = self.create_horizontal_layout(translate("NG    数："), self.ng_line_edit)
-        yield_layout = self.create_horizontal_layout(translate("合 格 率："), self.yield_line_edit)
-        datatime_layout = self.create_horizontal_layout(translate("录制日期："), self.datatime_line_edit)
-        reset_btn_layout = QHBoxLayout()
-        reset_btn_layout.addStretch()
-        reset_btn_layout.addWidget(self.reset_btn)
-        reset_btn_layout.addStretch()
-
-        test_layout = QVBoxLayout()
-        test_layout.setSpacing(ui_style_const.scale_size_px(7))
-        test_layout.setContentsMargins(0, 0, 0, 0)
-        test_layout.addLayout(total_layout)
-        test_layout.addLayout(ok_layout)
-        test_layout.addLayout(ng_layout)
-        test_layout.addLayout(yield_layout)
-        test_layout.addLayout(datatime_layout)
-        test_layout.addLayout(reset_btn_layout)
-        test_layout.addStretch()
-
-        test_widget = QWidget()
-        test_widget.setLayout(test_layout)
-
-        return test_widget
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setSpacing(ui_style_const.scale_size_px(7))
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.verdict, 2)
+        self._add_counts(layout, self.total_line_edit, self.ok_line_edit, self.ng_line_edit)
+        layout.addLayout(self.create_horizontal_layout(translate("合格率"), self.yield_line_edit))
+        layout.addLayout(self.create_horizontal_layout(translate("录制日期"), self.datatime_line_edit))
+        layout.addStretch(1)
+        layout.addWidget(self.reset_btn)
+        return widget
 
     def set_mark_widget(self):
-        total_layout = self.create_horizontal_layout(translate("总    数："), self.mark_total_edit)
-        ok_layout = self.create_horizontal_layout(translate("OK    数："), self.mark_ok_edit)
-        ng_layout = self.create_horizontal_layout(translate("NG    数："), self.mark_ng_edit)
-        ok_btn_layout = QHBoxLayout()
-        ok_btn_layout.addStretch()
-        ok_btn_layout.addWidget(self.ok_btn)
-        ok_btn_layout.addStretch()
-        ng_btn_layout = QHBoxLayout()
-        ng_btn_layout.addStretch()
-        ng_btn_layout.addWidget(self.ng_btn)
-        ng_btn_layout.addStretch()
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setSpacing(ui_style_const.scale_size_px(7))
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._add_counts(layout, self.mark_total_edit, self.mark_ok_edit, self.mark_ng_edit)
+        heading = Label(translate("手动标记"))
+        heading.setAlignment(Qt.AlignCenter)
+        layout.addWidget(heading)
+        layout.addWidget(self.ok_btn, 0, Qt.AlignHCenter)
+        layout.addWidget(self.ng_btn, 0, Qt.AlignHCenter)
+        layout.addStretch()
+        return widget
 
-        mark_layout = QVBoxLayout()
-        mark_layout.setSpacing(ui_style_const.scale_size_px(7))
-        mark_layout.setContentsMargins(0, 0, 0, 0)
-        mark_layout.addLayout(total_layout)
-        mark_layout.addLayout(ok_layout)
-        mark_layout.addLayout(ng_layout)
-        mark_layout.addSpacing(10)
-        mark_layout.addLayout(ok_btn_layout)
-        mark_layout.addLayout(ng_btn_layout)
-        mark_layout.addStretch()
+    @staticmethod
+    def _ratio_bar(total_edit, ok_edit):
+        bar = QProgressBar()
+        bar.setFixedHeight(6)
+        bar.setTextVisible(False)
+        bar.setRange(0, 1000)
 
-        mark_widget = QWidget()
-        mark_widget.setLayout(mark_layout)
+        def refresh():
+            try:
+                total, passed = int(total_edit.text()), int(ok_edit.text())
+            except ValueError:
+                total = passed = 0
+            bar.setValue(min(1000, round(1000 * passed / total)) if total > 0 else 0)
+            if bar.property("empty") != (total == 0):
+                bar.setProperty("empty", total == 0)
+                bar.style().unpolish(bar)
+                bar.style().polish(bar)
 
-        return mark_widget
+        total_edit.textChanged.connect(refresh)
+        ok_edit.textChanged.connect(refresh)
+        refresh()
+        return bar
+
+    def set_verdict(self, label=""):
+        self.verdict.setText(label or translate("等待检测"))
+        self.verdict.setProperty("state", label)
+        self.verdict.style().unpolish(self.verdict)
+        self.verdict.style().polish(self.verdict)
 
     def on_test_btn_clicked(self):
         if not self._test_available:
@@ -331,6 +348,7 @@ class SequenceCountBoard(QWidget):
         self.mode = "test"
 
     def on_mark_btn_clicked(self):
+        self.set_verdict()
         self.stacked_widget.setCurrentIndex(1)
         self.mode = "mark"
         self.mark_btn.setEnabled(False)
@@ -414,6 +432,7 @@ class SequenceCountBoard(QWidget):
         lines.append(f"datatime: {current_time}\n")
         with open(test_result_path, "w") as f:
             f.writelines(lines)
+        self.set_verdict(params)
 
     def set_mark_result_file(self, params):
         mark_result_path = DEFAULT_DIR + "ui/ui_config/mark_result.json"

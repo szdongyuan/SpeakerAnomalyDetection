@@ -13,7 +13,7 @@ from base.save_data import save_audio_simple
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import PushButton, LineEdit, CheckBox, DoubleSpinBox, MessageBox
 from ui.graph_widget import DraggablePlotWidget
-from ui.adaptive_waveform import AdaptiveWaveformItem
+from ui.adaptive_waveform import AdaptiveWaveformItem, WaveformLevelAxis
 
 
 class AudioClipExtractionDialog(QDialog):
@@ -78,11 +78,11 @@ class AudioClipExtractionDialog(QDialog):
         self.region.setZValue(10)
         self.region.sigRegionChanged.connect(self.on_region_changed)
 
-        plot_widget = DraggablePlotWidget(region_item=self.region)
+        plot_widget = DraggablePlotWidget(region_item=self.region, axisItems={"left": WaveformLevelAxis()})
         plot_widget.setDownsampling(auto=True, mode="peak")
         plot_widget.setClipToView(True)
         plot_widget.setBackground("white")
-        plot_widget.setLabel("left", "Amplitude(V)", **{"font-size": "20px"})
+        plot_widget.setLabel("left", "Amplitude (dBFS)", **{"font-size": "20px"})
         plot_widget.setLabel("bottom", "Time(s)", **{"font-size": "20px"})
         plot_widget.showGrid(x=True, y=True, alpha=0.5)
         plot_widget.addItem(self.plot_curve)

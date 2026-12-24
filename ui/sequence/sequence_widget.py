@@ -8,8 +8,7 @@ from types import SimpleNamespace
 import time
 
 import numpy as np
-from PyQt5.QtGui import QIcon
-from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QSignalBlocker, Q_ARG, pyqtSlot
+from PyQt5.QtCore import QEvent, Qt, QTimer, QSignalBlocker, Q_ARG, pyqtSlot
 from PyQt5.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -81,6 +80,8 @@ from ui.custom_ui_widget.widgets import CheckBox, MessageBox
 from ui.operation_sequence import AnalysisModelSelect
 from base.stimulus_resolver import set_data_struct_analysis_reference_signal
 from ui.sequence.channel_plot_workspace import ChannelPlotWorkspace
+from ui.sequence.result_layout import SUMMARY
+from ui.sequence.result_workspace import ResultWorkspace
 from ui.sequence.sequence_tools_bar import SequenceToolsBar
 from ui.sequence.sn_regex_manage_dialog import SnRegexManageDialog
 from ui.signal_analysis_window import AnalysisResultSummaryWindow, get_class_mapping
@@ -312,17 +313,6 @@ class SequenceWindow(QWidget):
         self.channel_workspace = None
         self._streaming_first_chunk_logged = False
 
-        # Analysis window geometry persistence (per analysis item key)
-        self._analysis_window_key_by_obj = weakref.WeakKeyDictionary()
-        self._analysis_window_geometry_path = os.path.join(
-            DEFAULT_DIR, "ui", "ui_config", "analysis_window_geometry.json"
-        )
-        self._analysis_window_geometry = self._load_analysis_window_geometry()
-        self._analysis_window_geometry_flush_timer = QTimer(self)
-        self._analysis_window_geometry_flush_timer.setSingleShot(True)
-        self._analysis_window_geometry_flush_timer.timeout.connect(self._flush_analysis_window_geometry)
-        self._analysis_window_geometry_dirty = False
-
         self.hw_manager = UnifiedHardwareManager()
 
         # 全局快捷键触发录音（独立于扫码枪/光电开关，窗口初始化即启用）
@@ -364,7 +354,7 @@ class SequenceWindow(QWidget):
         their respective handlers and applies style sheets to the widgets.
         """
         self.setObjectName("SequenceWindow")
-        self.setMinimumHeight(600)
+        self.setMinimumHeight(500)
         waveform_layout = self.create_waveform_layout()
 
         sequence_layout = QVBoxLayout()
@@ -568,6 +558,8 @@ class SequenceWindow(QWidget):
             old_mode = old_acq.get("mode") if old_acq else None
             old_detail = old_acq.get("detail") if old_acq else None
             self.update_using_file_combobox()
+            if getattr(self, "result_workspace", None) is not None:
+                self._close_analysis_windows()
             self.get_sequence_config_from_json()
             new_acq = self.sequence_config[0]["seq1"]["acq"] if self.sequence_config else None
             new_mode = new_acq.get("mode") if new_acq else None
@@ -915,14 +907,15 @@ class SequenceWindow(QWidget):
             """
         )
         self.waveform_splitter.addWidget(self.count_board)
-        self.waveform_splitter.addWidget(self.channel_workspace)
+        self.result_workspace = ResultWorkspace(self.channel_workspace, self.count_board, self)
+        self.waveform_splitter.addWidget(self.result_workspace)
         self.waveform_splitter.setStretchFactor(0, 1)
         self.waveform_splitter.setStretchFactor(1, 8)
 
         self._init_count_board_splitter_state()
 
         layout.addWidget(self.waveform_splitter)
-        layout.setContentsMargins(40, 20, 40, 20)
+        layout.setContentsMargins(14, 10, 12, 10)
         return layout
 
     def _init_count_board_splitter_state(self) -> None:
@@ -1514,6 +1507,7 @@ class SequenceWindow(QWidget):
         ]
         with open(test_result_path, "w") as f:
             f.writelines(lines)
+        SequenceWindow._clear_readout(self)
         # Refresh displayed counters
         try:
             self.count_board.set_test_text()
@@ -1877,6 +1871,7 @@ class SequenceWindow(QWidget):
         )
         if not file_path:
             return
+        SequenceWindow._clear_readout(self)
         acq_config = self.sequence_config[0]["seq1"]["acq"]
         acq_detail = acq_config["detail"]
         try:
@@ -2448,7 +2443,7 @@ class SequenceWindow(QWidget):
         self._awaiting_ok_ng = False
         self._sn_clear_on_next_scan = False
         self.update_player_btn_is_paused()
-        MessageBox.warning(self, translate("提示"), translate("录音失败: {0}").format(error))
+        MessageBox.warning(self, translate("提示"), translate("测试失败: {0}").format(error))
 
     def _start_blocking_recording(self, stimulus_dict, recorded_dict, sample_rate):
         try:
@@ -2561,7 +2556,7 @@ class SequenceWindow(QWidget):
         if self.checked_work_status_message():
             return
         if is_replay and self.last_play_count is None:
-            MessageBox.warning(self, translate("提示"), translate("请先进行录音"))
+            MessageBox.warning(self, translate("提示"), translate("请先进行测试"))
             return
 
         if self.analysis_window:
@@ -2628,7 +2623,7 @@ class SequenceWindow(QWidget):
             self.data_btn.setEnabled(data_btn_was_enabled)
             self.replayer_btn.setEnabled(replayer_btn_was_enabled)
             self.update_player_btn_is_paused()
-            MessageBox.warning(self, translate("提示"), translate("初始化录音失败: {0}").format(e))
+            MessageBox.warning(self, translate("提示"), translate("测试初始化失败: {0}").format(e))
             return
 
         if stimulus_dict is None:
@@ -2657,7 +2652,7 @@ class SequenceWindow(QWidget):
                 self.data_btn.setEnabled(data_btn_was_enabled)
                 self.replayer_btn.setEnabled(replayer_btn_was_enabled)
                 self.update_player_btn_is_paused()
-                MessageBox.warning(self, translate("提示"), translate("启动录音失败: {0}").format(e))
+                MessageBox.warning(self, translate("提示"), translate("测试启动失败: {0}").format(e))
                 return
             # Return immediately - completion will be handled by _on_streaming_complete()
             # Note: Don't enable buttons yet, that happens in _on_streaming_complete()
@@ -2674,29 +2669,21 @@ class SequenceWindow(QWidget):
             self.analysis_active = False
 
     def _run_analysis(self):
-        """
-        Executes the analysis tasks and displays the analysis windows.
-
-        This method initializes the analysis windows based on the configuration and creates corresponding
-        analysis instances according to the analysis types specified in the configuration. It then performs
-        the respective calculations for each instance and displays the windows. The window positions are
-        adjusted based on the screen size to ensure they do not overlap.
-        """
+        """Run the queue once and publish its completed views together."""
         if self.sequence_config[0]["seq1"]["acq"]["mode"] == "IMPORT_STIMULUS_AUDIO":
             if not SequenceWindow._validate_import_stimulus_analysis_readiness(self):
                 return
 
         # Only reflect THIS successful run(): clear previous summary results after readiness gates pass.
+        SequenceWindow._clear_readout(self)
         self.data_struct.analysis_result_dict.clear()
         if self.analysis_window:
             self.analysis_window = []
         if self._analysis_result_summary_window:
             self._analysis_result_summary_window = None
 
-        width = int((self.screen().size().width() - 400) / 3)
-        height = int((self.screen().size().height() - 400) / 3)
-        window_width = ui_style_const.scale_size_px(600)
-        window_height = ui_style_const.scale_size_px(500)
+        workspace = getattr(self, "result_workspace", None)
+        pages = {}
         if self.analysis_config:
             item_sort_list = self.analysis_config.get("display_sequence", [])
             missing_temporary_attribute = object()
@@ -2810,7 +2797,6 @@ class SequenceWindow(QWidget):
                 if v2pa_warning_text:
                     MessageBox.warning(self, translate("提示"), v2pa_warning_text)
             for instance in self.analysis_window:
-                # Bind this instance to its analysis item key (used for geometry restore/persist)
                 instance_key = getattr(instance, "_sequence_analysis_key", None)
                 mismatch_info = getattr(instance, "_channel_mismatch_info", None)
                 if getattr(instance, "_channel_mismatch", False):
@@ -2820,79 +2806,51 @@ class SequenceWindow(QWidget):
                     result = instance.calculate_spl()
                     if not result:
                         continue
-                    instance.show()
                 elif hasattr(instance, "calculate_fr"):
                     result = instance.calculate_fr()
                     if not result:
                         continue
-                    instance.show()
                 elif hasattr(instance, "calculate_fft"):
                     result = instance.calculate_fft()
                     if not result:
                         continue
-                    instance.show()
                 elif hasattr(instance, "calculate_thd"):
                     instance.calculate_thd()
-                    instance.show()
                 elif hasattr(instance, "calculate_ai_scores"):
                     instance.calculate_ai_scores(
                         self.count_board.mode, self.analysis_config, self.sequence_config[0]["seq1"]["acq"]["mode"]
                     )
-                    instance.show()
                 elif hasattr(instance, "calculate_spec"):
                     result = instance.calculate_spec()
                     if not result:
                         continue
-                    instance.show()
                 elif hasattr(instance, "calculate_reference_spectrum"):
                     result = instance.calculate_reference_spectrum()
                     if not result:
                         continue
-                    instance.show()
                 elif hasattr(instance, "calculate_peak_detection"):
                     instance.calculate_peak_detection()
-                    instance.show()
                 elif hasattr(instance, "calculate_loose_particle"):
                     instance.calculate_loose_particle()
-                    instance.show()
                 elif hasattr(instance, "calculate_pattern_match"):
                     instance.calculate_pattern_match()
-                    instance.show()
                 elif hasattr(instance, "calculate_pipeline_pd_pm"):
                     instance.calculate_pipeline_pd_pm()
-                    instance.show()
                 elif hasattr(instance, "calculate_fba"):
                     result = instance.calculate_fba()
                     if not result:
                         continue
-                    instance.show()
                 elif hasattr(instance, "calculate_polarity"):
                     instance.calculate_polarity()
-                    instance.show()
                 elif hasattr(instance, "calculate_loudness"):
                     result = instance.calculate_loudness()
                     if not result:
                         continue
+
+                if workspace is not None:
+                    pages[instance_key] = instance
+                else:
                     instance.show()
-
-                # Restore last geometry if available; otherwise fallback to default cascade
-                default_geo = {"x": width, "y": height, "w": window_width, "h": window_height}
-                geo = self._get_analysis_window_geometry(instance_key) if instance_key else None
-                if geo is None:
-                    geo = default_geo
-                    # Persist the default once so next run restores from the same place
-                    if instance_key:
-                        self._set_analysis_window_geometry(instance_key, geo)
-                instance.setGeometry(int(geo["x"]), int(geo["y"]), int(geo["w"]), int(geo["h"]))
-                instance.setMinimumSize(QSize(200, 155))
-
-                # Install event filter to capture move/resize and persist geometry (no close listener)
-                if instance_key:
-                    self._analysis_window_key_by_obj[instance] = instance_key
-                    instance.installEventFilter(self)
-
-                width += 20
-                height += 20
 
             self._handle_post_analysis_exports()
             if self.count_board.mode == "test":
@@ -2909,8 +2867,14 @@ class SequenceWindow(QWidget):
                         pass
                     self._finalize_test_run(label)
 
-        # Show summary window at the end (also in test mode), only if dict is not empty
-        self._maybe_show_analysis_result_summary(width, height)
+        self._maybe_show_analysis_result_summary()
+        if workspace is not None:
+            if self._analysis_result_summary_window is not None:
+                pages[SUMMARY] = self._analysis_result_summary_window
+            workspace.present(
+                pages, self.data_struct.analysis_result_dict, self.using_config_path,
+                getattr(self.window(), "user_name", None),
+            )
         self._send_tcp_analysis_result_callback()
 
     def _handle_post_analysis_exports(self):
@@ -2992,46 +2956,10 @@ class SequenceWindow(QWidget):
         if not ret.ok:
             self.default_logger.warning(f"mes_write_fail[{cfg_name}]: {ret.message}")
 
-    def _maybe_show_analysis_result_summary(self, width: int, height: int):
-        result_dict = getattr(self.data_struct, "analysis_result_dict", None)
-        if not isinstance(result_dict, dict) or len(result_dict) == 0:
-            return
-
-        # Create or reuse summary window
-        if self._analysis_result_summary_window is None:
-            self._analysis_result_summary_window = AnalysisResultSummaryWindow(result_dict)
-        else:
-            try:
-                self._analysis_result_summary_window.set_results(result_dict)
-            except Exception:
-                # fallback: recreate if something went wrong
-                self._analysis_result_summary_window = AnalysisResultSummaryWindow(result_dict)
-
-        summary = self._analysis_result_summary_window
-        summary_key = "__analysis_result_summary__"
-        setattr(summary, "_sequence_analysis_key", summary_key)
-
-        # Restore geometry if available; otherwise cascade default near the other windows
-        default_geo = {"x": width, "y": height, "w": 520, "h": 360}
-        geo = self._get_analysis_window_geometry(summary_key)
-        if geo is None:
-            geo = default_geo
-            self._set_analysis_window_geometry(summary_key, geo)
-        summary.setGeometry(int(geo["x"]), int(geo["y"]), int(geo["w"]), int(geo["h"]))
-        summary.setMinimumSize(QSize(360, 220))
-
-        # Ensure eventFilter is installed once for persistence
-        if summary_key:
-            if summary not in self._analysis_window_key_by_obj:
-                self._analysis_window_key_by_obj[summary] = summary_key
-                summary.installEventFilter(self)
-
-        summary.show()
-        summary.raise_()
-        try:
-            summary.activateWindow()
-        except Exception:
-            pass
+    def _maybe_show_analysis_result_summary(self):
+        results = self.data_struct.analysis_result_dict
+        if results:
+            self._analysis_result_summary_window = AnalysisResultSummaryWindow(results)
 
     def _capture_excel_export_cache(self):
         """
@@ -3346,7 +3274,7 @@ class SequenceWindow(QWidget):
                     display_key = f"{key}--通道{raw_channel + 1}"
                     class_instance = cls_map(display_key)
                     class_instance.data_struct = self.data_struct
-                    # Bind analysis key for geometry restore/persist
+                    # Keep the queue key independent of channel display names.
                     setattr(class_instance, "_sequence_analysis_key", key)
                     setattr(class_instance, "_channel_mismatch", channel_mismatch)
                     setattr(
@@ -3398,7 +3326,7 @@ class SequenceWindow(QWidget):
                     channels = getattr(self, "_active_input_channels", None) or [0]
                     params["polarity_input_channel"] = int(channels[0])
                     class_instance.polarity_setup_cache = self._polarity_setup_cache
-                # Bind analysis key for geometry restore/persist
+                # Keep the queue key independent of channel display names.
                 setattr(class_instance, "_sequence_analysis_key", key)
                 raw_channel = 0
                 try:
@@ -3441,30 +3369,11 @@ class SequenceWindow(QWidget):
                 self.analysis_window.append(class_instance)
 
     def eventFilter(self, obj, event):
-        """
-        Persist analysis window geometry on move/resize (no close handling).
-        """
         is_count_board_splitter_resize = (
             obj is getattr(self, "waveform_splitter", None) or obj is getattr(self, "count_board", None)
         ) and event.type() == QEvent.Resize
         if is_count_board_splitter_resize:
             self._schedule_count_board_splitter_reconcile()
-
-        analysis_window_key_by_obj = getattr(self, "_analysis_window_key_by_obj", None)
-        try:
-            if analysis_window_key_by_obj is not None and obj in analysis_window_key_by_obj:
-                et = event.type()
-                if et in (QEvent.Move, QEvent.Resize):
-                    key = analysis_window_key_by_obj.get(obj)
-                    if key:
-                        rect = obj.geometry()
-                        geo = {"x": rect.x(), "y": rect.y(), "w": rect.width(), "h": rect.height()}
-                        self._set_analysis_window_geometry(key, geo)
-        except Exception as e:
-            # Never break Qt event loop
-            log_error = getattr(getattr(self, "default_logger", None), "error", None)
-            if callable(log_error):
-                log_error(f"eventFilter geometry persist error: {e}")
 
         # 键盘事件捕获（扫码枪键盘楔入模式）
         try:
@@ -3572,116 +3481,6 @@ class SequenceWindow(QWidget):
 
         return super().eventFilter(obj, event)
 
-    def _load_analysis_window_geometry(self):
-        """
-        Load persisted analysis window geometries.
-        """
-        try:
-            if not os.path.exists(self._analysis_window_geometry_path):
-                os.makedirs(os.path.dirname(self._analysis_window_geometry_path), exist_ok=True)
-                with open(self._analysis_window_geometry_path, "w", encoding="utf-8") as f:
-                    json.dump({}, f, indent=2, ensure_ascii=False)
-                return {}
-            with open(self._analysis_window_geometry_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return data if isinstance(data, dict) else {}
-        except Exception as e:
-            self.default_logger.warning(f"Failed to load analysis window geometry: {e}")
-            return {}
-
-    def _flush_analysis_window_geometry(self):
-        """
-        Flush geometry cache to disk (atomic write).
-        """
-        if not self._analysis_window_geometry_dirty:
-            return
-        try:
-            os.makedirs(os.path.dirname(self._analysis_window_geometry_path), exist_ok=True)
-            tmp_path = self._analysis_window_geometry_path + ".tmp"
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(self._analysis_window_geometry, f, indent=2, ensure_ascii=False)
-            os.replace(tmp_path, self._analysis_window_geometry_path)
-            self._analysis_window_geometry_dirty = False
-        except Exception as e:
-            self.default_logger.warning(f"Failed to save analysis window geometry: {e}")
-
-    def _set_analysis_window_geometry(self, key: str, geo: dict):
-        """
-        Update in-memory geometry and schedule a debounced flush.
-        """
-        if not key or not isinstance(geo, dict):
-            return
-        norm = self._normalize_geometry(geo)
-        if norm is None:
-            return
-        self._analysis_window_geometry[key] = norm
-        self._analysis_window_geometry_dirty = True
-        # Debounce writes to avoid heavy IO while dragging
-        if not self._analysis_window_geometry_flush_timer.isActive():
-            self._analysis_window_geometry_flush_timer.start(200)
-
-    def _get_analysis_window_geometry(self, key: str):
-        """
-        Get persisted geometry if valid and on-screen; otherwise None.
-        """
-        if not key:
-            return None
-        geo = self._analysis_window_geometry.get(key)
-        geo = self._normalize_geometry(geo) if isinstance(geo, dict) else None
-        if geo is None:
-            return None
-        if not self._is_geometry_on_any_screen(geo):
-            return None
-        return geo
-
-    @staticmethod
-    def _normalize_geometry(geo: dict):
-        """
-        Ensure geometry has x/y/w/h ints with sane bounds.
-        """
-        if not isinstance(geo, dict):
-            return None
-        try:
-            x = int(geo.get("x"))
-            y = int(geo.get("y"))
-            w = int(geo.get("w"))
-            h = int(geo.get("h"))
-            # basic sanity
-            if w < 200 or h < 150:
-                return None
-            return {"x": x, "y": y, "w": w, "h": h}
-        except Exception:
-            return None
-
-    @staticmethod
-    def _is_geometry_on_any_screen(geo: dict) -> bool:
-        """
-        Check whether the saved top-left point is within any screen's available geometry.
-        """
-        try:
-            x, y = int(geo["x"]), int(geo["y"])
-            for screen in QApplication.screens():
-                ag = screen.availableGeometry()
-                if ag.contains(x, y):
-                    return True
-            return True if QApplication.primaryScreen() is None else False
-        except Exception:
-            return False
-
-    def del_geometry_config(self):
-        if (
-            hasattr(self, "_analysis_window_geometry_flush_timer")
-            and self._analysis_window_geometry_flush_timer.isActive()
-        ):
-            self._analysis_window_geometry_flush_timer.stop()
-
-        self._analysis_window_geometry = {}
-        self._analysis_window_geometry_dirty = False
-
-        file_path = self._analysis_window_geometry_path
-        if os.path.exists(file_path):
-            os.remove(file_path)
-
     def get_sequence_config_from_registry(self):
         """
         Retrieves the sequence configuration from the registry.
@@ -3779,6 +3578,8 @@ class SequenceWindow(QWidget):
         if not path:
             path = self.registry.get(text)
 
+        if getattr(self, "result_workspace", None) is not None:
+            self._close_analysis_windows()
         self.using_config_path = path
         LoadUiConfig.update_using_config_path(self.using_config_path)
         self.get_sequence_config_from_json()
@@ -4309,13 +4110,13 @@ class SequenceWindow(QWidget):
         self.streaming_mode = None
 
     def update_player_btn_is_playing(self):
-        self.player_btn.setIcon(QIcon(":/ui/icon/pause.png"))
-        self.player_btn.setIconSize(QSize(35, 35))
+        if hasattr(getattr(self, "toolsbar", None), "update_capture_caption"):
+            self.toolsbar.update_capture_caption(getattr(self, "mode", None), recording=True)
         self.player_btn.setDisabled(True)
 
     def update_player_btn_is_paused(self):
-        self.player_btn.setIcon(QIcon(":/ui/icon/play.png"))
-        self.player_btn.setIconSize(QSize(35, 35))
+        if hasattr(getattr(self, "toolsbar", None), "update_capture_caption"):
+            self.toolsbar.update_capture_caption(getattr(self, "mode", None))
         can_start = bool(getattr(self, "sequence_config", None))
         can_start = can_start and not getattr(self, "player_status_flag", False)
         can_start = can_start and not getattr(self, "_record_workflow_busy", False)
@@ -4337,6 +4138,7 @@ class SequenceWindow(QWidget):
         if not channels:
             channels = [0]
 
+        SequenceWindow._clear_readout(self)
         self._active_input_channels = [int(x) for x in channels]
 
         if (not self.sequence_config) or self.mode in (
@@ -4351,9 +4153,21 @@ class SequenceWindow(QWidget):
                 self.channel_workspace.set_channels(self._active_input_channels)
             self.default_logger.info(f"Plot workspace channels: {self._active_input_channels}")
 
+    def _clear_readout(self, *, clear_waveforms=False):
+        results = getattr(self, "result_workspace", None)
+        if results is not None:
+            results.clear_results()
+        board = getattr(self, "count_board", None)
+        if isinstance(board, SequenceCountBoard):
+            board.set_verdict()
+        workspace = getattr(self, "channel_workspace", None)
+        if clear_waveforms and workspace is not None:
+            workspace.clear_plots()
+        elif isinstance(workspace, ChannelPlotWorkspace):
+            workspace.clear_spectrum()
+
     def _clear_plot_area(self) -> None:
-        if self.channel_workspace is not None:
-            self.channel_workspace.clear_plots()
+        SequenceWindow._clear_readout(self, clear_waveforms=True)
 
     def plot_waveform_to_workspace(self, recorded_signal, sample_rate: float) -> None:
         """
@@ -4406,6 +4220,12 @@ class SequenceWindow(QWidget):
         关闭上一轮弹出的分析窗口/汇总窗口。
         目的：产线连续扫码时无需手工关闭弹窗。
         """
+        workspace = getattr(self, "result_workspace", None)
+        if workspace is not None:
+            workspace.clear_results()
+            self.analysis_window = []
+            self._analysis_result_summary_window = None
+            return
         # 关闭各分析窗口（self.analysis_window 里缓存的是窗口对象）
         try:
             if hasattr(self, "analysis_window") and self.analysis_window:

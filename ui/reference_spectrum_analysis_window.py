@@ -8,7 +8,6 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph import mkPen
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -18,6 +17,8 @@ from PyQt5.QtWidgets import (
 )
 
 from base.language_manager import translate
+from ui.industrial_theme import style_result_axes, style_result_window
+from ui.result_readout import ResultReadout
 from base.core_algorithm.response import ReferenceSpectrumAnalyzer, ReferenceSpectrumParams
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.reference_spectrum_cache import (
@@ -46,7 +47,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
         self.title_name = title_name
         self._reference_payload = None
         self._compare_results = []
-        self._plot_font_size = 16
+        self._plot_font_size = 14
         self._use_log_x_axis = False
         self.channel_cards: list[dict] = []
         self.channel_plots: list[pg.PlotWidget] = []
@@ -79,6 +80,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
         layout.addLayout(top_row)
         layout.addWidget(self.plot_scroll_area)
         self.setLayout(layout)
+        style_result_window(self)
 
     def _refresh_axis_mode_button_text(self):
         self.axis_mode_button.setText(translate("频率轴：对数") if self._use_log_x_axis else translate("频率轴：线性"))
@@ -94,28 +96,8 @@ class ReferenceSpectrumCompareWindow(QWidget):
 
     def _apply_plot_style(self, plot_widget: pg.PlotWidget, font_size: int | None = None):
         effective_font_size = int(font_size or self._plot_font_size)
-        font = QFont()
-        font.setPixelSize(effective_font_size)
-        axis_text_color = (78, 86, 98)
-        b_axis = plot_widget.getAxis("bottom")
-        l_axis = plot_widget.getAxis("left")
-        b_axis.logTickStrings = custom_log_tick_strings
-        b_axis.setTickFont(font)
-        l_axis.setTickFont(font)
-        b_axis.setTextPen(axis_text_color)
-        l_axis.setTextPen(axis_text_color)
-        b_axis.setPen(pg.mkPen(color=(210, 215, 223), width=1))
-        l_axis.setPen(pg.mkPen(color=(210, 215, 223), width=1))
-        b_axis.setLabel(
-            b_axis.labelText,
-            color="#5a6270",
-            **{"font-size": f"{effective_font_size}px"},
-        )
-        l_axis.setLabel(
-            l_axis.labelText,
-            color="#5a6270",
-            **{"font-size": f"{effective_font_size}px"},
-        )
+        style_result_axes(plot_widget, effective_font_size)
+        plot_widget.getAxis("bottom").logTickStrings = custom_log_tick_strings
 
     @staticmethod
     def _create_legend_item(text: str, color: str, *, dashed: bool = False, alert: bool = False) -> QWidget:
@@ -237,6 +219,7 @@ class ReferenceSpectrumCompareWindow(QWidget):
             "out_of_range_curve": plot_widget.plot([], [], pen=mkPen(color=OUT_OF_RANGE_CURVE_COLOR, width=3.0)),
         }
         setattr(plot_widget, "_rsc_plot_cache", cache)
+        ResultReadout.attach(plot_widget, curve_index=1)
         return cache
 
     def _clear_channel_plots(self):

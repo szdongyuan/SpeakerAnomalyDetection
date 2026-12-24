@@ -352,12 +352,19 @@ def test_statusbar_keeps_existing_missing_output_text_for_mic_only_selection(mai
     window.access_lvl = "Engineer"
     window.tray_popup_button = FakeTrayPopupButton()
     window.user_label = types.SimpleNamespace(setText=lambda value: None)
+    window.device_label = types.SimpleNamespace(setText=lambda value: setattr(window, "device_text", value),
+                                                setToolTip=lambda value: setattr(window, "device_tip", value))
 
     window.update_statusbar = types.MethodType(main_window_module.MainWindow.update_statusbar, window)
     window.update_statusbar()
 
     assert window.tray_popup_button.input_device == "Mic"
     assert window.tray_popup_button.output_device == "无可用输出设备"
+    assert window.device_text == window.device_tip
+    assert "Mic" in window.device_text and "无可用输出设备" in window.device_text
+    window.mic["samplerate"] = 48000
+    window.update_statusbar()
+    assert "48000 Hz" in window.device_text
 
 
 def test_init_sequence_widget_reloads_play_record_stimulus_after_attaching_devices(
@@ -881,7 +888,7 @@ def test_init_ui_does_not_schedule_startup_recovery_when_login_fails(main_window
 
     monkeypatch.setattr(main_window_module.MainWindow, "init_sequence_widget", lambda self: None)
     monkeypatch.setattr(main_window_module.MainWindow, "show_statusbar_layout", lambda self: None)
-    monkeypatch.setattr(main_window_module.MainWindow, "showMaximized", lambda self: None)
+    monkeypatch.setattr(main_window_module.MainWindow, "showMaximized", lambda self: pytest.fail("login cancelled"))
     monkeypatch.setattr(main_window_module.MainWindow, "on_access_lvl_changed", lambda self: None)
     monkeypatch.setattr(main_window_module.MainWindow, "on_login_window_init", lambda self: False)
     monkeypatch.setattr(
@@ -903,9 +910,13 @@ def test_init_ui_schedules_startup_recovery_after_successful_login(main_window_m
 
     monkeypatch.setattr(main_window_module.MainWindow, "init_sequence_widget", lambda self: None)
     monkeypatch.setattr(main_window_module.MainWindow, "show_statusbar_layout", lambda self: None)
-    monkeypatch.setattr(main_window_module.MainWindow, "showMaximized", lambda self: None)
+    def login(self):
+        scheduled.append("login")
+        return True
+
+    monkeypatch.setattr(main_window_module.MainWindow, "showMaximized", lambda self: scheduled.append("show"))
     monkeypatch.setattr(main_window_module.MainWindow, "on_access_lvl_changed", lambda self: None)
-    monkeypatch.setattr(main_window_module.MainWindow, "on_login_window_init", lambda self: True)
+    monkeypatch.setattr(main_window_module.MainWindow, "on_login_window_init", login)
     monkeypatch.setattr(
         main_window_module.MainWindow,
         "_schedule_startup_device_recovery_if_needed",
@@ -914,7 +925,18 @@ def test_init_ui_schedules_startup_recovery_after_successful_login(main_window_m
 
     main_window_module.MainWindow.init_ui(window)
 
-    assert scheduled == [True]
+    assert scheduled == ["login", "show", True]
+
+
+def test_cancelled_account_switch_preserves_session(main_window_module, monkeypatch):
+    window = _window(main_window_module)
+    window.user_name = "alice"
+    window.access_lvl = "Engineer"
+    monkeypatch.setattr(main_window_module, "LoginWindow", lambda: types.SimpleNamespace(on_exec=lambda: (None, None)))
+    monkeypatch.setattr(window, "on_access_lvl_changed", lambda: None)
+    assert not window.on_login_window_init()
+    assert (window.user_name, window.access_lvl) == ("alice", "Engineer")
+    assert window.statusbar_updates == 0
 
 
 def test_on_login_window_init_returns_false_for_unsuccessful_login(main_window_module, monkeypatch):

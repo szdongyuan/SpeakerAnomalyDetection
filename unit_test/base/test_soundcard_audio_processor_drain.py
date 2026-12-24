@@ -291,3 +291,55 @@ def test_callback_copy_failure_wakes_waiter_without_finished_notification(output
             stream.finish()
         worker.join(2)
         assert not worker.is_alive()
+
+
+@pytest.mark.parametrize("api,code,preview,retry", [
+    ("Windows WASAPI", -9997, True, True),
+    ("Windows WASAPI", -9997, False, False),
+    ("Windows WASAPI", -9985, True, False),
+    ("MME", -9997, True, False),
+])
+def test_conversion_only_for_preview_with_unsupported_wasapi_rate(output, monkeypatch, api, code, preview, retry):
+    attempts, notices = [], []
+    settings = object()
+
+    def open_stream(**kwargs):
+        attempts.append(kwargs)
+        if "extra_settings" not in kwargs:
+            raise soundcard.sd.PortAudioError("open failed", code)
+        return output.open(**kwargs)
+
+    monkeypatch.setattr(soundcard.sd, "OutputStream", open_stream)
+    monkeypatch.setattr(soundcard.sd, "query_devices", lambda device: {"hostapi": 2})
+    monkeypatch.setattr(soundcard.sd, "query_hostapis", lambda host: {"name": api})
+    monkeypatch.setattr(soundcard.sd, "WasapiSettings", lambda auto_convert: settings if auto_convert else None)
+    params = {"on_preview_conversion": lambda: notices.append(True)} if preview else {}
+    data = np.ones(16)
+    result, message = play(data, **params)
+    if retry:
+        assert result == error_code.OK
+        assert notices == [True]
+        assert attempts == [attempts[0], dict(attempts[0], extra_settings=settings)]
+        assert_output(output, data[:, None] * 0.25)
+    else:
+        assert result == error_code.INVALID_PLAY
+        assert str(code) in message
+        assert len(attempts) == 1
+        assert not notices
+
+
+def test_stop_preview_aborts_and_closes_output(output, monkeypatch):
+    output.auto_finish = False
+    cancel = Event()
+    monkeypatch.setattr(FakeStream, "abort", lambda stream: output.events.append("abort"), raising=False)
+    worker = Thread(target=play, args=(np.ones(8),), kwargs={"preview_cancel": cancel}, daemon=True)
+    worker.start()
+    try:
+        assert output.submitted.wait(2)
+        cancel.set()
+        worker.join(2)
+        assert not worker.is_alive()
+        assert output.events[-2:] == ["abort", "close"]
+    finally:
+        if output.streams:
+            output.streams[0].finish()

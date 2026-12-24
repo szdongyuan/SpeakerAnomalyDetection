@@ -19,9 +19,12 @@ from base.language_manager import translate
 from base.log_manager import LogManager
 from ui.custom_ui_widget.audio_data_manage_dialog import AudioDataManageDialog
 from ui.custom_ui_widget.widgets import PushButton
+from ui.industrial_theme import size_editor
 
 
 class SelectAudioDataView(AudioDataManageDialog):
+    editor_table = True
+
     def __init__(self, logger: LogManager, select_data_list: list = list(), hide_select_not_label=True):
         super(SelectAudioDataView, self).__init__(logger, hide_select_not_label)
 
@@ -37,7 +40,9 @@ class SelectAudioDataView(AudioDataManageDialog):
         self.init_ui()
 
     def init_ui(self):
-
+        self.setWindowTitle(translate(" 选择音频 ").strip())
+        self.setMinimumSize(540, 320)
+        size_editor(self, 1040, 580)
         self.set_bottom_layout()
         self.get_select_row_by_init_list()
         self.set_checkacle_of_row(row_num=self.select_row_list)
@@ -81,8 +86,9 @@ class SelectAudioDataView(AudioDataManageDialog):
 
     def set_bottom_layout(self):
         all_show_btn = PushButton(translate("全部显示"))
-        ok_btn = PushButton(translate(" 确  定 "))
-        cancel_btn = PushButton(translate(" 取  消 "))
+        ok_btn = PushButton(translate("确定"))
+        ok_btn.setProperty("primary", True)
+        cancel_btn = PushButton(translate("取消"))
 
         all_show_btn.clicked.connect(self.show_all_wave)
         ok_btn.clicked.connect(self.on_click_ok_btn)

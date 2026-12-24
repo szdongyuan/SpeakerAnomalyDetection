@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QAction,
     QPlainTextEdit,
     QMessageBox,
+    QDialogButtonBox,
     QTableWidget,
 )
 
@@ -292,6 +293,9 @@ class MessageBox(QMessageBox):
         self.font = ui_font()
         self.font_size = self.font.pixelSize()
         self.setFont(self.font)
+        from ui.industrial_theme import MESSAGE
+
+        self.setStyleSheet(MESSAGE)
 
     def _sync_buttons_style_and_text(self):
         # If caller does not configure any button, keep a single confirm button by default.
@@ -307,6 +311,26 @@ class MessageBox(QMessageBox):
             elif standard_button in (QMessageBox.Cancel, QMessageBox.No):
                 button.setText(translate("取消"))
                 button.setObjectName("cancelbtn")
+
+        if self.layout().menuBar() is None:
+            from ui.industrial_theme import title_bar
+
+            if not self.windowTitle():
+                self.setWindowTitle(translate("提示"))
+            title_bar(self, resizable=False)
+            self.layout().setContentsMargins(20, 20, 20, 16)
+            self.layout().setVerticalSpacing(18)
+
+        # Apply the editor's action order after Qt has polished the button box.
+        self.ensurePolished()
+        buttons = self.findChild(QDialogButtonBox)
+        if buttons is not None and len(self.buttons()) == 2:
+            row = buttons.layout()
+            primary = next((b for b in self.buttons() if self.buttonRole(b) in (self.AcceptRole, self.YesRole)), None)
+            cancel = next((b for b in self.buttons() if self.buttonRole(b) in (self.RejectRole, self.NoRole)), None)
+            if primary and cancel and row is not None and row.indexOf(primary) >= 0:
+                row.removeWidget(cancel)
+                row.insertWidget(row.indexOf(primary), cancel)
 
     @classmethod
     def _show_static_message(

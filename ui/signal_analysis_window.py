@@ -1,4 +1,5 @@
 from base.language_manager import translate
+from ui.industrial_theme import style_result_axes, style_result_window
 from consts.app_paths import resolve_data_path
 import copy
 import csv
@@ -14,7 +15,7 @@ from librosa.feature import spectral
 from librosa.sequence import dtw
 from pyqtgraph import mkPen
 from PyQt5.QtCore import Qt, QModelIndex, QTimer
-from PyQt5.QtGui import QTextCursor, QTextCharFormat, QColor, QFont
+from PyQt5.QtGui import QTextCursor, QTextCharFormat, QColor, QFont, QFontMetricsF
 from PyQt5.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -94,6 +95,7 @@ from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import MessageBox, TextEdit, Label, TableWidget
 from ui.curve_style import resolve_curve_colors
 from ui.graph_widget import plot_2d_image, custom_log_tick_strings, LimitPlotUtils
+from ui.result_readout import ResultReadout
 from ui.plot_view import apply_plot_view_range, resolve_plot_view_config
 from ui.reference_spectrum_analysis_window import ReferenceSpectrumCompareWindow
 from ui.polarity_analysis_window import PolarityAnalysisWindow
@@ -475,7 +477,7 @@ def _render_golden_response_mode(
         plot_widget.setLabel("left", y_label)
         plot_widget.setLabel("bottom", "Frequency (Hz)")
         plot_widget.setLogMode(x=True, y=False)
-        plot_widget.showGrid(x=True, y=True)
+        plot_widget.showGrid(x=True, y=True, alpha=0.24)
 
     if (
         mode == GOLDEN_SAMPLE_DISPLAY_ENVELOPE
@@ -754,6 +756,9 @@ class AnalysisResultSummaryWindow(QWidget):
         layout.addWidget(self._overall_label)
         layout.addWidget(self._table)
         self.setLayout(layout)
+        self._table.verticalHeader().setDefaultSectionSize(36)
+        self._table.horizontalHeader().setMinimumSectionSize(80)
+        style_result_window(self)
 
         self.set_results(result_dict)
         # Ensure no default selected cell/row
@@ -822,14 +827,15 @@ class AnalysisGraphWidget(QWidget):
     plot_view_allow_x = False
     plot_view_allow_y = False
 
-    def __init__(self):
+    def __init__(self, *, bottom_axis=None):
         super().__init__()
 
-        self.analysis_plot = pg.PlotWidget()
+        axes = {"bottom": bottom_axis} if bottom_axis is not None else {}
+        self.analysis_plot = pg.PlotWidget(axisItems=axes)
         self._primary_analysis_plot = self.analysis_plot
         self._secondary_analysis_plot = None
         self.golden_plot_widgets = {}
-        self._plot_font_size = 20
+        self._plot_font_size = 14
         self._plot_view_initial_checked = False
         self._plot_view_range_timer = QTimer(self)
         self._plot_view_range_timer.setSingleShot(True)
@@ -847,9 +853,11 @@ class AnalysisGraphWidget(QWidget):
         self.plot_splitter.setStretchFactor(0, 1)
         layout.addWidget(self.plot_splitter)
         self.setLayout(layout)
+        style_result_window(self)
         self._initialize_analysis_plot(self.analysis_plot)
 
     def _initialize_analysis_plot(self, plot_widget):
+        ResultReadout.attach(plot_widget)
         plot_widget.setBackground("white")
         self.apply_plot_font_style(plot_widget, self._plot_font_size)
         plot_widget.getAxis("bottom").logTickStrings = custom_log_tick_strings
@@ -1082,15 +1090,8 @@ class AnalysisGraphWidget(QWidget):
             plot_widget.getAxis("bottom").logTickStrings = custom_log_tick_strings
 
     @staticmethod
-    def apply_plot_font_style(plot_widget, font_size: int = 20):
-        font_size = ui_style_const.scale_size_px(font_size)
-        font = QFont()
-        font.setPixelSize(font_size)
-        for axis_name in ("bottom", "left"):
-            axis = plot_widget.getAxis(axis_name)
-            axis.setTickFont(font)
-            axis.setTextPen("black")
-            axis.setLabel(axis.labelText, **{"font-size": f"{font_size}px"})
+    def apply_plot_font_style(plot_widget, font_size: int = 14):
+        style_result_axes(plot_widget, ui_style_const.scale_size_px(font_size))
 
     def _resolve_v2pa_factor_for_analysis(self):
         if getattr(self, "_use_pre_resolved_v2pa_factor", False):
@@ -1614,7 +1615,7 @@ class Distortion(AnalysisGraphWidget):
             plot_widget.setLabel("left", self._distortion_y_label())
             plot_widget.setLabel("bottom", "Frequency (Hz)")
             plot_widget.setLogMode(x=True, y=False)
-            plot_widget.showGrid(x=True, y=True)
+            plot_widget.showGrid(x=True, y=True, alpha=0.24)
 
         if (
             mode == GOLDEN_SAMPLE_DISPLAY_ENVELOPE
@@ -2254,7 +2255,7 @@ class Spl(AnalysisGraphWidget):
         self.analysis_plot.plot(signal_duration, signal_spl, pen=mkPen(color=main_color, width=2))
         self.analysis_plot.setLabel("left", self._get_spl_label())
         self.analysis_plot.setLabel("bottom", "Time (s)")
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
 
 
 class SplFrequency(AnalysisGraphWidget):
@@ -2598,7 +2599,7 @@ class SplFrequency(AnalysisGraphWidget):
         self.analysis_plot.setLabel("left", "SPL (dB)")
         self.analysis_plot.setLabel("bottom", "Frequency (Hz)")
         self.analysis_plot.setLogMode(x=True, y=False)
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
         self._finalize_plot_view_ranges_after_render()
 
 
@@ -3021,7 +3022,7 @@ class Frequency(AnalysisGraphWidget):
         self.analysis_plot.setLabel("left", "Amplitude (dB)")
         self.analysis_plot.setLabel("bottom", "Frequency (Hz)")
         self.analysis_plot.setLogMode(x=True, y=False)
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
         self._finalize_plot_view_ranges_after_render()
 
 
@@ -3296,7 +3297,7 @@ class FftAnalysis(AnalysisGraphWidget):
         self.analysis_plot.setLabel("left", y_label)
         self.analysis_plot.setLabel("bottom", "Frequency (Hz)")
         self.analysis_plot.setLogMode(x=str(x_axis_scale).lower() == "log", y=False)
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
 
     def plot_fft_with_limits(
         self,
@@ -3379,6 +3380,7 @@ class AI(QWidget):
     def init_ui(self):
         ai_analyse_layout = self.create_ai_analyse_layout()
         self.setLayout(ai_analyse_layout)
+        style_result_window(self)
 
     def create_ai_analyse_layout(self):
         ai_analyse_layout = QVBoxLayout()
@@ -3507,7 +3509,7 @@ class Spectrogram(QWidget):
         self.plot_container_layout.setContentsMargins(0, 0, 0, 0)
 
         self.main_layout.addWidget(self.plot_container)
-
+        style_result_window(self)
         self._init_stft_plot_components()
 
     def _init_stft_plot_components(self):
@@ -3517,29 +3519,19 @@ class Spectrogram(QWidget):
         self.stft_plot_widget.addItem(self.img_item)
 
     def set_color_font_size(self):
-        plot_widgets = self.plot_container.findChildren(pg.PlotWidget)
-        for plot_widget in plot_widgets:
-            font = QFont()
-            font.setPixelSize(20)
-            b_axis = plot_widget.getAxis("bottom")
-            l_axis = plot_widget.getAxis("left")
-            b_axis.setTickFont(font)
-            l_axis.setTickFont(font)
-            b_axis.setTextPen("black")
-            l_axis.setTextPen("black")
-            b_axis.setLabel(b_axis.labelText, **{"font-size": "20px"})
-            l_axis.setLabel(l_axis.labelText, **{"font-size": "20px"})
-
-            current_title = plot_widget.plotItem.titleLabel.text  # 获取当前标题
-            plot_widget.setTitle(current_title, size="20px", color="black")
-
+        size = ui_style_const.scale_size_px(14)
+        for plot in self.plot_container.findChildren(pg.PlotWidget):
+            style_result_axes(plot, size)
+            plot.setTitle(
+                plot.plotItem.titleLabel.text, family="Microsoft YaHei UI", size=f"{size + 1}px", color="#405573"
+            )
         if self.stft_colorbar:
-            color_bar_axis = self.stft_colorbar.axis
-            color_bar_font = QFont()
-            color_bar_font.setPixelSize(20)  # 设置颜色条字体大小为 14px
-            color_bar_axis.setTickFont(color_bar_font)
-            color_bar_axis.setTextPen("black")
-            # color_bar_axis.setStyle(tickTextOffset=10)
+            axis = self.stft_colorbar.axis
+            font = QFont("Segoe UI")
+            font.setPixelSize(size)
+            axis.setTickFont(font)
+            axis.setPen("#a7b8d1")
+            axis.setTextPen("#536780")
 
     def calculate_spec(self):
         config = self.analysis_config or {}
@@ -3626,6 +3618,7 @@ class Spectrogram(QWidget):
                 x_range=(times.min(), times.max()),
                 y_range=(freqs.min(), freqs.max()),
                 y_ticks=custom_y_ticks,
+                readout_units=("s", "Hz", "dB"),
                 background_color="white",
             )
             self._show_plot_widget(cqt_plot_widget)
@@ -3640,6 +3633,7 @@ class Spectrogram(QWidget):
                 self._init_stft_plot_components()
 
             self.img_item.setImage(spec_dB.T, autoLevels=False)
+            ResultReadout.attach(self.stft_plot_widget).set_image(self.img_item, times, freqs, ("s", "Hz", "dB"))
 
             times_min, times_max = times.min(), times.max()
             freqs_min, freqs_max = freqs.min(), freqs.max()
@@ -3724,6 +3718,7 @@ class Spectrogram(QWidget):
             y_range=(float(mel_frequencies_hz.min()), float(mel_frequencies_hz.max())),
             z_range=z_range,
             y_ticks=[self._mel_frequency_ticks(mel_frequencies_hz), []],
+            readout_units=("s", "Hz", "dB"),
             background_color="white",
         )
         self._show_plot_widget(mel_plot_widget)
@@ -3760,6 +3755,9 @@ class Spectrogram(QWidget):
         return ticks
 
     def _show_plot_widget(self, plot_widget):
+        # Log and Mel plots arrive in a wrapper, while linear plots are direct children.
+        if plot_widget is not self.stft_plot_widget and plot_widget.layout() is not None:
+            plot_widget.layout().setContentsMargins(0, 0, 0, 0)
         if self.current_plot_widget is plot_widget:
             return
         if self.current_plot_widget is not None:
@@ -3852,7 +3850,7 @@ class LooseParticle(AnalysisGraphWidget):
         self.plot_loose_particle_waveform(self.threshould, signal_duration, deviation)
         self.analysis_plot.setLabel("left", "Amplitude (dB)")
         self.analysis_plot.setLabel("bottom", "Time (s)")
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
 
     def detect_peaks(
         self, filtered_db, max_threshold, hysterests_threshold, min_check_duration, max_check_duration, sampling_rate
@@ -3934,7 +3932,7 @@ class PeakDetection(AnalysisGraphWidget):
 
     def _update_fonts(self):
         # only adjust the font size of the upper time series plot
-        self.set_plot_font_size(20)
+        self.set_plot_font_size(self._plot_font_size)
 
     def calculate_peak_detection(self):
         """
@@ -3994,7 +3992,7 @@ class PeakDetection(AnalysisGraphWidget):
 
         self.analysis_plot.setLabel("left", "SPL (dB)")
         self.analysis_plot.setLabel("bottom", "Time (s)")
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
 
         # update the number and status
         num_peaks = int(self.result.get("num_peaks", 0))
@@ -4023,6 +4021,7 @@ class PatternMatch(QWidget):
 
         self.main_layout.addWidget(self.result_display)
         self.setLayout(self.main_layout)
+        style_result_window(self)
 
     def calculate_pattern_match(self, target_data=None, analysis_config=None):
         if target_data is not None:
@@ -4169,7 +4168,9 @@ class PipelinePdPm(QWidget):
         self.main_layout = QVBoxLayout(self)
         # plot area for summary
         self.plot_widget = pg.PlotWidget(background="white")
-        self.plot_widget.showGrid(x=True, y=True, alpha=0.5)
+        ResultReadout.attach(self.plot_widget)
+        style_result_axes(self.plot_widget)
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.24)
         self.plot_widget.setLabel("left", "SPL (dB)")
         self.plot_widget.setLabel("bottom", "Time (s)")
 
@@ -4195,6 +4196,7 @@ class PipelinePdPm(QWidget):
         content_layout.setStretch(1, 2)
         self.main_layout.addLayout(content_layout)
         self.setLayout(self.main_layout)
+        style_result_window(self)
 
         self._right_view = None
         self._bars_item = None
@@ -4479,6 +4481,57 @@ class PipelinePdPm(QWidget):
         return self._summarize_and_notify(results, cfg.get("pass_condition", {}))
 
 
+class _BandAxis(pg.AxisItem):
+    """Keep a tick for every band and label only as many as fit."""
+
+    def __init__(self):
+        self._labels = ()
+        super().__init__("bottom")
+        self.setStyle(maxTextLevel=0)
+
+    def set_bands(self, labels):
+        self._labels = tuple(labels)
+        self.setTicks(None)
+
+    def tickValues(self, minVal, maxVal, size):
+        if not self._labels or maxVal <= minVal or size <= 0:
+            return []
+        first = max(0, int(np.ceil(minVal)))
+        last = min(len(self._labels) - 1, int(np.floor(maxVal)))
+        visible = range(first, last + 1)
+        pixels_per_band = size / (maxVal - minVal)
+        metrics = QFontMetricsF(self.style["tickFont"] or self.font())
+        widths = {i: metrics.horizontalAdvance(self._labels[i]) for i in visible}
+        # Suppress partially clipped labels when zooming or panning.
+        fits = [
+            i for i in visible
+            if min(i - minVal, maxVal - i) * pixels_per_band >= widths[i] / 2
+        ]
+        major = self._select_labels(fits, widths, pixels_per_band)
+        labeled = set(major)
+        return [(1, major), (1, [i for i in visible if i not in labeled])]
+
+    @staticmethod
+    def _select_labels(fits, widths, pixels_per_band):
+        if len(fits) < 2:
+            return fits
+        # Spread labels evenly, keeping both ends whenever they fit together.
+        start, end = fits[0], fits[-1]
+        gap = 10
+        max_steps = int((end - start) * pixels_per_band / (min(widths.values()) + gap))
+        for steps in range(min(len(fits) - 1, max_steps), 0, -1):
+            ticks = [fits[round(j * (len(fits) - 1) / steps)] for j in range(steps + 1)]
+            if all(
+                (j - i) * pixels_per_band >= (widths[i] + widths[j]) / 2 + gap
+                for i, j in zip(ticks, ticks[1:])
+            ):
+                return ticks
+        return fits[:1]
+
+    def tickStrings(self, values, scale, spacing):
+        return [self._labels[i] for i in values]
+
+
 class FrequencyBandAnalysis(AnalysisGraphWidget):
     """
     频段能量分析 (Frequency Band Analysis) 窗口。
@@ -4499,7 +4552,7 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
     plot_view_allow_y = True
 
     def __init__(self, title_name):
-        super().__init__()
+        super().__init__(bottom_axis=_BandAxis())
         self.data_struct = DataDealStruct()
         self.v2pa_factor = None
         self.analysis_config = None
@@ -4688,6 +4741,9 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
 
         levels = np.asarray(result.band_levels_weighted_db, dtype=np.float64)
         labels = [b.label for b in result.bands]
+        self.analysis_plot.getAxis("bottom").set_bands(labels)
+        weight_label = f"dB({weighting})" if weighting != "Z" else "dB"
+        ResultReadout.attach(self.analysis_plot).set_bands(result.bands, levels, weight_label)
         n = len(labels)
         if n == 0:
             return
@@ -4755,18 +4811,16 @@ class FrequencyBandAnalysis(AnalysisGraphWidget):
                     text.setPos(int(idx), levels[int(idx)])
                     self.analysis_plot.addItem(text)
 
-        x_axis = self.analysis_plot.getAxis("bottom")
-        x_ticks = [(i, lbl) for i, lbl in enumerate(labels)]
-        x_axis.setTicks([x_ticks])
-
-        weight_label = f"dB({weighting})" if weighting != "Z" else "dB"
         self.analysis_plot.setLabel("left", f"Sound Pressure Level [{weight_label}]")
         self.analysis_plot.setLabel("bottom", "Frequency (Hz)")
 
         overall = result.overall_weighted_db if weighting != "Z" else result.overall_db
-        self.analysis_plot.setTitle(f"Overall: {overall:.1f} {weight_label} [SPL]", size="14px", color="k")
+        self.analysis_plot.setTitle(
+            f"Overall: {overall:.1f} {weight_label} [SPL]",
+            size="15px", family="Microsoft YaHei UI", color="#405573",
+        )
 
-        self.analysis_plot.showGrid(x=False, y=True)
+        self.analysis_plot.showGrid(x=False, y=True, alpha=0.24)
 
 
 if __name__ == "__main__":
@@ -4994,7 +5048,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
             self._apply_loudness_y_axis(loudness, advanced_cfg, curve_y_unit)
         self.analysis_plot.setLabel("left", y_label)
         self.analysis_plot.setLabel("bottom", translate("时间 (s)"))
-        self.analysis_plot.showGrid(x=True, y=True)
+        self.analysis_plot.showGrid(x=True, y=True, alpha=0.24)
 
         payload = loud_result.display_payload or {}
         title_parts = []
@@ -5071,6 +5125,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
             return
 
         plot_widget = pg.PlotWidget(background="white")
+        ResultReadout.attach(plot_widget)
         legend = plot_widget.addLegend(offset=(-10, 10))
         legend.setParentItem(plot_widget.getPlotItem().getViewBox())
         legend.anchor(itemPos=(1, 0), parentPos=(1, 0), offset=(-10, 10))
@@ -5093,8 +5148,8 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         plot_widget.setTitle(title, size="14px", color="k")
         plot_widget.setLabel("left", "N' (sone/Bark)")
         plot_widget.setLabel("bottom", "Bark")
-        self.apply_plot_font_style(plot_widget, 20)
-        plot_widget.showGrid(x=True, y=True)
+        self.apply_plot_font_style(plot_widget, self._plot_font_size)
+        plot_widget.showGrid(x=True, y=True, alpha=0.24)
         finite = profile[np.isfinite(profile)]
         candidates = [float(np.max(finite))] if finite.size else []
         if ref_curve is not None and ref_curve.size:
@@ -5190,6 +5245,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
             title=translate("特征响度 N'(z, t) [sone/Bark]"),
             xlabel=translate("时间 (s)"),
             ylabel="Bark",
+            readout_units=("s", "Bark", "sone/Bark"),
             colormap=colormap,
             x_range=(float(time_s.min()), float(time_s.max())),
             y_range=(float(bark_axis.min()), float(bark_axis.max())),
@@ -5198,7 +5254,7 @@ class LoudnessAnalysis(AnalysisGraphWidget):
         heatmap_plot = self.specific_loudness_widget.findChild(pg.PlotWidget)
         if heatmap_plot is not None:
             heatmap_plot.setTitle(translate("特征响度 N'(z, t) [sone/Bark]"), size="14px", color="k")
-            self.apply_plot_font_style(heatmap_plot, 20)
+            self.apply_plot_font_style(heatmap_plot, self._plot_font_size)
         self.layout().addWidget(self.specific_loudness_widget)
 
     def _remove_specific_loudness_heatmap(self):

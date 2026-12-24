@@ -12,6 +12,7 @@ from consts.acoustic_analysis.curve_style_consts import (
     MAIN_CURVE_COLOR,
     UPPER_LIMIT_COLOR,
 )
+from ui.result_readout import ResultReadout
 from ui.curve_style import (
     normalize_curve_color,
     resolve_curve_colors,
@@ -84,6 +85,7 @@ def plot_2d_image(
     background_color=None,
     x_padding=0,
     y_padding=0,
+    readout_units=None,
 ):
     """
     Plot a 2D image with a colorbar in PyQt.
@@ -114,6 +116,8 @@ def plot_2d_image(
         Custom ticks for the y-axis in the format expected by AxisItem.setTicks.
     background_color : str or None
         Background color for the plot widget. If None, uses default.
+    readout_units : tuple or None
+        Units of the time, vertical coordinate and cell value for hover readouts.
 
     Returns:
     --------
@@ -139,6 +143,8 @@ def plot_2d_image(
         view_box.setDefaultPadding(0.0)
 
     img.setImage(z)
+    if readout_units is not None:
+        ResultReadout.attach(plot_widget).set_image(img, x, y, readout_units)
 
     x_min, x_max = x.min(), x.max()
     y_min, y_max = y.min(), y.max()

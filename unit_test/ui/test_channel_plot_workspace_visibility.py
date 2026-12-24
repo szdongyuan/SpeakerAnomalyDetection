@@ -106,6 +106,44 @@ def test_unknown_channel_raises_key_error():
         model.set_visible(3, False)
 
 
+def test_single_input_fills_workspace_and_fft_preview_reuses_one_plot(qapp):
+    from PyQt5.QtTest import QTest
+
+    workspace = ChannelPlotWorkspace()
+    workspace.resize(1120, 760)
+    workspace.set_channels([0])
+    workspace.show()
+    QTest.qWait(50)
+    wave = workspace.subwindow(0)
+    original = wave.size()
+    assert original.width() >= workspace.scroll.viewport().width() - 16
+    assert original.height() >= workspace.scroll.viewport().height() - 16
+    result = dict(frequency_bins=[20., 100., 1000.], plot_db=[70., 84., 62.],
+                  display_mode="overlay", weighting="Z", x_axis_scale="log", baseline_db=[61., 80., 70.])
+    workspace.show_spectrum("FFT 1", result)
+    QTest.qWait(50)
+    assert workspace.spectrum.isVisible()
+    assert wave.height() < original.height()
+    plot = workspace.spectrum_plot
+    assert plot.getAxis("left").labelText == "dB SPL"
+    assert wave.plot_widget.getAxis("left").labelText == "Amplitude (dBFS)"
+    assert len(plot.listDataItems()) == 2
+    assert plot.getAxis("bottom").logMode
+    assert plot.getAxis("bottom").logTickStrings([1, 2, 3, 4], 1, 1) == ["10", "100", "1k", "10k"]
+    workspace.show_spectrum("FFT 2", dict(result, display_mode="delta", delta_db=[2., 1., 0.],
+                                          plot_db=[2., 1., 0.], x_axis_scale="linear"))
+    assert workspace.spectrum_plot is plot
+    assert workspace.spectrum_title.text() == "FFT 2"
+    assert not plot.getAxis("bottom").logMode
+    assert plot.getAxis("left").labelText == "Δ dB"
+    assert len(plot.listDataItems()) == 1
+    workspace.clear_plots()
+    QTest.qWait(50)
+    assert workspace.spectrum.isHidden() and not plot.listDataItems()
+    assert wave.size() == original
+    workspace.close()
+
+
 def test_single_canvas_mode_uses_one_hidden_title_full_area(qapp):
     workspace = ChannelPlotWorkspace()
     workspace.resize(960, 640)
@@ -697,7 +735,12 @@ def test_channel_adaptive_waveform_attachment_and_static_recovery(qapp):
     try:
         for win in workspace.all_subwindows():
             win.set_data(x, y, streaming=True)
+            axis = win.plot_widget.getAxis("left")
+            assert axis.labelText == "Amplitude (dBFS)"
+            assert axis.tickStrings([-1, -0.5, 0, 0.5, 1], 1, 0.5) == ["0", "-6.0", "−∞", "-6.0", "0"]
+            assert axis.tickStrings([0.001, -0.002, 2.0], 1, 0.001) == ["-60.000", "-53.979", "6.021"]
             item = win.plot_item
+            np.testing.assert_array_equal(item.yData, y)
             assert isinstance(item, AdaptiveWaveformItem)
             assert item.streaming is True
             assert item.opts["autoDownsample"] is True

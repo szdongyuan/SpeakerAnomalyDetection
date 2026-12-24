@@ -1,17 +1,20 @@
-from base.language_manager import english_active, translate
+from base.language_manager import translate
+from ui.industrial_theme import EDITOR, scrollable_editor, size_editor, title_bar
 from consts.app_paths import resolve_data_path
 import json
 import math
 import os.path
+import re
 import sys
 from copy import deepcopy
 from decimal import Decimal
+from threading import Event
 
 import numpy as np
 import pyqtgraph
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import QDialog, QFileDialog, QSizePolicy, QGridLayout, QHBoxLayout, QVBoxLayout
+from PyQt5.QtWidgets import QDialog, QFileDialog, QSizePolicy, QGridLayout, QHBoxLayout, QVBoxLayout, QProgressBar
 
 from base.file_ops import FileOps
 from base.load_audio import load_audio_simple
@@ -21,6 +24,7 @@ from base.output_calibration import resolve_output_amplitude
 from base.pre_processing.swept_sine_chirps import StimulusSignal
 from base.save_data import save_audio_simple
 from base.soundcard_audio_processor import SoundcardAudioProcessor
+from base.wasapi import audio_thread_com
 from base.soundcard_calibration_manager import SoundcardCalibrationManager
 from base.stimulus_signal import generate_frequency_stepped, normalize_stimulus_method, preferred_octave_frequencies
 from base.stimulus_resolver import noise_filename_stem, required_stimulus_wav_key, resolve_stimulus_wav_path
@@ -92,6 +96,86 @@ class PreferredFrequencySpinBox(DoubleSpinBox):
                 lower = [candidate for candidate in self._preferred_frequencies if candidate < target - 1e-12]
                 target = lower[-1] if lower else self._preferred_frequencies[0]
         self.setValue(target)
+
+
+class _PreviewWorker(QThread):
+    conversion_enabled = pyqtSignal()
+
+    def __init__(self, params):
+        super().__init__()
+        self.cancel = Event()
+        self.params = params
+        self.result = None
+
+    def run(self):
+        try:
+            with audio_thread_com():
+                self.result = SoundcardAudioProcessor().sd_play({
+                    **self.params,
+                    "preview_cancel": self.cancel,
+                    "on_preview_conversion": self.conversion_enabled.emit,
+                })
+        except Exception as exc:
+            self.result = error_code.INVALID_PLAY, str(exc)
+
+
+class _PreviewDialog(QDialog):
+    """Keep the editor modal while the output driver drains on a worker thread."""
+
+    def __init__(self, parent, params):
+        super().__init__(parent)
+        self.setWindowTitle(translate("正在试播"))
+        self.setStyleSheet(EDITOR + """
+            QProgressBar { border: none; border-radius: 3px; background: #e3ebf8; }
+            QProgressBar::chunk { background: #175fdd; border-radius: 3px; }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(14)
+        title_bar(self, resizable=False)
+        self.setFixedWidth(440)
+        device = Label()
+        device.setTextFormat(Qt.PlainText)
+        device.setWordWrap(True)
+        device.setText(parent.preview_device_label(params["sr"]))
+        layout.addWidget(device)
+        progress = QProgressBar()
+        progress.setRange(0, 0)
+        progress.setTextVisible(False)
+        progress.setFixedHeight(6)
+        layout.addWidget(progress)
+        self.conversion = Label(translate("仅试播使用 Windows 采样率转换"))
+        self.conversion.setWordWrap(True)
+        self.conversion.hide()
+        layout.addWidget(self.conversion)
+        self.stop_button = PushButton(translate("停止试播"))
+        self.stop_button.clicked.connect(self.reject)
+        layout.addWidget(self.stop_button, 0, Qt.AlignRight)
+        self.worker = _PreviewWorker(params)
+        self.worker.conversion_enabled.connect(self._show_conversion)
+        self.worker.finished.connect(self.accept)
+
+    def _show_conversion(self):
+        self.parent().default_logger.info("Preview only: WASAPI shared-mode sample rate conversion enabled")
+        self.conversion.show()
+        self.adjustSize()
+
+    def reject(self):
+        self.worker.cancel.set()
+        self.stop_button.setEnabled(False)
+        if not self.worker.isRunning():
+            super().reject()
+
+    def play(self):
+        self.worker.start()
+        try:
+            self.exec_()
+        finally:
+            if self.worker.result is None:
+                self.worker.cancel.set()
+            self.worker.wait()
+            self.deleteLater()
+        return None if self.worker.cancel.is_set() else self.worker.result
 
 
 class StimulusWindow(QDialog):
@@ -254,42 +338,13 @@ class StimulusWindow(QDialog):
         self.setObjectName("StimulusWindow")
         self.setWindowTitle(translate("激励信号"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        # if ui_style_const._FONT_SCALE < 0.8:
-        #     self.setFixedSize(
-        #         ui_style_const.scale_size_px(630),
-        #         ui_style_const.scale_size_px(780),
-        #     )
-        # elif ui_style_const._FONT_SCALE < 0.9:
-        #     self.setFixedSize(
-        #         ui_style_const.scale_size_px(580),
-        #         ui_style_const.scale_size_px(750),
-        #     )
-        # elif ui_style_const._FONT_SCALE < 0.95:
-        #     self.setFixedSize(
-        #         ui_style_const.scale_size_px(530),
-        #         ui_style_const.scale_size_px(730),
-        #     )
-        # elif ui_style_const._FONT_SCALE < 1.05:
-        #     self.setFixedSize(
-        #         ui_style_const.scale_size_px(515),
-        #         ui_style_const.scale_size_px(650),
-        #     )
-        # # elif ui_style_const._FONT_SCALE < 1.1:
-        # else:
-        #     self.setFixedSize(
-        #         ui_style_const.scale_size_px(500),
-        #         ui_style_const.scale_size_px(650),
-        #     )
-
         self.plot_stimulus = pyqtgraph.PlotWidget()
-        if english_active():
-            self.plot_stimulus.setMinimumHeight(ui_style_const.scale_size_px(205))
+        self.plot_stimulus.setMinimumHeight(ui_style_const.scale_size_px(205))
         self.plot_stimulus.setDownsampling(auto=True, mode="peak")
         self.plot_stimulus.setClipToView(True)
         self.plot_stimulus.setBackground("white")
 
-        # create layout to strore custom button layout
-        custom_stimulus_layout = QGridLayout()
+        custom_stimulus_layout = QHBoxLayout()
         self.custom_chk_box = CheckBox(translate("自定义"))
         self.custom_chk_box.stateChanged.connect(lambda: self.change_custom_chk_box(self.custom_chk_box.isChecked()))
         load_config_btn = PushButton(translate("导入配置"))
@@ -301,20 +356,21 @@ class StimulusWindow(QDialog):
         load_wav_btn.setDisabled(True)
         save_wav_btn = PushButton(translate("保存音频"))
         save_wav_btn.clicked.connect(self.save_wav_btn_clicked)
-        custom_stimulus_layout.addWidget(self.custom_chk_box, 0, 0)
-        custom_stimulus_layout.addWidget(load_config_btn, 0, 1)
-        custom_stimulus_layout.addWidget(save_config_btn, 1, 1)
-        custom_stimulus_layout.addWidget(load_wav_btn, 0, 3)
-        custom_stimulus_layout.addWidget(save_wav_btn, 1, 3)
-        custom_stimulus_layout.setContentsMargins(0, 0, 10, 0)
-        custom_stimulus_layout.setColumnStretch(2, 1)
+        custom_stimulus_layout.setSpacing(10)
+        custom_stimulus_layout.addWidget(self.custom_chk_box)
+        custom_stimulus_layout.addStretch()
+        custom_stimulus_layout.addWidget(load_config_btn)
+        custom_stimulus_layout.addWidget(save_config_btn)
+        custom_stimulus_layout.addSpacing(8)
+        custom_stimulus_layout.addWidget(load_wav_btn)
+        custom_stimulus_layout.addWidget(save_wav_btn)
 
         output_layout = QHBoxLayout()
         # voltage_group_box and sample_rate_group_box horizontal direction towards it
         voltage_group_box = self.create_voltage_group_box()
         sample_rate_group_box = self.create_sample_rate_group_box()
-        output_layout.addWidget(voltage_group_box)
-        output_layout.addWidget(sample_rate_group_box)
+        output_layout.addWidget(voltage_group_box, 1)
+        output_layout.addWidget(sample_rate_group_box, 1)
 
         stimulus_type_group_box = self.create_stimulus_type_group_box()
         time_group_box = self.create_time_group_box()
@@ -323,19 +379,16 @@ class StimulusWindow(QDialog):
         function_btn_layout = self.create_function_btn_layout()
 
         layout = QVBoxLayout()
-        layout.addWidget(self.plot_stimulus)
-        layout.addStretch()
+        layout.addWidget(self.plot_stimulus, 1)
         layout.addLayout(custom_stimulus_layout)
         layout.addWidget(stimulus_type_group_box)
         layout.addWidget(self.frequency_group_box)
         layout.addWidget(time_group_box)
         layout.addWidget(self.step_group_box)
         layout.addWidget(self.step_sc_group_box)
-        layout.addStretch()
         layout.addLayout(output_layout)
-        layout.addStretch()
-        layout.addLayout(function_btn_layout)
-        layout.setContentsMargins(25, 10, 25, 20)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(10)
 
         # Set custom_chk_box in different states, can use the function list
         self.box_checked_enable_dict = {
@@ -367,7 +420,9 @@ class StimulusWindow(QDialog):
         }
         self.box_checked_disable_list = [load_wav_btn]
 
-        self.setLayout(layout)
+        self.setMinimumSize(580, 450)
+        scrollable_editor(self, layout, function_btn_layout)
+        size_editor(self, 860, 820)
 
     def switch_connection_on(self):
         self.stimulus_type_combo_box.currentTextChanged.connect(self.update_stimulus_info_from_stimulus_type_combo_box)
@@ -486,7 +541,7 @@ class StimulusWindow(QDialog):
         Returns:
             GroupBox: Container widget with horizontal layout of time configuration controls
         """
-        time_group_box = GroupBox()
+        time_group_box = GroupBox(translate("时长与重复"))
         total_time_label = Label(translate("信号时长:"))
         self.total_time_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.total_time_box.setSuffix(" s")
@@ -532,6 +587,7 @@ class StimulusWindow(QDialog):
             The editingFinished signal of step_box is connected to the stimulus_changed method
         """
         step_group_box = GroupBox()
+        step_group_box.setProperty("untitled", True)
         step_label = Label(translate("步进数量"))
         self.step_box.setMinimumWidth(100)
         self.step_box.setRange(*self.LEGACY_STEP_COUNT_RANGE)
@@ -852,6 +908,7 @@ class StimulusWindow(QDialog):
         play_btn = PushButton(translate(" 试  播 "))
         play_btn.clicked.connect(self.play_btn_clicked)
         ok_btn = PushButton(translate(" 确  认 "))
+        ok_btn.setProperty("primary", True)
         ok_btn.clicked.connect(self.ok_btn_clicked)
         cancel_btn = PushButton(translate(" 取  消 "))
         cancel_btn.clicked.connect(self.cancel_btn_clicked)
@@ -1601,6 +1658,7 @@ class StimulusWindow(QDialog):
         step_sc = self._is_step_sc_active()
         mode = self.stimulus_info.get("frequency_mode")
         self.step_sc_group_box.setVisible(step_sc)
+        self.step_group_box.setVisible(step_sc or self.stimulus_info.get("stimulus_method") == "step")
         self._set_step_box_range_for_step_sc_state(step_sc)
         previous_signal_state = self.total_time_box.blockSignals(True)
         if step_sc:
@@ -1910,7 +1968,7 @@ class StimulusWindow(QDialog):
             self._sync_current_legacy_stimulus_type()
             if target_method == "step":
                 self._restore_legacy_step_controls()
-        # Adjust the state and style of related controls based on the selected stimulus method
+        self.step_group_box.setVisible(target_method in ("step", FREQUENCY_STEPPED_METHOD))
         if stimulus_method == "啁啾":
             self.step_group_box.setDisabled(True)
             self.frequency_group_box.setEnabled(True)
@@ -2283,21 +2341,21 @@ class StimulusWindow(QDialog):
                 self.stimulus_info.get("voltage_type"),
             )
             self.plot_stimulus.addItem(AdaptiveWaveformItem(
-                signal_duration, display_samples, pen=pyqtgraph.mkPen("b", width=2)
+                signal_duration, display_samples, pen=pyqtgraph.mkPen("#3879d9", width=1)
             ))
             self.plot_stimulus.setLabel(
                 "left", translate("目标电压") if is_voltage else translate("原始幅度"),
-                units="V" if is_voltage else "", **{"font-size": "20px"}
+                units="V" if is_voltage else "", **{"font-size": "15px", "color": "#405573"}
             )
-            self.plot_stimulus.setLabel("bottom", "Time (s)", **{"font-size": "20px"})
-            font = QFont()
-            font.setPixelSize(20)
+            self.plot_stimulus.setLabel("bottom", "Time (s)", **{"font-size": "15px", "color": "#405573"})
+            font = QFont("Microsoft YaHei UI")
+            font.setPixelSize(14)
             b_axis = self.plot_stimulus.getAxis("bottom")
             l_axis = self.plot_stimulus.getAxis("left")
             b_axis.setTickFont(font)
             l_axis.setTickFont(font)
-            b_axis.setTextPen("black")
-            l_axis.setTextPen("black")
+            b_axis.setTextPen("#405573")
+            l_axis.setTextPen("#405573")
 
     def load_config_btn_clicked(self):
         """
@@ -2662,14 +2720,12 @@ class StimulusWindow(QDialog):
                 return
             save_audio_simple(file_name, self.stimulus_data, self.stimulus_info["sample_rate"])
 
-    def play_btn_clicked(self):
-        """
-        Handles the play button click event to play the stimulus signal.
+    def preview_device_label(self, sample_rate):
+        name = self.speaker.get("name") or self.speaker.get("device_name") or self.speaker.get("display_name")
+        return f"{name}  ·  {sample_rate} Hz" if name else f"{sample_rate} Hz"
 
-        This function retrieves the stimulus signal and related parameters from instance attributes,
-        and uses an instance of the SoundcardAudioProcessor class to call the sd_play method
-        for playing the signal. If the playback fails, an error log is recorded.
-        """
+    def play_btn_clicked(self):
+        """Prepare the calibrated preview on the UI thread before opening the output device."""
         if self.speaker is None:
             MessageBox.warning(
                 self,
@@ -2716,20 +2772,29 @@ class StimulusWindow(QDialog):
                 return
             sample_rate = self.stimulus_info["sample_rate"]
             stimulus_data = self.stimulus_data
-        # Construct the stimulus parameter dictionary, including signal data, amplitude, and sample rate
-        stimulus_param = {
+        if stimulus_data is None or np.size(stimulus_data) == 0:
+            MessageBox.warning(self, translate("试播失败"), translate("没有可试播的激励信号。"))
+            return
+        result = _PreviewDialog(self, {
             "data": stimulus_data,
             "amplitude": amplitude,
             "sr": sample_rate,
             "device": device_idx,
             "drain_output": True,
-        }
-        # Create an instance of SoundcardAudioProcessor and play the stimulus signal
-        sap = SoundcardAudioProcessor()
-        play_code, msg = sap.sd_play(stimulus_param)
-        # If playback fails, log the error
-        if play_code != error_code.OK:
-            self.default_logger.error(f"Failed to play the stimulus file. {msg}")
+        }).play()
+        if result is None:
+            self.default_logger.info(f"Preview stopped: device={device_idx}, rate={sample_rate} Hz")
+        elif result[0] == error_code.OK:
+            self.default_logger.info(f"Preview completed: device={device_idx}, rate={sample_rate} Hz")
+        else:
+            self.default_logger.error(f"Failed to play the stimulus file. {result[1]}")
+            reason = translate("请在硬件管理中检查输出设备和采样率。")
+            # Qt 5 clips long unbroken driver identifiers. Add soft breaks only to the display copy.
+            detail = re.sub(r"([!-~]{40})(?=[!-~])", r"\1" + "\u200b", str(result[1]))
+            MessageBox.warning(
+                self, translate("试播失败"),
+                f"{self.preview_device_label(sample_rate)}\n{reason}\n\n{detail}",
+            )
 
     def ok_btn_clicked(self):
         if not self._ensure_stimulus_data_matches_authoritative_sample_rate():

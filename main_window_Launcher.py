@@ -53,11 +53,13 @@ class MainWindowLauncher(object):
     def on_loader_finished(self):
         from ui.custom_ui_widget.widgets import MessageBox
         try:
-            self.splash.close()
+            self.splash.hide()
             from main_window import MainWindow
 
             self.window = MainWindow()
-            self.window.show()
+            if not self.window.isVisible():
+                # Closing the initial login must not open an unauthenticated workspace.
+                self.app.quit()
         except Exception as e:
             msg = translate("主界面启动失败：{0}").format(str(e))
             MessageBox.critical(None, translate("错误"), msg)

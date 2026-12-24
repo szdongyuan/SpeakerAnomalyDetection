@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (
 )
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, size_editor, title_bar
 from base.hardware_management import (
     HardwareManagementError,
     HardwareManagementRepository,
@@ -32,6 +33,7 @@ class HardwareRegistrationDialog(QDialog):
 
     def _init_ui(self):
         self.setWindowTitle(translate("注册硬件"))
+        self.setStyleSheet(EDITOR + "QDialog[customFrame=true] { background: white; }")
 
         self.api_combo = ComboBox()
         self.device_combo = ComboBox()
@@ -51,6 +53,9 @@ class HardwareRegistrationDialog(QDialog):
         self.latency_spin.setValue(100)
 
         form = QFormLayout()
+        form.setVerticalSpacing(12)
+        form.setHorizontalSpacing(16)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         form.addRow(Label(translate("驱动")), self.api_combo)
         form.addRow(Label(translate("显示名称")), self.display_name_edit)
         form.addRow(Label(translate("设备")), self.device_combo)
@@ -61,15 +66,21 @@ class HardwareRegistrationDialog(QDialog):
         self.register_btn = PushButton(translate("注册"))
         self.cancel_btn = PushButton(translate("取消"))
         buttons = QHBoxLayout()
-        buttons.addStretch()
+        self.register_btn.setProperty("primary", True)
+        self.register_btn.setDefault(True)
         buttons.addWidget(self.refresh_btn)
-        buttons.addWidget(self.register_btn)
+        buttons.addStretch()
         buttons.addWidget(self.cancel_btn)
+        buttons.addWidget(self.register_btn)
 
         layout = QVBoxLayout()
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(22)
         layout.addLayout(form)
         layout.addLayout(buttons)
         self.setLayout(layout)
+        title_bar(self)
+        size_editor(self, 590, 410)
 
         self.api_combo.currentTextChanged.connect(self._on_api_changed)
         self.device_combo.currentIndexChanged.connect(self._on_device_changed)
@@ -653,20 +664,28 @@ class HardwareManagementWindow(QDialog):
 
     def _init_ui(self):
         self.setWindowTitle(translate("硬件管理"))
+        self.setStyleSheet(EDITOR)
         self.table = TableView()
         self.register_btn = PushButton(translate("注册"))
         self.delete_btn = PushButton(translate("删除"))
 
+        self.register_btn.setProperty("primary", True)
+        self.delete_btn.setProperty("danger", True)
+        self.delete_btn.setAutoDefault(False)
         actions = QHBoxLayout()
         actions.addWidget(self.register_btn)
         actions.addWidget(self.delete_btn)
         actions.addStretch()
 
         layout = QVBoxLayout()
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
         layout.addWidget(self.table)
         layout.addLayout(actions)
         self.setLayout(layout)
-        self.resize(1180, 620)
+        title_bar(self)
+        self.setMinimumSize(740, 380)
+        size_editor(self, 1180, 620)
 
         self.register_btn.clicked.connect(self.open_registration_dialog)
         self.delete_btn.clicked.connect(self.delete_selected_asset)
@@ -692,7 +711,7 @@ class HardwareManagementWindow(QDialog):
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
         header.setSectionResizeMode(self.model.column_index("display_name"), QHeaderView.Stretch)
         header.setSectionResizeMode(self.model.column_index("device_name"), QHeaderView.Stretch)
-        self.table.verticalHeader().setDefaultSectionSize(24)
+        self.table.verticalHeader().setDefaultSectionSize(40)
 
     def refresh(self):
         try:

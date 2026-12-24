@@ -7,6 +7,7 @@ from PyQt5.QtGui import QStandardItemModel, QStandardItem
 from PyQt5.QtWidgets import QDialog, QHeaderView, QHBoxLayout, QVBoxLayout
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, panel, size_editor, title_bar
 from base.hardware_management import (
     HardwareManagementError,
     HardwareManagementRepository,
@@ -267,65 +268,54 @@ class HardwareSelectionView(QDialog):
 
     def _init_ui(self) -> None:
         self.setWindowTitle(translate("硬件选择"))
-        self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
-
-        # 顶部：选择驱动
-        top_layout = QHBoxLayout()
-        top_layout.addStretch()
-        top_layout.addWidget(Label(translate("选择驱动")))
+        self.setStyleSheet(EDITOR)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.driver_combo = ComboBox()
         self.driver_combo.setMinimumWidth(220)
-        top_layout.addWidget(self.driver_combo)
+        title_bar(self, Label(translate("选择驱动")), self.driver_combo, minimize=True)
 
-        # 3 张表：扬声器设备（单选）、麦克风设备（单选）、麦克风通道（多选）
         self.speaker_device_table = SingleCheckTableView()
         self.mic_device_table = SingleCheckTableView()
         self.mic_channel_table = MultiCheckTableView()
+        speaker = self._wrap_table_group(translate("选择扬声器（可选）"), self.speaker_device_table)
+        mic = self._wrap_table_group(translate("选择麦克风"), self.mic_device_table)
+        channels = self._wrap_table_group(translate("选择通道"), self.mic_channel_table)
+        inputs = QVBoxLayout()
+        inputs.setSpacing(12)
+        inputs.addWidget(mic, 1)
+        inputs.addWidget(channels, 1)
+        columns = QHBoxLayout()
+        columns.setContentsMargins(16, 16, 16, 16)
+        columns.setSpacing(14)
+        columns.addWidget(speaker, 1)
+        columns.addLayout(inputs, 1)
+        layout.addLayout(columns, 1)
 
-        speaker_device_box = self._wrap_table_group(translate("选择设备"), self.speaker_device_table)
-        mic_device_box = self._wrap_table_group(translate("选择设备"), self.mic_device_table)
-        mic_channel_box = self._wrap_table_group(translate("选择通道"), self.mic_channel_table)
-
-        # 左右两个大框
-        left_big = GroupBox(translate("选择扬声器（可选）"))
-        left_layout = QVBoxLayout()
-        left_layout.addWidget(speaker_device_box)
-        left_big.setLayout(left_layout)
-
-        right_big = GroupBox(translate("选择麦克风"))
-        right_layout = QVBoxLayout()
-        right_layout.addWidget(mic_device_box)
-        right_layout.addWidget(mic_channel_box)
-        right_big.setLayout(right_layout)
-
-        middle_layout = QHBoxLayout()
-        middle_layout.addWidget(left_big)
-        middle_layout.addWidget(right_big)
-
-        # 底部按钮
-        bottom_layout = QHBoxLayout()
         self.ok_btn = PushButton(translate(" 确  定 "))
-        bottom_layout.addStretch()
-        bottom_layout.addWidget(self.ok_btn)
-        bottom_layout.setContentsMargins(0, 0, 11, 0)
-
-        layout = QVBoxLayout()
-        layout.addLayout(top_layout)
-        layout.addSpacing(6)
-        layout.addLayout(middle_layout)
-        layout.addSpacing(6)
-        layout.addLayout(bottom_layout)
-        self.setLayout(layout)
-
-        self.resize(980, 560)
+        self.ok_btn.setProperty("primary", True)
+        self.ok_btn.setDefault(True)
+        cancel = PushButton(translate("取消"))
+        cancel.clicked.connect(self.reject)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(16, 11, 20, 11)
+        footer.setSpacing(10)
+        footer.addStretch()
+        for button in (cancel, self.ok_btn):
+            button.setMinimumWidth(98)
+            footer.addWidget(button)
+        layout.addWidget(panel(footer, bar=True))
+        self.setMinimumSize(680, 440)
+        size_editor(self, 980, 570)
 
     @staticmethod
     def _wrap_table_group(title: str, table: TableView) -> GroupBox:
         box = GroupBox(title)
-        lay = QVBoxLayout()
-        lay.setContentsMargins(8, 16, 8, 8)
-        lay.addWidget(table)
-        box.setLayout(lay)
+        table.verticalHeader().setDefaultSectionSize(38)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(6, 12, 6, 6)
+        layout.addWidget(table)
         return box
 
 

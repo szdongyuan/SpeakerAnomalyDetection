@@ -11,6 +11,7 @@ import numpy as np
 
 from base.log_manager import LogManager
 from base.sound_device_manager import sd
+from base.wasapi import measurement_settings
 from base.utils.custom_signals import sign
 from consts import error_code
 from consts.audio_consts import bit_depth_to_dtype, normalize_float_bit_depth
@@ -351,6 +352,12 @@ class StreamingAudioProcessor:
             chunk = mono
         return np.asarray(chunk, dtype=self.sample_dtype).reshape(-1)
 
+    def _start_capture(self, sample_rate, input_device, *, output_device=None, duplex=False, **kwargs):
+        stream_class = sd.Stream if duplex else sd.InputStream
+        with measurement_settings(sample_rate, input_device, output_device, duplex=duplex) as options:
+            self.stream = stream_class(samplerate=sample_rate, **kwargs, **options)
+            self.stream.start()
+
     def start_streaming_rec(
         self,
         sample_rate: int = 44100,
@@ -426,8 +433,8 @@ class StreamingAudioProcessor:
                 elif input_device:
                     device_selector = (int(input_device["index"]), None)
 
-                self.stream = sd.Stream(
-                    samplerate=sample_rate,
+                self._start_capture(
+                    sample_rate, input_device, output_device=output_device, duplex=True,
                     channels=(in_num, out_num),
                     callback=self.monitor_duplex_callback,
                     blocksize=2048,
@@ -435,7 +442,6 @@ class StreamingAudioProcessor:
                     dtype=self.stream_dtype,
                 )
 
-                self.stream.start()
                 self.logger.info(
                     f"Started streaming recording with monitor playback: target={target_samples} samples "
                     f"({target_samples/sample_rate:.2f}s) at {sample_rate}Hz, device={device_selector}, out_channels={out_num}"
@@ -444,8 +450,8 @@ class StreamingAudioProcessor:
 
             # Default: record-only input stream (sd.InputStream)
             input_dev_idx = int(input_device["index"]) if input_device else None
-            self.stream = sd.InputStream(
-                samplerate=sample_rate,
+            self._start_capture(
+                sample_rate, input_device,
                 channels=in_num,
                 callback=self._audio_callback,
                 blocksize=2048,
@@ -453,7 +459,6 @@ class StreamingAudioProcessor:
                 dtype=self.stream_dtype,
             )
 
-            self.stream.start()
             self.logger.info(
                 f"Started streaming recording: target={target_samples} samples ({target_samples/sample_rate:.2f}s) at {sample_rate}Hz"
             )
@@ -483,7 +488,7 @@ class StreamingAudioProcessor:
         """
         Start streaming play and record (simultaneous playback and recording).
 
-        Uses separate OutputStream and InputStream for true real-time streaming.
+        Uses one duplex stream to keep playback and recording synchronized.
 
         Args:
             stimulus_dict (dict): Stimulus signal parameters
@@ -577,8 +582,8 @@ class StreamingAudioProcessor:
                 self._queue_chunk_and_maybe_stop(multi)
 
             # ONE duplex stream instead of OutputStream + InputStream
-            self.stream = sd.Stream(
-                samplerate=sample_rate,
+            self._start_capture(
+                sample_rate, input_device, output_device=output_device, duplex=True,
                 channels=(max_input_channels, 1),  # (in_channels, out_channels)
                 callback=duplex_callback,
                 blocksize=2048,
@@ -586,7 +591,6 @@ class StreamingAudioProcessor:
                 dtype=self.stream_dtype,
             )
 
-            self.stream.start()
             self.logger.info(
                 f"Started duplex play+record: target={target_samples} samples "
                 f"({target_samples/sample_rate:.2f}s) at {sample_rate}Hz, device={device}"

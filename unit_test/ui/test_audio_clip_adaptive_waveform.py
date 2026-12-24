@@ -32,6 +32,9 @@ def dialog(qapp, monkeypatch):
 def test_clip_adaptive_waveform_and_exact_sample_times(dialog, qapp):
     window, source = dialog
     item = window.plot_curve
+    axis = window.plot_widget.getAxis("left")
+    assert axis.labelText == "Amplitude (dBFS)"
+    assert axis.tickStrings([0.01, -0.1], 1, 0.01) == ["-40.0", "-20.0"]
     assert isinstance(item, AdaptiveWaveformItem)
     assert item.opts["autoDownsample"] is True
     assert item.opts["clipToView"] is True

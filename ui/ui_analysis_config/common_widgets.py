@@ -45,6 +45,7 @@ from ui.custom_ui_widget.widgets import (
     RadioButton,
     SpinBox,
 )
+from ui.industrial_theme import EDITOR, panel, size_editor, title_bar
 from ui.plot_view import build_plot_view_config
 from ui.ui_analysis_config.curve_color_config_widget import CurveColorConfigWidget
 from ui.ui_analysis_config.plot_view_config_widget import PlotViewConfigWidget
@@ -79,7 +80,7 @@ SEMANTIC_GROUP_TITLES = {
 }
 
 VERTICAL_GOLDEN_DIALOG_WIDTH = 630
-VERTICAL_GOLDEN_DIALOG_HEIGHT = 840
+VERTICAL_GOLDEN_DIALOG_HEIGHT = 698
 
 
 class AnalysisConfigDialogBase(QDialog):
@@ -116,8 +117,8 @@ class AnalysisConfigDialogBase(QDialog):
         width: int = DEFAULT_DIALOG_WIDTH,
         height: int = DEFAULT_DIALOG_HEIGHT,
     ) -> None:
-        self.setMinimumSize(width, height)
-        self.resize(width, height)
+        self.setMinimumSize(min(width, 630), min(height, 460))
+        size_editor(self, width, height)
 
 
 class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
@@ -151,11 +152,12 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self.setStyleSheet(self._semantic_dialog_stylesheet())
 
         self._root_layout = QVBoxLayout(self)
-        self._root_layout.setContentsMargins(12, 12, 12, 12)
+        self._root_layout.setContentsMargins(0, 0, 0, 0)
         self._root_layout.setSpacing(10)
 
         self._content_layout = QHBoxLayout()
-        self._content_layout.setSpacing(12)
+        self._content_layout.setContentsMargins(0, 0, 14, 0)
+        self._content_layout.setSpacing(14)
 
         self.nav_widget = QWidget(self)
         self.nav_widget.setObjectName("semanticNav")
@@ -171,14 +173,14 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self.section_scroll_area = QScrollArea(self)
         self.section_scroll_area.setObjectName("semanticSectionScrollArea")
         self.section_scroll_area.setWidgetResizable(True)
-        self.section_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.section_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.section_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.section_container = QWidget(self.section_scroll_area)
         self.section_container.setObjectName("semanticSectionContainer")
         self.section_container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self.section_layout = QVBoxLayout(self.section_container)
-        self.section_layout.setContentsMargins(0, 0, 0, 0)
-        self.section_layout.setSpacing(22)
+        self.section_layout.setContentsMargins(0, 12, 4, 0)
+        self.section_layout.setSpacing(10)
         self.section_layout.setSizeConstraint(QLayout.SetMinimumSize)
         self.section_layout.addStretch(1)
         self.section_scroll_area.setWidget(self.section_container)
@@ -187,7 +189,8 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self._content_layout.addWidget(self.nav_widget)
         self._content_layout.addWidget(self.section_scroll_area, 1)
         self._root_layout.addLayout(self._content_layout, 1)
-        self._root_layout.addLayout(self._create_semantic_footer_layout())
+        self._root_layout.addWidget(panel(self._create_semantic_footer_layout(), bar=True))
+        title_bar(self, on_close=self.semantic_cancel_btn.click)
 
     def apply_semantic_dialog_size(
         self,
@@ -197,138 +200,50 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self.apply_vertical_golden_dialog_size(width, height)
 
     def _semantic_dialog_stylesheet(self) -> str:
-        return """
-        QDialog#semanticAnalysisConfigDialog {
-            background: #f5f7fa;
-        }
-        QWidget#semanticNav {
-            background: #f2f5f9;
-            border: 1px solid #d9e0ea;
-            border-radius: 8px;
-        }
-        Label#semanticNavTitle {
-            color: #667085;
-            font-size: 13px;
-            font-weight: 600;
-            padding: 0 4px 6px 4px;
-        }
+        return EDITOR + """
+        QWidget#semanticNav { background: #f8fafd; border-right: 1px solid #d8e1ed; }
+        Label#semanticNavTitle { color: #61738b; font-size: 14px; padding: 6px; }
         PushButton#semanticNavButton {
-            min-height: 32px;
-            text-align: left;
-            padding: 5px 10px;
-            border: 1px solid transparent;
-            border-radius: 7px;
-            background: transparent;
-            color: #344054;
+            min-height: 40px; text-align: left; padding: 0 10px; color: #455b78;
+            background: transparent; border: 1px solid transparent;
         }
-        PushButton#semanticNavButton:hover {
-            background: #edf2f7;
-            border-color: #d9e0ea;
-        }
+        PushButton#semanticNavButton:hover { background: #edf3fc; }
         PushButton#semanticNavButton[active="true"] {
-            background: #e8f0ff;
-            border-color: #bad0ff;
-            color: #123d93;
-            font-weight: 600;
+            background: #e2edff; color: #155ccf; font-weight: 600;
         }
-        QScrollArea#semanticSectionScrollArea {
-            background: #f8fafc;
-            border: 1px solid #d9e0ea;
-            border-radius: 8px;
-        }
-        QWidget#semanticSectionContainer {
-            background: #f8fafc;
-        }
+        QWidget#semanticSectionContainer { background: #f0f4fa; }
         QWidget#semanticSectionCard {
-            background: #ffffff;
-            border: 1px solid #d9e0ea;
-            border-radius: 8px;
+            background: white; border: 1px solid #d8e1ed; border-radius: 8px;
         }
-        QWidget#semanticSectionHeader {
-            background: #fbfcfe;
-            border-bottom: 1px solid #d9e0ea;
-            border-top-left-radius: 8px;
-            border-top-right-radius: 8px;
-        }
+        QWidget#semanticSectionHeader { border-bottom: 1px solid #e6edf6; }
         Label#semanticSectionTitle {
-            color: #1f2937;
-            font-size: 16px;
-            font-weight: 600;
+            color: #18283f; font-size: 17px; font-weight: 600;
+            border-left: 3px solid #2870eb; padding-left: 9px;
         }
-        Label#semanticSectionDescription {
-            color: #667085;
-            font-size: 12px;
+        Label#semanticSectionDescription, Label#semanticSectionIndicator {
+            color: #61738b; font-size: 14px;
         }
-        Label#semanticSectionIndicator {
-            color: #667085;
-            font-size: 16px;
-            font-weight: 600;
-        }
-        QWidget#semanticSectionContent {
-            background: #ffffff;
-            border-bottom-left-radius: 8px;
-            border-bottom-right-radius: 8px;
-        }
-        PushButton {
-            min-height: 30px;
-            border: 1px solid #b9c4d2;
-            border-radius: 6px;
-            background: #ffffff;
-            padding: 0 12px;
-            color: #344054;
-        }
-        PushButton:hover {
-            border-color: #8fa4c0;
-            background: #f8fafc;
-        }
-        PushButton#semanticPrimaryButton {
-            background: #2563eb;
-            border-color: #1d4ed8;
-            color: #ffffff;
-        }
-        PushButton#semanticPrimaryButton:hover {
-            background: #1d4ed8;
-            border-color: #1e40af;
-        }
-        QGroupBox {
-            background: #f8fafc;
-            border: 1px solid #d9e0ea;
-            border-radius: 6px;
-            margin-top: 12px;
-            padding: 10px;
-        }
-        QGroupBox::title {
-            subcontrol-origin: margin;
-            left: 10px;
-            padding: 0 4px;
-            color: #344054;
-        }
-        QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox, QTextEdit, QPlainTextEdit {
-            min-height: 28px;
-            border: 1px solid #b9c4d2;
-            border-radius: 6px;
-            background: #ffffff;
-            padding: 2px 8px;
-            color: #1f2937;
-        }
-        QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {
-            border-color: #8fa4c0;
-        }
+        GroupBox { border: none; border-top: 1px solid #e5ebf3; border-radius: 0; }
         """
 
     def _create_semantic_footer_layout(self) -> QHBoxLayout:
         footer_layout = QHBoxLayout()
+        footer_layout.setContentsMargins(16, 11, 16, 11)
+        footer_layout.setSpacing(10)
         self.semantic_default_btn = PushButton(translate(" 设为默认 "))
-        self.semantic_restore_btn = PushButton(translate(" 恢复默认 "))
+        self.semantic_restore_btn = PushButton(translate("撤销修改"))
         self.semantic_cancel_btn = PushButton(translate(" 取  消 "))
         self.semantic_ok_btn = PushButton(translate(" 确  认 "))
         self.semantic_ok_btn.setObjectName("semanticPrimaryButton")
+        self.semantic_ok_btn.setDefault(True)
 
         self.semantic_default_btn.clicked.connect(self._on_default_clicked)
         self.semantic_restore_btn.clicked.connect(self._on_restore_clicked)
         self.semantic_cancel_btn.clicked.connect(self._on_cancel_clicked)
         self.semantic_ok_btn.clicked.connect(self._on_ok_clicked)
 
+        self.semantic_cancel_btn.setMinimumWidth(98)
+        self.semantic_ok_btn.setMinimumWidth(98)
         footer_layout.addWidget(self.semantic_default_btn)
         footer_layout.addWidget(self.semantic_restore_btn)
         footer_layout.addStretch()
@@ -386,7 +301,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         header_widget.setCursor(Qt.PointingHandCursor)
         header_widget.mousePressEvent = partial(self._on_section_header_clicked, group_key)
         header_layout = QVBoxLayout(header_widget)
-        header_layout.setContentsMargins(14, 10, 14, 10)
+        header_layout.setContentsMargins(16, 8, 16, 8)
         header_layout.setSpacing(4)
 
         title_row = QHBoxLayout()
@@ -394,8 +309,6 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         title_row.setSpacing(8)
         title_label = Label(section_title, heading=True)
         title_label.setObjectName("semanticSectionTitle")
-        if english_active():
-            title_label.setStyleSheet(f"font-size: {title_label.font_size}px;")
         title_label.setAlignment(Qt.AlignLeft)
         indicator_label = Label("v")
         indicator_label.setObjectName("semanticSectionIndicator")
@@ -417,7 +330,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         content_widget.setAttribute(Qt.WA_StyledBackground, True)
         self._apply_semantic_size_policy(content_widget)
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(14, 12, 14, 14)
+        content_layout.setContentsMargins(16, 10, 16, 12)
         content_layout.setSpacing(10)
         if widget is not None:
             self._apply_semantic_size_policy(widget)
@@ -458,9 +371,9 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
             self._refresh_widget_minimum_height(section)
         self.section_layout.activate()
         spacing = self.section_layout.spacing()
-        height = sum(section.sizeHint().height() for section in visible_sections)
+        height = self.section_layout.contentsMargins().top() + sum(section.sizeHint().height() for section in visible_sections)
         height += spacing * max(0, len(visible_sections) - 1)
-        self.section_container.setMinimumWidth(0)
+        self.section_container.setMinimumWidth(self.section_layout.minimumSize().width())
         self.section_container.setMinimumHeight(max(0, height))
         self.section_container.updateGeometry()
         self.section_container.adjustSize()
@@ -672,8 +585,10 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         section = self._semantic_sections.get(group_key)
         if section is None:
             return
+        if self.is_semantic_section_collapsed(group_key):
+            self.set_semantic_section_collapsed(group_key, False)
+        self.section_scroll_area.verticalScrollBar().setValue(max(0, section.y() - 12))
         self._set_active_semantic_group(group_key)
-        self.section_scroll_area.ensureWidgetVisible(section, 0, 0)
 
     def _sync_active_section_from_scroll(self) -> None:
         if self._syncing_scroll or not self._semantic_sections:

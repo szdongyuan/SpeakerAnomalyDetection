@@ -37,7 +37,8 @@ from ui.curve_style import (
     normalize_curve_color,
     resolve_curve_colors,
 )
-from ui.custom_ui_widget.widgets import CheckBox, GroupBox, LineEdit, MessageBox, PushButton, RadioButton, TableWidget, Menu
+from ui.custom_ui_widget.context_menu import ContextMenu as Menu
+from ui.custom_ui_widget.widgets import CheckBox, GroupBox, LineEdit, MessageBox, PushButton, RadioButton, TableWidget
 from ui.ui_analysis_config.manual_limit_segments import (
     ManualLimitValidationError,
     assemble_manual_plot_data,
@@ -452,7 +453,7 @@ class _ManualLimitEditorWidget(QWidget):
         row = table.rowAt(pos.y())
         self._activate_manual_table_column(table, row, column)
 
-        menu = Menu(self)
+        menu = Menu()
         clear_table_action = menu.addAction(translate("清空表格数据"))
         delete_column_action = menu.addAction(translate("删除列"))
         insert_column_action = menu.addAction(translate("添加列"))

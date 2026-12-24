@@ -26,6 +26,7 @@ from yaml import YAMLError
 from base.evaluate_model import evaluate, evaluate_with_data
 from base.file_ops import FileOps
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, scrollable_editor, size_editor, title_bar
 from base.log_manager import LogManager
 from base.model_config import init_model_from_config
 from base.training_model import train_with_dir, train_with_data, save_trained_model
@@ -123,7 +124,13 @@ class AiWindow(QDialog):
         btn_function_layout.addWidget(train_group_box)
         btn_function_layout.addWidget(evaluate_group_box)
 
-        self.setLayout(btn_function_layout)
+        self.train_btn.setProperty("primary", True)
+        self.evaluate_btn.setProperty("primary", True)
+        btn_function_layout.setContentsMargins(16, 14, 16, 14)
+        btn_function_layout.setSpacing(12)
+        self.setMinimumHeight(430)
+        scrollable_editor(self, btn_function_layout)
+        size_editor(self, 860, 818)
 
     @property
     def model_path(self):
@@ -773,6 +780,26 @@ class TrainEvaluateThread(QThread):
             print(e)
 
 
+def _setup_model_text_dialog(dialog, title, editor):
+    dialog.setWindowTitle(title)
+    dialog.setStyleSheet(EDITOR)
+    dialog.setMinimumSize(460, 300)
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(16, 14, 16, 14)
+    title_bar(dialog, maximize=True)
+    editor.setReadOnly(True)
+    editor.setLineWrapMode(QTextEdit.NoWrap)
+    editor.setStyleSheet("""
+        QTextEdit {
+            font: 15px "Consolas", "Microsoft YaHei UI"; color: #1b304e;
+            background: white; border: 1px solid #d8e1ed; border-radius: 8px;
+            padding: 10px; selection-background-color: #175fdd;
+        }
+    """)
+    layout.addWidget(editor)
+    size_editor(dialog, 860, 560)
+
+
 class AiBrainModelStructure(QDialog):
     def __init__(self, parent=None, model_structure=None, model_name: str = None):
         super().__init__(parent)
@@ -781,22 +808,9 @@ class AiBrainModelStructure(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle(translate("AI模型结构"))
-        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        layout = self.create_text_edit()
-        self.setLayout(layout)
-
-    def create_text_edit(self):
-        model_structure_texteditor = QTextEdit()
-        model_structure_texteditor.setReadOnly(True)
-        model_structure_texteditor.setLineWrapMode(QTextEdit.NoWrap)
-        model_structure_texteditor.setAlignment(Qt.AlignCenter)
-        model_structure_texteditor.setMinimumSize(700, 450)
-        self.set_text_data(model_structure_texteditor)
-
-        layout = QVBoxLayout()
-        layout.addWidget(model_structure_texteditor)
-        return layout
+        editor = QTextEdit()
+        _setup_model_text_dialog(self, translate("AI模型结构"), editor)
+        self.set_text_data(editor)
 
     def set_text_data(self, text_edit: QTextEdit):
         if self.model_structure is None:
@@ -815,19 +829,7 @@ class Process_Widget(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle(translate("训练评估"))
-        layout = self.create_text_edit()
-        self.setLayout(layout)
-
-    def create_text_edit(self):
-        self.model_structure_texteditor.setReadOnly(True)
-        self.model_structure_texteditor.ensureCursorVisible()
-        self.model_structure_texteditor.setLineWrapMode(QTextEdit.NoWrap)
-        self.model_structure_texteditor.setMinimumSize(720, 450)
-
-        layout = QVBoxLayout()
-        layout.addWidget(self.model_structure_texteditor)
-        return layout
+        _setup_model_text_dialog(self, translate("训练评估"), self.model_structure_texteditor)
 
     def closeEvent(self, close_event):
         if self.current_thread:

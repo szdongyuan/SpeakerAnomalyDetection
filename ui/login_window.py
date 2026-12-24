@@ -1,20 +1,87 @@
 import hashlib
 import sys
+from math import exp, pi, sin
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QPainter, QPixmap
-from PyQt5.QtWidgets import QApplication, QDialog, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout
+from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt5.QtWidgets import QApplication, QDialog, QGridLayout, QHBoxLayout, QLayout, QVBoxLayout
 
 from base.db_manager import DataSave, ensure_system_database_ready
 from base.system_intervction.hardware_intervction import get_mac_address
 from base.log_manager import LogManager
 from consts import error_code, model_consts
-from consts.running_consts import DEFAULT_DIR
+from consts.running_consts import APP_DISPLAY_NAME
+from ui.industrial_theme import DialogTitleBar, EDITOR, title_bar
 from ui.custom_ui_widget.widgets import PushButton, ComboBox, LineEdit, Label, MessageBox
 from base.language_manager import english_active, translate
 
 
 ACCESS_LVL_DICT = {"管理员": "Admin", "工程师": "Engineer", "操作员": "Operator"}
+
+
+class LoginHeader(DialogTitleBar):
+    """Draw a resolution-independent audio wave below the application name."""
+
+    def __init__(self, dialog):
+        super().__init__(dialog, brand=translate(APP_DISPLAY_NAME), resizable=False)
+        self.setFixedHeight(136)
+        self.layout().setContentsMargins(26, 14, 12, 80)
+        self.title.setStyleSheet('font: bold 22px "Microsoft YaHei UI"; color: #142f58;')
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        width = self.width()
+        sky = QLinearGradient(0, 0, width, self.height())
+        sky.setColorAt(0, QColor("#f6faff"))
+        sky.setColorAt(1, QColor("#dfedff"))
+        painter.fillRect(self.rect(), sky)
+        ink = QLinearGradient(0, 0, width, 0)
+        ink.setColorAt(0, QColor(52, 140, 255, 50))
+        ink.setColorAt(0.6, QColor(22, 97, 228, 170))
+        ink.setColorAt(1, QColor(0, 178, 181, 100))
+        painter.setPen(QPen(ink, 1.15))
+        for line in range(15):
+            path = QPainterPath()
+            phase = (line - 7) / 7
+            for step in range(241):
+                x = step / 240
+                amplitude = 5 + 33 * exp(-((x - 0.7) / 0.2) ** 2)
+                y = 86 + phase * 6 + amplitude * sin(7 * pi * x + phase * 0.95) * (1 - 0.3 * phase)
+                if step:
+                    path.lineTo(width * x, y)
+                else:
+                    path.moveTo(0, y)
+            painter.drawPath(path)
+
+
+def _account_form(dialog, *, login=False):
+    dialog.setStyleSheet(EDITOR + """
+        QDialog[customFrame="true"] { background: white; }
+        LineEdit, ComboBox { min-height: 38px; padding: 0 10px; }
+        PushButton[link="true"] {
+            color: #175fdd; padding: 0 5px; background: transparent; border-color: transparent;
+        }
+        PushButton[link="true"]:hover, PushButton[link="true"]:focus { background: #edf4ff; }
+        PushButton[link="true"]:disabled { color: #8798ad; }
+        PushButton[primary="true"] { min-height: 40px; }
+    """)
+    root = QVBoxLayout(dialog)
+    root.setSizeConstraint(QLayout.SetFixedSize)
+    root.setContentsMargins(32, 26, 32, 20)
+    root.setSpacing(14)
+    if login:
+        root.setMenuBar(LoginHeader(dialog))
+    else:
+        title_bar(dialog, resizable=False)
+    form = QGridLayout()
+    form.setColumnStretch(1, 1)
+    form.setColumnMinimumWidth(1, 330 if login else 304)
+    form.setHorizontalSpacing(16)
+    form.setVerticalSpacing(16)
+    root.addLayout(form)
+    return form
 
 
 class LoginWindow(QDialog):
@@ -29,36 +96,20 @@ class LoginWindow(QDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("登录"))
-        self.setMinimumSize(480, 410)
-        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        self.setAutoFillBackground(True)
-
-        label_background_layout = QHBoxLayout()
-        self.label_background_image = Label(self)
-        self.label_background_image.setFixedHeight(200)
-        self.label_background_image.setScaledContents(True)
-        label_background_layout.addWidget(self.label_background_image)
-        label_background_layout.setAlignment(Qt.AlignCenter | Qt.AlignTop)
-
-        self.login_layout = QGridLayout()
-        self.login_layout.setColumnStretch(1, 1)
-        self.login_layout.setHorizontalSpacing(12)
-        self.login_layout.setVerticalSpacing(12)
-        self.login_layout.setContentsMargins(28, 12, 28, 16)
-
-        self.label_access = Label(translate("权 限："))
+        self.login_layout = _account_form(self, login=True)
+        self.label_access = Label(translate("权限"))
         self.access_selection = ComboBox()
         for label, role in ACCESS_LVL_DICT.items():
             self.access_selection.addItem(translate(label), role)
         self.access_selection.currentTextChanged.connect(self.access_add_account)
 
-        self.label_user = Label(translate("账 号："))
+        self.label_user = Label(translate("账号"))
         self.username_input = LineEdit()
         self.username_input.setPlaceholderText(translate("请输入你的账号"))
         self.add_account_botton = PushButton(translate("添加账号"))
         self.add_account_botton.clicked.connect(self.add_account_click)
 
-        self.label_pwd = Label(translate("密 码："))
+        self.label_pwd = Label(translate("密码"))
         self.password_input = LineEdit()
         self.password_input.setPlaceholderText(translate("请输入账号密码"))
         self.password_input.setEchoMode(LineEdit.Password)
@@ -68,27 +119,32 @@ class LoginWindow(QDialog):
         self.change_pwd_botton = PushButton(translate("修改密码"))
         self.change_pwd_botton.clicked.connect(self.change_pwd_click)
 
-        self.login_button = PushButton(translate(" 登  录 "))
+        self.login_button = PushButton(translate("登录"))
+        self.login_button.setProperty("primary", True)
         self.login_button.clicked.connect(self.login_click)
-        self.login_button.setMinimumWidth(120)
-
-        self.login_layout.addWidget(self.label_access, 0, 0)
-        self.login_layout.addWidget(self.access_selection, 0, 1)
-        self.login_layout.addWidget(self.label_user, 1, 0)
-        self.login_layout.addWidget(self.username_input, 1, 1)
-        self.login_layout.addWidget(self.add_account_botton, 1, 2)
-        self.login_layout.addWidget(self.label_pwd, 2, 0)
-        self.login_layout.addWidget(self.password_input, 2, 1)
-        self.login_layout.addWidget(self.change_pwd_botton, 2, 2)
-        self.login_layout.addWidget(self.login_button, 3, 0, 1, 3, Qt.AlignCenter)
-
-        layout = QVBoxLayout()
-        layout.addLayout(label_background_layout)
-        layout.addLayout(self.login_layout)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        self.setLayout(layout)
         self.login_button.setDefault(True)
+
+        for row, (label, field) in enumerate((
+            (self.label_access, self.access_selection),
+            (self.label_user, self.username_input),
+            (self.label_pwd, self.password_input),
+        )):
+            label.setBuddy(field)
+            self.login_layout.addWidget(label, row, 0)
+            self.login_layout.addWidget(field, row, 1)
+        self.layout().addSpacing(6)
+        self.layout().addWidget(self.login_button)
+        links = QHBoxLayout()
+        for button in (self.add_account_botton, self.change_pwd_botton):
+            button.setProperty("link", True)
+            button.setAutoDefault(False)
+        links.addWidget(self.add_account_botton)
+        links.addStretch()
+        links.addWidget(self.change_pwd_botton)
+        self.layout().addLayout(links)
+        self.access_add_account()
+        self.setTabOrder(self.username_input, self.password_input)
+        self.setTabOrder(self.password_input, self.login_button)
 
     def access_add_account(self):
         self.add_account_botton.setEnabled(self.access_selection.currentData() == "Admin")
@@ -98,21 +154,21 @@ class LoginWindow(QDialog):
             dlg = AddAccountWindow(self.logger)
             dlg.exec()
         else:
-            MessageBox.warning(self, "Error", "Username or Password is incorrect")
+            MessageBox.warning(self, translate("提示"), translate("请检查权限、账号和密码。"))
 
     def change_pwd_click(self):
         if self.check_credentials():
             dlg = ChangePwdWindow(self.username_input.text(), self.logger)
             dlg.exec()
         else:
-            MessageBox.warning(self, "Error", "Username or Password is incorrect")
+            MessageBox.warning(self, translate("提示"), translate("请检查权限、账号和密码。"))
 
     def login_click(self):
         if self.check_credentials():
             self.pwd_checked = True
             self.close()
         else:
-            MessageBox.warning(self, "Error", "Username or Password is incorrect")
+            MessageBox.warning(self, translate("提示"), translate("请检查权限、账号和密码。"))
 
     def check_credentials(self):
         username = self.username_input.text()
@@ -127,29 +183,6 @@ class LoginWindow(QDialog):
         else:
             self.logger.error("The password or access_level is incorrect")
             return False
-
-    def resizeEvent(self, event):
-        original_pixmap = QPixmap(":/ui/icon/ui_login_icon.png")
-        scaled_pixmap = original_pixmap.scaledToHeight(200, Qt.SmoothTransformation)
-        pixmap = QPixmap(event.size().width(), 200)
-        pixmap.fill(QColor(174, 171, 162))
-
-        painter = QPainter(pixmap)
-        painter.drawPixmap((event.size().width() - scaled_pixmap.width()) // 2, 0, scaled_pixmap)
-        painter.end()
-
-        self.label_background_image.setPixmap(pixmap)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        width = self.width()
-        height = self.height()
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(174, 171, 162))
-        painter.drawRect(0, 0, width, 200)
-        painter.setBrush(QColor(174, 171, 162, 123))
-        painter.drawRect(0, 200, width, height - 200)
-        painter.end()
 
     @staticmethod
     def get_user_info_from_db(user_name):
@@ -188,60 +221,35 @@ class AddAccountWindow(QDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("添加账号"))
-        self.setMinimumSize(350, 240)
-        layout = QVBoxLayout()
-
-        access_layout = QHBoxLayout()
-        label_access = Label(translate("权    限："))
+        form = _account_form(self)
         self.access_selection = ComboBox()
         for label, role in ACCESS_LVL_DICT.items():
             if role != "Admin":
                 self.access_selection.addItem(translate(label), role)
-        access_layout.addWidget(label_access)
-        access_layout.addWidget(self.access_selection)
-        self.access_selection.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-
-        user_layout = QHBoxLayout()
-        label_user = Label(translate("新建账号："))
         self.username_input = LineEdit()
-        user_layout.addWidget(label_user)
-        user_layout.addWidget(self.username_input)
         self.username_input.setPlaceholderText(translate("请输入用户账号"))
-
-        pwd_layout = QHBoxLayout()
-        label_pwd = Label(translate("输入密码："))
         self.password_input = LineEdit()
         self.password_input.setEchoMode(LineEdit.Password)
-        pwd_layout.addWidget(label_pwd)
-        pwd_layout.addWidget(self.password_input)
         self.password_input.setPlaceholderText(translate("请输入用户密码"))
-
-        info_layout = QHBoxLayout()
+        form.addWidget(Label(translate("权限")), 0, 0)
+        form.addWidget(self.access_selection, 0, 1)
+        form.addWidget(Label(translate("新建账号：")), 1, 0)
+        form.addWidget(self.username_input, 1, 1)
+        form.addWidget(Label(translate("输入密码：")), 2, 0)
+        form.addWidget(self.password_input, 2, 1)
         self.info = Label("")
-        self.info.set_font_size(15)
         self.info.setObjectName("infoLabel")
-        self.info.setAlignment(Qt.AlignCenter)
-        self.info.setMaximumHeight(15)
-        self.info.setMinimumHeight(10)
-        info_layout.addWidget(self.info)
-
-        button_layout = QHBoxLayout()
         add_user_button = PushButton(translate("添加账号"))
+        add_user_button.setProperty("primary", True)
+        add_user_button.setDefault(True)
         add_user_button.clicked.connect(self.add_user_click)
-        exit_button = PushButton(translate(" 退  出 "))
+        exit_button = PushButton(translate("关闭"))
         exit_button.clicked.connect(self.exit_click)
-        button_layout.addWidget(add_user_button)
-        button_layout.addWidget(exit_button)
-
-        layout.addLayout(access_layout)
-        layout.addLayout(user_layout)
-        layout.addLayout(pwd_layout)
-        layout.addLayout(info_layout)
-        layout.addLayout(button_layout)
-
-        layout.setContentsMargins(25, 10, 25, 10)
-
-        self.setLayout(layout)
+        actions = QHBoxLayout()
+        actions.addWidget(self.info, 1)
+        actions.addWidget(exit_button)
+        actions.addWidget(add_user_button)
+        self.layout().addLayout(actions)
 
     def add_user_click(self):
         username = self.username_input.text()
@@ -297,46 +305,32 @@ class ChangePwdWindow(QDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("修改密码"))
-        self.setMinimumSize(350, 200)
-
-        layout = QVBoxLayout()
-
-        self.info = Label(translate("账    号： ") + self.user_name)
-        self.info.setMaximumHeight(25)
-        self.info.setMinimumHeight(10)
-
-        pwd_layout = QHBoxLayout()
-        label_pwd = Label(translate("新建密码："))
+        form = _account_form(self)
+        self.info = Label(self.user_name)
+        self.info.setTextFormat(Qt.PlainText)
+        form.addWidget(Label(translate("账号")), 0, 0)
+        form.addWidget(self.info, 0, 1)
         self.password_input = LineEdit()
         self.password_input.setEchoMode(LineEdit.Password)
-        pwd_layout.addWidget(label_pwd)
-        pwd_layout.addWidget(self.password_input)
         self.password_input.setPlaceholderText(translate("请输入新的密码"))
-
-        confirm_pwd_layout = QHBoxLayout()
-        label_confirm_pwd = Label(translate("确认密码："))
         self.confirm_password_input = LineEdit()
         self.confirm_password_input.setEchoMode(LineEdit.Password)
-        confirm_pwd_layout.addWidget(label_confirm_pwd)
-        confirm_pwd_layout.addWidget(self.confirm_password_input)
         self.confirm_password_input.setPlaceholderText(translate("请再次输入密码"))
-
-        button_layout = QHBoxLayout()
+        form.addWidget(Label(translate("新建密码：")), 1, 0)
+        form.addWidget(self.password_input, 1, 1)
+        form.addWidget(Label(translate("确认密码：")), 2, 0)
+        form.addWidget(self.confirm_password_input, 2, 1)
         change_pwd_button = PushButton(translate("修改密码"))
+        change_pwd_button.setProperty("primary", True)
+        change_pwd_button.setDefault(True)
         change_pwd_button.clicked.connect(self.change_pwd_click)
-        button_layout.addStretch()
-        button_layout.addWidget(change_pwd_button)
-        button_layout.addStretch()
-        button_layout.setContentsMargins(0, 10, 0, 0)
-
-        layout.addWidget(self.info)
-        layout.addLayout(pwd_layout)
-        layout.addLayout(confirm_pwd_layout)
-        layout.addLayout(button_layout)
-
-        layout.setContentsMargins(25, 10, 25, 10)
-
-        self.setLayout(layout)
+        cancel = PushButton(translate("取消"))
+        cancel.clicked.connect(self.reject)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(cancel)
+        actions.addWidget(change_pwd_button)
+        self.layout().addLayout(actions)
 
     def change_pwd_click(self):
         if not self.password_input.text():

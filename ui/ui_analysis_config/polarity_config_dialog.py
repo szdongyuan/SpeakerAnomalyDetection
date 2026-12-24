@@ -17,6 +17,7 @@ class PolarityConfigWindow(SemanticAnalysisConfigDialogBase):
         self.load_config = config_manager.load_config().get(model_type, {})
         self.setWindowTitle(translate("极性检测配置"))
         self.apply_semantic_dialog_size(width=820)
+        self.semantic_restore_btn.setText(translate(" 恢复默认 "))
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
             restore_callback=self.on_restore_default_btn_clicked,

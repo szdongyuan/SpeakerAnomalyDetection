@@ -40,6 +40,7 @@ from base.recording_management import RecordingManager
 from consts import error_code
 from ui.custom_ui_widget.custom_table_widget import DataManageDialog
 from ui.custom_ui_widget.widgets import PushButton, CheckBox, GroupBox, ComboBox, MessageBox
+from ui.industrial_theme import scrollable_editor, size_editor
 
 
 class AudioDataManageDialog(DataManageDialog):
@@ -262,8 +263,7 @@ class FilterAudioDialog(QDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("筛选"))
-        self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
-        self.resize(300, 300)
+        self.setMinimumSize(400, 320)
 
         date_filter_groupbox = self.set_date_filter_groupbox()
         sample_rate_filter_groupbox = self.set_sample_rate_filter_groupbox()
@@ -272,14 +272,15 @@ class FilterAudioDialog(QDialog):
         btn_layout = self.create_btn_layout()
 
         layout = QVBoxLayout()
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
         layout.addWidget(product_model_filter_groupbox)
         layout.addWidget(date_filter_groupbox)
         layout.addWidget(sample_rate_filter_groupbox)
         layout.addWidget(label_filter_groupbox)
-        layout.addSpacing(10)
-        layout.addLayout(btn_layout)
-
-        self.setLayout(layout)
+        layout.addStretch()
+        scrollable_editor(self, layout, btn_layout)
+        size_editor(self, 490, 540)
 
     def set_date_filter_groupbox(self):
         date_groupbox = GroupBox(translate("日期"))
@@ -297,7 +298,7 @@ class FilterAudioDialog(QDialog):
             self.select_record_date = self.filter_config.get("select_record_date")
 
         data_filter_layout = QHBoxLayout()
-        data_filter_layout.addWidget(data_filter_combobox, alignment=Qt.AlignLeft)
+        data_filter_layout.addWidget(data_filter_combobox)
         date_groupbox.setLayout(data_filter_layout)
 
         return date_groupbox
@@ -376,15 +377,16 @@ class FilterAudioDialog(QDialog):
             product_model_combobox.setCurrentText(self.filter_config.get("select_product_model"))
 
         product_model_layout = QHBoxLayout()
-        product_model_layout.addWidget(product_model_combobox, alignment=Qt.AlignLeft)
+        product_model_layout.addWidget(product_model_combobox)
         product_model_filter_groupbox.setLayout(product_model_layout)
 
         return product_model_filter_groupbox
 
     def create_btn_layout(self):
-        ok_btn = PushButton(translate(" 确  认 "))
+        ok_btn = PushButton(translate("确定"))
+        ok_btn.setProperty("primary", True)
         ok_btn.clicked.connect(self.on_click_ok_btn)
-        cancel_btn = PushButton(translate(" 取  消 "))
+        cancel_btn = PushButton(translate("取消"))
         cancel_btn.clicked.connect(self.on_click_cancel_btn)
         a = PushButton()
         a.setVisible(False)

@@ -997,3 +997,21 @@ def test_config_button_order(qapp, monkeypatch, class_name):
         assert calls == expected_calls
     finally:
         window.close()
+
+
+def test_play_record_input_rows_keep_spacing_on_resize(qapp):
+    from ui.acquisition_config_window import PlayRecordConfigWindow
+
+    window = PlayRecordConfigWindow({"stimulus_info": {"total_time": 1.0}})
+    try:
+        window.show()
+        qapp.processEvents()
+        window.resize(500, 430)
+        qapp.processEvents()
+        rows = [window.time_input, window.input_device_display, window.streaming_recording_checkbox,
+                window.recording_start_delay_ms_input]
+        for upper, lower in zip(rows, rows[1:]):
+            assert lower.y() - upper.geometry().bottom() >= 10
+        assert rows[-1].geometry().bottom() < rows[-1].parentWidget().height()
+    finally:
+        window.close()

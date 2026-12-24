@@ -33,7 +33,7 @@ class ConfigSubsectionWidget(GroupBox):
             self.setChecked(bool(checked))
             self.toggled.connect(self._sync_content_enabled)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(4, 0, 4, 2)
         layout.setSpacing(8)
         layout.addWidget(content_widget)
         self._sync_content_enabled()
@@ -107,7 +107,7 @@ class SplConfigWindow(SemanticAnalysisConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.apply_semantic_dialog_size()
+        self.apply_semantic_dialog_size(width=940)
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
             restore_callback=self.on_restore_default_btn_clicked,

@@ -46,6 +46,31 @@ def _localized_standard_button_texts(message_box):
     }
 
 
+def test_warning_uses_editor_frame_and_keeps_full_text(qapp):
+    from PyQt5.QtWidgets import QLabel
+    from ui.industrial_theme import DialogTitleBar
+
+    box = MessageBox()
+    box.setWindowTitle("导入配置")
+    box.setIcon(QMessageBox.Warning)
+    box.setText("缺少已加载的外部音频路径，已切换为自定义激励。")
+    box.setStandardButtons(QMessageBox.Ok)
+    box._sync_buttons_style_and_text()
+    try:
+        box.adjustSize()
+        box.layout().activate()
+        header = box.layout().menuBar()
+        assert isinstance(header, DialogTitleBar)
+        assert header.title.text() == box.windowTitle()
+        label = box.findChild(QLabel, "qt_msgbox_label")
+        assert label.y() > header.geometry().bottom()
+        assert label.wordWrap() or label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+        box.button(QMessageBox.Ok).click()
+        assert box.result() == QMessageBox.Ok
+    finally:
+        box.close()
+
+
 def test_message_box_sync_localizes_yes_no_buttons(qapp):
     message_box = MessageBox()
     message_box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)

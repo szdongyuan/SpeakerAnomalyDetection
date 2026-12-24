@@ -24,6 +24,35 @@ def bandlimited_values(y, positions):
     return np.sum(np.asarray(y)[np.clip(indices, 0, len(y) - 1)] * weights, axis=1)
 
 
+class WaveformLevelAxis(pg.AxisItem):
+    """Label a bipolar, linear waveform in peak dBFS (full scale = ±1)."""
+
+    def __init__(self):
+        super().__init__("left")
+        self.enableAutoSIPrefix(False)
+
+    def tickStrings(self, values, scale, spacing):
+        # Keep signed sample positions for rendering, selection and export.
+        # The same distance above or below the centre has the same level.
+        if not len(values):
+            return []
+        if self.logMode:
+            return [f"{20 * value:.2f}" for value in values]
+
+        peak = max(abs(value) for value in values)
+        digits = 1
+        if spacing > 0 and peak > spacing:
+            digits = min(6, max(1, int(np.log10(peak / spacing))))
+        labels = []
+        for value in values:
+            if abs(value) <= abs(spacing) * 1e-10:
+                labels.append("−∞")
+                continue
+            level = round(20 * np.log10(abs(value)), digits)
+            labels.append(f"{level:.{digits}f}" if level else "0")
+        return labels
+
+
 class AdaptiveWaveformItem(pg.PlotDataItem):
     """Keep original data for bounds/export and smooth only sparse visible samples.
 

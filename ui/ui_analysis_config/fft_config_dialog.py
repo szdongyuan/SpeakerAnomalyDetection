@@ -5,7 +5,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import (
     QFileDialog,
-    QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QToolButton,
     QVBoxLayout,
@@ -25,7 +25,6 @@ from ui.custom_ui_widget.widgets import (
     CheckBox,
     ComboBox,
     DoubleSpinBox,
-    GroupBox,
     Label,
     LineEdit,
     MessageBox,
@@ -63,7 +62,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
 
     def init_ui(self):
         self.setWindowTitle(translate("FFT 分析配置"))
-        self.apply_semantic_dialog_size()
+        self.apply_semantic_dialog_size(width=940)
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
             restore_callback=self.on_restore_default_btn_clicked,
@@ -81,38 +80,34 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
             self.add_semantic_section("input", widget=self.channel_selector)
 
         compute_widget = QWidget(self)
-        compute_layout = QVBoxLayout(compute_widget)
+        compute_layout = QGridLayout(compute_widget)
         compute_layout.setContentsMargins(0, 0, 0, 0)
-        compute_layout.setSpacing(12)
-
-        fft_group = GroupBox(translate("FFT 参数"))
-        fft_layout = QFormLayout(fft_group)
-        fft_layout.setContentsMargins(8, 12, 8, 8)
-        fft_layout.setHorizontalSpacing(12)
-        fft_layout.setVerticalSpacing(8)
-        fft_layout.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        fft_layout.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        fft_layout.setRowWrapPolicy(QFormLayout.DontWrapRows)
+        compute_layout.setHorizontalSpacing(16)
+        compute_layout.setVerticalSpacing(10)
+        compute_layout.setColumnStretch(1, 1)
+        compute_layout.setColumnStretch(3, 1)
 
         self.fft_size_box = ComboBox()
         self.fft_size_box.setEditable(True)
         self.fft_size_box.lineEdit().setFont(self.fft_size_box.font())
         self.fft_size_box.addItems([str(value) for value in self.FFT_PRESETS])
         self.fft_size_box.setCurrentText(str(int(self.load_config.get("n_fft", 4096))))
-        fft_layout.addRow(Label(translate("FFT 点数:")), self.fft_size_box)
+        compute_layout.addWidget(Label(translate("FFT 点数:")), 0, 0)
+        compute_layout.addWidget(self.fft_size_box, 0, 1)
 
         self.window_combo = ComboBox()
         self.window_combo.addItems(self.WINDOWS)
         self.window_combo.setCurrentText(str(self.load_config.get("window", "hann")))
-        fft_layout.addRow(Label(translate("窗函数:")), self.window_combo)
+        compute_layout.addWidget(Label(translate("窗函数:")), 0, 2)
+        compute_layout.addWidget(self.window_combo, 0, 3)
 
         self.overlap_spin = DoubleSpinBox()
         self.overlap_spin.setRange(0, MAX_OVERLAP_RATIO * 100.0)
         self.overlap_spin.setDecimals(0)
         self.overlap_spin.setSuffix(" %")
         self.overlap_spin.setValue(float(self.load_config.get("overlap_ratio", 0.5)) * 100.0)
-        fft_layout.addRow(Label(translate("重叠率:")), self.overlap_spin)
-        compute_layout.addWidget(fft_group)
+        compute_layout.addWidget(Label(translate("重叠率:")), 1, 0)
+        compute_layout.addWidget(self.overlap_spin, 1, 1)
 
         self.weighting_selector = WeightingSelectorWidget(
             self.load_config,
@@ -120,7 +115,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
             default="Z",
             parent=self,
         )
-        compute_layout.addWidget(self.weighting_selector)
+        compute_layout.addWidget(self.weighting_selector, 1, 2, 1, 2)
         self.add_semantic_section("compute", widget=compute_widget)
 
         self.spectrum_display_widget = QWidget(self)

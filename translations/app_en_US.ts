@@ -1373,5 +1373,67 @@ Restart now to apply the change?</translation></message>
     <message><source>主曲线颜色</source><translation>Main Curve Color</translation></message>
     <message><source>上限颜色</source><translation>Upper Limit Color</translation></message>
     <message><source>下限颜色</source><translation>Lower Limit Color</translation></message>
+    <message><source>输入设备</source><translation>Input</translation></message>
+    <message><source>输出设备</source><translation>Output</translation></message>
+    <message><source>峰值检测</source><translation>Peak Detection</translation></message>
+    <message><source>高级模式</source><translation>Advanced mode</translation></message>
+    <message><source>时域波形</source><translation>Waveform</translation></message>
+    <message><source>FFT 频谱</source><translation>FFT spectrum</translation></message>
+    <message><source>等待检测</source><translation>Ready</translation></message>
+    <message><source>移除所选</source><translation>Remove selected</translation></message>
+    <message><source>清空队列</source><translation>Clear queue</translation></message>
+    <message><source>将移除采集设置和所有分析项目，共 {0} 项。确定清空队列吗？</source><translation>This removes the acquisition settings and all analyses ({0} items). Clear the queue?</translation></message>
+    <message><source>置顶</source><translation>Move to top</translation></message>
+    <message><source>置底</source><translation>Move to bottom</translation></message>
+    <message><source>上移</source><translation>Move up</translation></message>
+    <message><source>下移</source><translation>Move down</translation></message>
+    <message><source>型号</source><translation>Model</translation></message>
+    <message><source>本次判定</source><translation>Result</translation></message>
+    <message><source>工作模式</source><translation>Mode</translation></message>
+    <message><source>手动标记</source><translation>Manual label</translation></message>
+    <message><source>配置</source><translation>Config</translation></message>
+    <message><source>录制日期</source><translation>Recorded</translation></message>
+    <message><source>合格率</source><translation>Yield</translation></message>
+    <message><source>总数</source><translation>Total</translation></message>
+    <message><source>OK 数</source><translation>OK</translation></message>
+    <message><source>NG 数</source><translation>NG</translation></message>
+    <message><source>撤销修改</source><translation>Revert Changes</translation></message>
+    <message><source>最小化</source><translation>Minimize</translation></message>
+    <message><source>分析配置</source><translation>Analysis Settings</translation></message>
+    <message><source>账号</source><translation>Account</translation></message>
+    <message><source>权限</source><translation>Role</translation></message>
+    <message><source>密码</source><translation>Password</translation></message>
+    <message><source>请检查权限、账号和密码。</source><translation>Check your role, account and password.</translation></message>
+    <message><source>试播失败</source><translation>Preview failed</translation></message>
+    <message><source>正在试播</source><translation>Playing preview</translation></message>
+    <message><source>停止试播</source><translation>Stop preview</translation></message>
+    <message><source>仅试播使用 Windows 采样率转换</source><translation>Windows sample rate conversion is active for this preview only.</translation></message>
+    <message><source>没有可试播的激励信号。</source><translation>No stimulus is available to preview.</translation></message>
+    <message><source>请在硬件管理中检查输出设备和采样率。</source><translation>Check the output device and sample rate in Hardware Management.</translation></message>
+    <message><source>时长与重复</source><translation>Duration and repetitions</translation></message>
+    <message><source>无法以 {0} Hz 进行 WASAPI 独占采集。请关闭占用设备的程序，或将 Windows 设备格式设为 {0} Hz。未启用重采样。</source><translation>WASAPI exclusive capture at {0} Hz failed. Close apps using the device or set the Windows device format to {0} Hz. Resampling is disabled.</translation></message>
+    <message><source>开始测试</source><translation>Start Test</translation></message>
+    <message><source>重新测试</source><translation>Retest</translation></message>
+    <message><source>测试中</source><translation>Testing</translation></message>
+    <message><source>测试失败: {0}</source><translation>Test failed: {0}</translation></message>
+    <message><source>请先进行测试</source><translation>Run a test first.</translation></message>
+    <message><source>测试初始化失败: {0}</source><translation>Test initialization failed: {0}</translation></message>
+    <message><source>测试启动失败: {0}</source><translation>Could not start the test: {0}</translation></message>
+    <message><source>最大化</source><translation>Maximize</translation></message>
+    <message><source>还原</source><translation>Restore</translation></message>
+    <message><source>移回主界面</source><translation>Dock in main window</translation></message>
+    <message><source>向右拆分</source><translation>Split right</translation></message>
+    <message><source>向下拆分</source><translation>Split down</translation></message>
+    <message><source>分离为浮窗</source><translation>Detach tab</translation></message>
+    <message><source>全部合并</source><translation>Merge all</translation></message>
+    <message><source>隐藏标签</source><translation>Hide tab</translation></message>
+    <message><source>测试结果</source><translation>Test results</translation></message>
+    <message><source>左右</source><translation>Side by side</translation></message>
+    <message><source>上下</source><translation>Stack vertically</translation></message>
+    <message><source>四格</source><translation>Four panes</translation></message>
+    <message><source>保存布局</source><translation>Save layout</translation></message>
+    <message><source>仅看 NG</source><translation>NG only</translation></message>
+    <message><source>结果导航</source><translation>Results</translation></message>
+    <message><source>已保存</source><translation>Saved</translation></message>
 </context>
 </TS>

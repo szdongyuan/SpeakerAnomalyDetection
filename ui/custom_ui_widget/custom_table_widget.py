@@ -79,9 +79,11 @@ from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QHeaderView
 
 from base.language_manager import translate
 from ui.custom_ui_widget.widgets import MessageBox, TableView, Label
+from ui.industrial_theme import EDITOR, panel, title_bar
 
 
 class DataManageDialog(QDialog):
+    editor_table = False
 
     def __init__(self):
         super(DataManageDialog, self).__init__()
@@ -99,6 +101,9 @@ class DataManageDialog(QDialog):
         self.resize(900, 350)
 
         self.data_view = DataView(row, column, editable_column)
+        if self.editor_table:
+            self._init_table_editor()
+            return
 
         layout = QVBoxLayout()
         layout.addLayout(self.top_layout)
@@ -108,6 +113,30 @@ class DataManageDialog(QDialog):
         layout.addLayout(self.bottom_layout)
 
         self.setLayout(layout)
+
+    def _init_table_editor(self):
+        self.setStyleSheet(EDITOR)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        title_bar(self, minimize=True, maximize=True)
+        body = QVBoxLayout()
+        body.setContentsMargins(16, 14, 16, 14)
+        body.setSpacing(10)
+        body.addLayout(self.top_layout)
+        body.addWidget(self.data_view, 1)
+        body.addWidget(self.select_data_num)
+        root.addLayout(body, 1)
+        self.bottom_layout.setContentsMargins(16, 10, 20, 10)
+        self.bottom_layout.setSpacing(10)
+        root.addWidget(panel(self.bottom_layout, bar=True))
+        self.data_view.setAlternatingRowColors(True)
+        self.data_view.setShowGrid(False)
+        self.data_view.verticalHeader().setMinimumSectionSize(38)
+        self.data_view.verticalHeader().setDefaultSectionSize(38)
+        self.horizontalHeader().setMinimumHeight(40)
+        self.horizontalHeader().setMinimumSectionSize(44)
+        self.horizontalHeader().setStretchLastSection(True)
 
     def set_select_data_num_text(self, text: str, list_num: tuple[int]):
         status_text = text % list_num

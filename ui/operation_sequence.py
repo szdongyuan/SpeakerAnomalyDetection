@@ -6,7 +6,7 @@ import copy
 from datetime import datetime
 
 from PyQt5.QtCore import Qt, QModelIndex, QSize
-from PyQt5.QtGui import QIcon, QStandardItemModel, QStandardItem
+from PyQt5.QtGui import QColor, QIcon, QStandardItemModel, QStandardItem
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QApplication, QFileDialog, QStyledItemDelegate
 from time import time
 
@@ -42,6 +42,7 @@ from consts.acoustic_analysis.common_consts import (
 )
 from consts.excel_export_consts import SAVE_ITEM_OUTPUTS_KEY
 from consts.running_consts import DEFAULT_DIR
+from ui.industrial_theme import EDITOR, panel, size_editor, title_bar
 from ui.acquisition_config_window import (
     RecordConfigWindow,
     PlayRecordConfigWindow,
@@ -49,7 +50,8 @@ from ui.acquisition_config_window import (
     ImportStimulusAudioConfigWindow,
 )
 
-from ui.custom_ui_widget.widgets import Menu, Label, CheckBox, ListView, TreeView, PushButton, Action, MessageBox
+from ui.custom_ui_widget.context_menu import ContextMenu, queue_icon
+from ui.custom_ui_widget.widgets import Label, CheckBox, ListView, TreeView, PushButton, MessageBox
 from ui.sequence.item_labels import ACQUISITION_LABELS, ANALYSIS_LABELS, analysis_display_name
 from ui.ui_analysis_config.ai_config_dialog import AIConfigWindow
 from ui.ui_analysis_config.fr_config_dialog import FrConfigWindow
@@ -236,54 +238,67 @@ class AnalysisModelSelect(QDialog):
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowTitle(translate("测试队列"))
 
+        self.setStyleSheet(EDITOR + """
+            TreeView, ListView { border: none; background: white; outline: none; }
+            TreeView::item, ListView::item { height: 38px; padding: 0 4px; }
+            TreeView::item:selected, ListView::item:selected {
+                background: #e8f1ff; color: #125bcf; border-radius: 5px;
+            }
+            TreeView::item:hover:!selected, ListView::item:hover:!selected { background: #f3f7fc; }
+            PushButton[move="true"] { border: none; padding: 0; }
+            PushButton[move="true"]:hover { background: #e8f1ff; }
+        """)
         self.current_config_label = Label()
-        self.current_config_label.setText(translate("当前配置："))
-        self.current_config_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        current_config_layout = QHBoxLayout()
-        current_config_layout.addWidget(self.current_config_label)
-        current_config_layout.addStretch()
-
-        analysis_list_layout = self.create_analysis_list_layout()
-        select_list_layout = self.create_select_list_layout()
-        btn_layout = self.create_btn_layout()
-        move_btn_layout = self.move_item_btn_layout()
-
-        add_analysis_btn = PushButton()
-        add_analysis_btn.setObjectName("AddAnalysisBtn")
-        add_analysis_btn.setDisabled(True)
-        add_analysis_btn.setToolTip(translate("添加分析"))
-        add_analysis_btn.setIcon(QIcon(":/ui/icon/right_arrow.png"))
-        # add_analysis_btn.setFixedSize(50, 50)
-        add_analysis_btn.setIconSize(QSize(40, 40))
-        add_analysis_btn.clicked.connect(self.add_analysis_btn_clicked)
-
-        analysis_layout = QHBoxLayout()
-        analysis_layout.addLayout(analysis_list_layout)
-        analysis_layout.addWidget(add_analysis_btn)
-        analysis_layout.addLayout(select_list_layout)
-        analysis_layout.addLayout(move_btn_layout)
-
-        layout = QVBoxLayout()
-        layout.addLayout(current_config_layout)
-        layout.addLayout(analysis_layout)
-        layout.addLayout(btn_layout)
-
-        self.setLayout(layout)
-
+        self.current_config_label.setTextFormat(Qt.PlainText)
         self._update_current_config_label()
-        window_width = ui_style_const.scale_size_px(880 if english_active() else 740)
-        window_height = ui_style_const.scale_size_px(540)
-        self.resize(window_width, window_height)
+        source = self.create_analysis_list_layout()
+        target = self.create_select_list_layout()
+        target.addLayout(self.move_item_btn_layout())
+        for column in (source, target):
+            column.setContentsMargins(14, 12, 14, 12)
+            column.setSpacing(8)
+        self.add_button = PushButton("→")
+        self.add_button.setObjectName("AddAnalysisBtn")
+        self.add_button.setProperty("primary", True)
+        self.add_button.setToolTip(translate("添加分析"))
+        self.add_button.setFixedWidth(48)
+        self.add_button.clicked.connect(self.add_analysis_btn_clicked)
+        self.analysis_list.expandAll()
+        self.analysis_list.selectionModel().currentChanged.connect(self._sync_actions)
+        self.select_list.selectionModel().currentChanged.connect(self._sync_actions)
+        model = self.select_list.model()
+        model.rowsInserted.connect(self._sync_actions)
+        model.rowsRemoved.connect(self._sync_actions)
+        model.modelReset.connect(self._sync_actions)
+        self._sync_actions()
+        columns = QHBoxLayout()
+        columns.setContentsMargins(14, 14, 14, 14)
+        columns.addWidget(panel(source), 1)
+        columns.addWidget(self.add_button)
+        columns.addWidget(panel(target), 1)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        title_bar(self, self.current_config_label)
+        root.addLayout(columns, 1)
+        root.addWidget(panel(self.create_btn_layout(), bar=True))
+        size_editor(self, 1140 if english_active() else 1080)
+
+    def _sync_actions(self, *_):
+        index = self.select_list.currentIndex()
+        count = self.select_list.model().rowCount()
+        self.remove_button.setEnabled(index.isValid())
+        self.clear_button.setEnabled(count > 0)
+        self.sequence_count.setText(str(count))
+        for pos, button in enumerate(self.move_buttons):
+            button.setEnabled(index.row() > 1 if pos < 2 else 0 < index.row() < count - 1)
+        self.add_button.setEnabled(self.analysis_list.currentIndex().parent().isValid())
 
     def add_analysis_btn_clicked(self):
-        if self.analysis_list.currentIndex().row() != -1:
-            index = self.analysis_list.currentIndex()
-            if not index.parent().isValid():
-                MessageBox.information(self, translate("提示"), translate("请选择要添加的子项"))
-                return
-            text = index.data(Qt.UserRole)
-            self.select_list.set_new_analysis_config(text)
-            self.select_list.data_struct.add_stft_or_fft_count(text)
+        index = self.analysis_list.currentIndex()
+        if index.parent().isValid() and self.select_list.add_item(index.data(Qt.UserRole)):
+            model = self.select_list.model()
+            self.select_list.setCurrentIndex(model.index(model.rowCount() - 1, 0))
 
     def drag_drop_function(self):
         self.analysis_list.setDragEnabled(True)
@@ -299,20 +314,10 @@ class AnalysisModelSelect(QDialog):
         self.select_list.setMovement(ListView.Snap)
         self.select_list.setFlow(ListView.TopToBottom)
 
-    def up_btn_clicked(self):
-        self.select_list.itemmove("up")
-
-    def down_btn_clicked(self):
-        self.select_list.itemmove("down")
-
-    def top_btn_clicked(self):
-        self.select_list.itemmove("top")
-
-    def bottom_btn_clicked(self):
-        self.select_list.itemmove("bottom")
-
     def create_analysis_list_layout(self):
         analysis_label = Label(translate("测试项目"), heading=True)
+        analysis_label.setProperty("heading", True)
+        analysis_label.setMinimumHeight(34)
 
         self.analysis_model = AnalysisModel()
         sound_item = QStandardItem(translate("音频设置"))
@@ -340,53 +345,53 @@ class AnalysisModelSelect(QDialog):
         return layout
 
     def move_item_btn_layout(self):
-        up_btn = PushButton()
-        down_btn = PushButton()
-        top_btn = PushButton()
-        bottom_btn = PushButton()
-        icon_size = ui_style_const.scale_size_px(20)
-
-        up_btn.setIcon(QIcon(":/ui/icon/up.png"))
-        up_btn.setIconSize(QSize(icon_size, icon_size))
-        down_btn.setIcon(QIcon(":/ui/icon/down.png"))
-        down_btn.setIconSize(QSize(icon_size, icon_size))
-        top_btn.setIcon(QIcon(":/ui/icon/top.png"))
-        top_btn.setIconSize(QSize(icon_size, icon_size))
-        bottom_btn.setIcon(QIcon(":/ui/icon/bottom.png"))
-        bottom_btn.setIconSize(QSize(icon_size, icon_size))
-
-        up_btn.clicked.connect(self.up_btn_clicked)
-        down_btn.clicked.connect(self.down_btn_clicked)
-        top_btn.clicked.connect(self.top_btn_clicked)
-        bottom_btn.clicked.connect(self.bottom_btn_clicked)
-
-        clear_btn = PushButton()
-        clear_btn.setToolTip(translate("清空"))
-        clear_btn.setIcon(QIcon(":/ui/icon/clear_icon.png"))
-        clear_icon_size = ui_style_const.scale_size_px(26)
-        clear_btn.setIconSize(QSize(clear_icon_size, clear_icon_size))
-        clear_btn.clicked.connect(self.select_list.clear_option_list)
-
-        layout = QVBoxLayout()
-        layout.addWidget(top_btn)
-        layout.addWidget(up_btn)
-        layout.addWidget(down_btn)
-        layout.addWidget(bottom_btn)
+        layout = QHBoxLayout()
+        layout.setSpacing(4)
+        self.move_buttons = []
+        actions = (
+            ("top", "top", translate("置顶")),
+            ("up", "up", translate("上移")),
+            ("down", "down", translate("下移")),
+            ("bottom", "bottom", translate("置底")),
+        )
+        for action, icon, text in actions:
+            button = PushButton()
+            button.setProperty("move", True)
+            button.setToolTip(text)
+            button.setAccessibleName(text)
+            button.setIcon(QIcon(f":/ui/icon/{icon}.png"))
+            button.setFixedWidth(32)
+            button.clicked.connect(lambda checked, step=action: self._move_current(step))
+            self.move_buttons.append(button)
+            layout.addWidget(button)
+        self.remove_button = PushButton(translate("移除所选"))
+        self.remove_button.setAutoDefault(False)
+        self.remove_button.clicked.connect(lambda: self.select_list.delete_item(self.select_list.currentIndex()))
+        layout.addWidget(self.remove_button)
         layout.addStretch()
-        layout.addWidget(clear_btn)
-        layout.setContentsMargins(0, 30, 0, 0)
-
+        self.clear_button = PushButton(translate("清空队列"))
+        self.clear_button.setAutoDefault(False)
+        self.clear_button.setProperty("danger", True)
+        self.clear_button.clicked.connect(self.select_list.confirm_clear)
+        layout.addWidget(self.clear_button)
         return layout
+
+    def _move_current(self, step):
+        self.select_list.index_num = self.select_list.currentIndex().row()
+        self.select_list.itemmove(step)
+        self._sync_actions()
 
     def create_select_list_layout(self):
         select_analysis_label = Label(translate("测试序列"), heading=True)
         self.auto_analysis_box = CheckBox(translate("自动分析"))
         if self.select_list.config:
             self.auto_analysis_box.setChecked(self.select_list.config[0].auto_analysis)
-        self.auto_analysis_box.setLayoutDirection(Qt.RightToLeft)
+        select_analysis_label.setProperty("heading", True)
+        self.sequence_count = Label()
 
         analysis_title_layout = QHBoxLayout()
         analysis_title_layout.addWidget(select_analysis_label)
+        analysis_title_layout.addWidget(self.sequence_count)
         analysis_title_layout.addStretch()
         analysis_title_layout.addWidget(self.auto_analysis_box)
 
@@ -410,6 +415,7 @@ class AnalysisModelSelect(QDialog):
         save_btn = PushButton(translate("另存为"))
         save_btn.clicked.connect(self.save_btn_clicked)
         ok_btn = PushButton(translate("保存"))
+        ok_btn.setProperty("primary", True)
         ok_btn.clicked.connect(self.ok_btn_clicked)
         ok_btn.setDefault(True)
         load_btn.setMinimumWidth(100)
@@ -423,7 +429,8 @@ class AnalysisModelSelect(QDialog):
         layout.addWidget(load_btn)
         layout.addWidget(save_btn)
         layout.addWidget(ok_btn)
-        layout.setSpacing(20)
+        layout.setSpacing(10)
+        layout.setContentsMargins(16, 11, 16, 11)
 
         return layout
 
@@ -887,6 +894,17 @@ class _SequenceItemDelegate(QStyledItemDelegate):
     def initStyleOption(self, option, index):
         super().initStyleOption(option, index)
         option.text = self._display_name(index)
+        option.decorationSize = QSize(36, 22)
+
+    def paint(self, painter, option, index):
+        # Use the existing blank icon gutter without changing editable item names.
+        super().paint(painter, option, index)
+        painter.save()
+        gutter = option.rect.adjusted(2, 0, 0, 0)
+        gutter.setWidth(30)
+        painter.setPen(QColor("#627895"))
+        painter.drawText(gutter, Qt.AlignCenter, str(index.row() + 1))
+        painter.restore()
 
     def setEditorData(self, editor, index):
         editor.setText(self._display_name(index))
@@ -922,7 +940,6 @@ class OptionList(ListView):
         self.is_edit_item = True
         self.index_num = None
         self.config = list()
-        self.drop_is_accept = True
         self.signal_len = 0
         self.config_path = using_config_path
         self.load_model_config(using_config_path)
@@ -947,7 +964,7 @@ class OptionList(ListView):
         return out
 
     def itemmove(self, index):
-        if self.index_num is None or not index:
+        if not index or self.index_num is None or not 0 < self.index_num < self.model().rowCount():
             return
         item_index = self.model().index(self.index_num, 0)
         new_item = self.model().itemFromIndex(item_index).clone()
@@ -1003,21 +1020,19 @@ class OptionList(ListView):
     def show_context_menu(self, pos):
         index = self.indexAt(pos)
         if index.isValid():
-            menu = Menu(self)
-            open_action = Action(translate("打开"), self)
+            menu = ContextMenu()
+            open_action = menu.addAction(queue_icon("open"), translate("打开"))
             open_action.triggered.connect(lambda: self.show_dialog(index.data()))
-            delete_action = Action(translate("删除"), self)
-            delete_action.triggered.connect(lambda: self.delete_item(index))
-            rename_action = Action(translate("重命名"), self)
+            rename_action = menu.addAction(queue_icon("rename"), translate("重命名"))
             rename_action.triggered.connect(lambda: self.rename_item(index))
-
             self.old_name = index.data()
             self.disabled_rename_action(index, rename_action)
 
-            menu.addAction(open_action)
-            menu.addAction(delete_action)
-            menu.addAction(rename_action)
-            menu.exec_(self.mapToGlobal(pos))
+            menu.addSeparator()
+            delete_text = translate("清空队列") if index.row() == 0 else translate("删除")
+            delete_action = menu.addAction(queue_icon("delete"), delete_text)
+            delete_action.triggered.connect(lambda: self.delete_item(index))
+            menu.exec_(self.viewport().mapToGlobal(pos))
 
     def disabled_rename_action(self, index, action):
         if index.row() == 0:
@@ -1175,11 +1190,11 @@ class OptionList(ListView):
                 )
 
     def clear_option_list(self):
+        self.index_num = self.row_num = None
         self.config = list()
         self.data_struct.clear_fft_and_stft_flag()
         self.model().clear()
         self.sound_item_type = None
-        self.drop_is_accept = True
 
     def load_model_config(self, config_path):
         if not config_path or not isinstance(config_path, (str, bytes, os.PathLike)):
@@ -1216,10 +1231,25 @@ class OptionList(ListView):
         else:
             self.config[0].analysis_list[class_name] = config_data
 
-    def delete_item(self, index):
-        if index.data().lstrip() == self.sound_item_type:
-            self.clear_option_list()
+    def confirm_clear(self):
+        count = self.model().rowCount()
+        if not count:
             return
+        reply = MessageBox.question(
+            self, translate("清空队列"),
+            translate("将移除采集设置和所有分析项目，共 {0} 项。确定清空队列吗？").format(count),
+            MessageBox.Yes | MessageBox.No, MessageBox.No,
+        )
+        if reply == MessageBox.Yes:
+            self.clear_option_list()
+
+    def delete_item(self, index):
+        if not index.isValid():
+            return
+        if index.row() == 0:
+            self.confirm_clear()
+            return
+        self.row_num = None
         self.config[0].display_sequence.remove(index.data())
         self.data_struct.minus_stft_or_fft_count(self.config[0].analysis_list[index.data()]["type"])
         self.delete_item_config(index.data())
@@ -1378,7 +1408,7 @@ class OptionList(ListView):
             self.start_item_name = new_item.text()
             self.index_num = self.start_row_number
             self.darpflag = False
-        if self.row_num == row_number & row_number != -1:
+        if index.isValid() and self.row_num == row_number:
             name_str = self.model().itemFromIndex(index).text()
             self.show_dialog(name_str)
             self.row_num = None
@@ -1387,25 +1417,7 @@ class OptionList(ListView):
         e.accept()
 
     def dragenterevent(self, event):
-        if event.mimeData().hasText():
-            text = event.mimeData().text()
-            if text in ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]:
-                if self.sound_item_type:
-                    self.drop_is_accept = False
-            elif self.sound_item_type in ["录制音频", "导入音频"]:
-                if text in [
-                    "声压级-频率 (SPLF) ",
-                    "频响 (FR) ",
-                    "谐波失真 (HD) ",
-                    "高阶谐波失真 (RB) ",
-                    "感知失真 (PRB) ",
-                ]:
-                    self.drop_is_accept = False
-            elif not self.sound_item_type:
-                self.drop_is_accept = False
-            event.accept()
-        else:
-            event.ignore()
+        self.dragmoveevent(event)
 
     def dragmoveevent(self, event):
         if event.mimeData().hasText():
@@ -1414,32 +1426,38 @@ class OptionList(ListView):
             event.ignore()
 
     def dropevent(self, event):
-        if event.mimeData().hasText():
-            text = event.mimeData().text().lstrip()
-            if self.drop_is_accept is False:
-                if text in ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]:
-                    MessageBox.warning(self, translate("警告"), translate("已选择测试模式"))
-                elif not self.config:
-                    MessageBox.warning(self, translate("警告"), translate("请选择测试模式"))
-                elif text in [
-                    "声压级-频率 (SPLF) ",
-                    "频响 (FR) ",
-                    "谐波失真 (HD) ",
-                    "高阶谐波失真 (RB) ",
-                    "感知失真 (PRB) ",
-                ]:
-                    MessageBox.warning(self, translate("警告"), translate("当前模式不支持此功能"))
-                self.drop_is_accept = True
-                return
-            elif text in ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]:
-                self.set_sound_item(text)
-                self.sound_item_type = text
-            else:
-                self.set_new_analysis_config(text)
-                self.data_struct.add_stft_or_fft_count(text)
+        if event.mimeData().hasText() and self.add_item(event.mimeData().text().lstrip()):
             event.accept()
         else:
             event.ignore()
+
+    def add_item(self, text):
+        """Apply the same acquisition and analysis constraints to drops and clicks."""
+        if text in ACQUISITION_LABELS:
+            if self.config:
+                MessageBox.warning(self, translate("警告"), translate("已选择测试模式"))
+                return False
+            self.set_sound_item(text)
+            if not self.config:
+                return False
+            self.sound_item_type = text
+            return True
+        if text not in ANALYSIS_LABELS.values():
+            return False
+        if not self.config:
+            MessageBox.warning(self, translate("警告"), translate("请选择测试模式"))
+            return False
+        if self.sound_item_type in ("录制音频", "导入音频") and text in (
+            ANALYSIS_LABELS[key] for key in ("SPLF", "FR", "HD", "RB", "PRB")
+        ):
+            MessageBox.warning(self, translate("警告"), translate("当前模式不支持此功能"))
+            return False
+        count = self.model().rowCount()
+        self.set_new_analysis_config(text)
+        if self.model().rowCount() == count:
+            return False
+        self.data_struct.add_stft_or_fft_count(text)
+        return True
 
     def set_sound_item(self, item_text):
         list_item = QStandardItem(item_text)

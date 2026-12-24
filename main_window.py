@@ -2,10 +2,10 @@ import sys
 import os
 from time import sleep
 
-from PyQt5.QtCore import Qt, QPoint, QTimer, QUrl
-from PyQt5.QtGui import QIcon, QPixmap, QDesktopServices
+from PyQt5.QtCore import Qt, QPoint, QTimer, QUrl, QDateTime
+from PyQt5.QtGui import QPixmap, QDesktopServices
 from PyQt5.QtWidgets import QApplication, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
-from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QDialog
+from PyQt5.QtWidgets import QSpacerItem, QSizePolicy, QDialog
 
 from base.language_manager import RESTART_EXIT_CODE, translate
 from base.log_manager import LogManager
@@ -13,7 +13,8 @@ from base.db_manager import DataSave, ensure_system_database_ready
 from base.sound_device_manager import SoundDeviceManager
 from consts.model_consts import SYSTEM_DATABASE_PATH
 from consts.running_consts import APP_DISPLAY_NAME
-from ui.custom_ui_widget.widgets import PushButton, MenuBar, Label, Action, MessageBox
+from ui.custom_ui_widget.widgets import MenuBar, Label, Action, MessageBox
+from ui.industrial_theme import SHELL, WindowControl
 from ui.ai_window import AiWindow
 from ui.archive_audio_data_dialog import ArchiveAudioDataDialog
 from ui.calibration_window import CalibrationWindow
@@ -97,14 +98,13 @@ class MainWindow(QMainWindow):
         # initialize the window layout
         self.init_sequence_widget()
         self._apply_startup_audio_devices_to_sequence()
-        self.sequence_window.close()
         self.on_access_lvl_changed()
         self.show_statusbar_layout()
+        if not self.on_login_window_init():
+            return
         self.showMaximized()
-        login_succeeded = self.on_login_window_init()
-        if login_succeeded:
-            self._schedule_startup_device_recovery_if_needed()
         self.sequence_window.refresh_channel_windows()
+        self._schedule_startup_device_recovery_if_needed()
 
     def set_title(self):
         # hide the window title bar and reset the window title bar
@@ -118,18 +118,28 @@ class MainWindow(QMainWindow):
         icon_label.setFixedSize(25, 25)
         icon_label.setScaledContents(True)
         current_version = self.get_current_version()
-        title_label = Label(f"{translate(APP_DISPLAY_NAME)} -{current_version} beta", heading=True)
+        title_label = Label(translate(APP_DISPLAY_NAME), heading=True)
+        title_label.setToolTip(f"{current_version} beta")
+        title_label.setObjectName("AppTitle")
+        self.user_label = Label()
+        self.user_label.setTextFormat(Qt.PlainText)
+        self.user_label.setObjectName("SessionUser")
+        self.user_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         h_spacer = QSpacerItem(10, 10, QSizePolicy.Expanding, QSizePolicy.Minimum)
         title_layout.addWidget(icon_label)
         title_layout.addWidget(title_label)
+        title_layout.addSpacing(20)
+        title_layout.addWidget(self.menu_bar)
         title_layout.addItem(h_spacer)
+        title_layout.addWidget(self.user_label, 1, Qt.AlignRight | Qt.AlignVCenter)
+        title_layout.addSpacing(16)
         title_layout.addLayout(title_btn_layout)
-        self.setMinimumSize(1030, 760)
-        title_layout.setContentsMargins(10, 3, 15, 0)
-        self.get_current_version()
+        self.setMinimumSize(1030, 620)
+        title_layout.setContentsMargins(16, 6, 12, 6)
 
         title_widget = QWidget()
         title_widget.setObjectName("TitleWidget")
+        title_widget.setMinimumHeight(52)
         title_widget.setLayout(title_layout)
         return title_widget
 
@@ -145,15 +155,13 @@ class MainWindow(QMainWindow):
 
     def set_title_btn(self):
         # create three button, include minimize, switch size and close
-        self.min_btn = PushButton()
-        self.min_btn.setIcon(QIcon(":/ui/icon/minus.png"))
+        self.min_btn = WindowControl("minimize")
         self.min_btn.clicked.connect(self.showMinimized)
         self.max_flag = True
-        self.max_btn = PushButton()
-        self.max_btn.setIcon(QIcon(":/ui/icon/restore.png"))
+        self.max_btn = WindowControl("maximize")
+        self.max_btn.set_maximized(self.max_flag)
         self.max_btn.clicked.connect(self.show_window_size)
-        self.close_btn = PushButton()
-        self.close_btn.setIcon(QIcon(":/ui/icon/fork.png"))
+        self.close_btn = WindowControl("close")
         self.close_btn.clicked.connect(self.close)
 
         self.max_btn.setMouseTracking(True)
@@ -164,21 +172,21 @@ class MainWindow(QMainWindow):
         title_btn_layout.addWidget(self.min_btn)
         title_btn_layout.addWidget(self.max_btn)
         title_btn_layout.addWidget(self.close_btn)
-        title_btn_layout.setSpacing(20)
+        title_btn_layout.setSpacing(4)
 
         return title_btn_layout
 
     def show_window_size(self):
         # change the window size, and update the mouse tracking
         if self.max_flag:
-            self.max_btn.setIcon(QIcon(":/ui/icon/maximize.png"))
+            self.max_btn.set_maximized(False)
             self.showNormal()
             self.sequence_window.setMouseTracking(True)
             self.setMouseTracking(True)
             self.statusBar().setMouseTracking(True)
             self.max_flag = False
         else:
-            self.max_btn.setIcon(QIcon(":/ui/icon/restore.png"))
+            self.max_btn.set_maximized(True)
             self.showMaximized()
             self.max_flag = True
             self.sequence_window.setMouseTracking(False)
@@ -191,13 +199,11 @@ class MainWindow(QMainWindow):
         main_window.setObjectName("MainWindow")
         layout = QVBoxLayout()
         self.sequence_window = SequenceWindow()
-        menu_bar = self.init_menu()
-        title_widget = self.set_title()
-        layout.addWidget(title_widget)
-        layout.addWidget(menu_bar)
-        layout.addSpacing(1)
-        layout.addWidget(self.sequence_window)
-        layout.setAlignment(Qt.AlignTop)
+        self.menu_bar = self.init_menu()
+        self.menu_bar.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        layout.addWidget(self.set_title())
+        layout.addWidget(self.sequence_window, 1)
+        self.setStyleSheet(SHELL)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         main_window.setLayout(layout)
@@ -380,17 +386,27 @@ class MainWindow(QMainWindow):
 
     def show_statusbar_layout(self):
         # create status bar, show the user data and device data, and close drag status bar modify window size
-        self.user_label = Label()
-        self.user_label.setAlignment(Qt.AlignLeft)
+        self.device_label = Label()
+        self.device_label.setTextFormat(Qt.PlainText)
+        self.device_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.clock_label = Label()
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self._update_clock)
+        self._update_clock()
+        self.clock_timer.start(1000)
         self.tray_popup_button = TrayPopupButton()
         self.update_statusbar()
 
         statusbar = QStatusBar()
         statusbar.setObjectName("StatusBar")
         statusbar.setSizeGripEnabled(False)
-        statusbar.addWidget(self.user_label)
+        statusbar.addWidget(self.device_label, 1)
+        statusbar.addPermanentWidget(self.clock_label)
         statusbar.addPermanentWidget(self.tray_popup_button)
         self.setStatusBar(statusbar)
+
+    def _update_clock(self):
+        self.clock_label.setText(QDateTime.currentDateTime().toString("yyyy-MM-dd  HH:mm:ss"))
 
     def update_statusbar(self):
         # update the status bar data
@@ -398,8 +414,15 @@ class MainWindow(QMainWindow):
         speaker_name = self.speaker["name"] if self.speaker else translate("无可用输出设备")
         self.tray_popup_button.set_in_device(mic_name)
         self.tray_popup_button.set_out_device(speaker_name)
+        rate = self.mic.get("samplerate") if self.mic else None
+        devices = f"{translate('输入设备')}  {mic_name}     |     {translate('输出设备')}  {speaker_name}"
+        if rate:
+            devices += f"     |     {rate} Hz"
+        self.device_label.setText(devices)
+        self.device_label.setToolTip(devices)
         self.user_label.setText(
             translate("当前用户：{name}  用户等级：{level}").format(name=self.user_name, level=self.access_lvl)
+            if self.access_lvl is not None else ""
         )
 
     def on_audio_manager_init(self):
@@ -750,6 +773,12 @@ class MainWindow(QMainWindow):
             SequenceWindow.tcp_server.stop()
             SequenceWindow.tcp_server = None
 
+        # Retire all detached panes before closing windows individually. Closing
+        # one result float normally docks it and rebuilds the remaining floats.
+        workspace = getattr(getattr(self, "sequence_window", None), "result_workspace", None)
+        if workspace is not None:
+            workspace.clear_results()
+
         # Close any other sub windows/dialogs that may still be open.
         self._close_all_subwindows()
 
@@ -895,5 +924,4 @@ class MainWindow(QMainWindow):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = MainWindow()
-    window.show()
-    sys.exit(app.exec())
+    sys.exit(app.exec() if window.isVisible() else 0)

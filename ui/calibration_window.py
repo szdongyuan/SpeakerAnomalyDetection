@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 )
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, size_editor, title_bar
 from base.audio_sample_rate import resolve_input_sample_rate
 from base.hardware_management import HardwareManagementError
 from base.input_calibration_preferences import load_input_calibration_mode, save_input_calibration_mode
@@ -70,9 +71,15 @@ class CalibrationWindow(QDialog):
         """
         self.setObjectName("CalibrationWindow")
         self.setWindowTitle(translate("校准窗口"))
-        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        self.setMinimumSize(500, 550)
-        self.setMaximumSize(600, 580)
+        self.setStyleSheet(EDITOR + """
+            TabWidget::pane { border: none; background: #f0f4fa; }
+            QTabBar::tab { font: 16px "Microsoft YaHei UI"; color: #435a78;
+                           padding: 8px 18px; background: transparent; }
+            QTabBar::tab:selected { color: #175fdd; border-bottom: 2px solid #175fdd; }
+            GroupBox { padding: 22px 4px 4px 4px; }
+            GroupBox::title { top: 4px; }
+        """)
+        self.setMinimumSize(570, 620)
         cal_wnd_layout = QVBoxLayout()
 
         self.input_calibration_flag = False
@@ -92,12 +99,14 @@ class CalibrationWindow(QDialog):
         cal_wnd_layout.addWidget(self.tabwidget)
         cal_wnd_layout.addLayout(btn_layout)
         self.setLayout(cal_wnd_layout)
+        title_bar(self).pressed.connect(self.input_cal_wnd._finish_manual_edit_from_background)
+        size_editor(self, 660, 696)
         self._sync_calibration_button_state()
 
     def mousePressEvent(self, event):
         if (event.button() == Qt.LeftButton
                 and self.tabwidget.currentWidget() is self.input_cal_wnd
-                and self.childAt(event.pos()) is None):
+                and self.childAt(event.pos()) in (None, self.layout().menuBar())):
             self.input_cal_wnd._finish_manual_edit_from_background()
         super().mousePressEvent(event)
 
@@ -121,16 +130,17 @@ class CalibrationWindow(QDialog):
         """
         btn_layout = QHBoxLayout()
         self.cal_btn = PushButton(translate(" 校  准 "))
+        self.cal_btn.setProperty("primary", True)
         self.cal_btn.clicked.connect(self.clicked_calibration_button)
         reset_btn = PushButton(translate(" 重  置 "))
         reset_btn.clicked.connect(self.clicked_reset_button)
         cancel_btn = PushButton(translate(" 退  出 "))
         cancel_btn.clicked.connect(self.clicked_close_button)
-        btn_layout.addWidget(self.cal_btn)
-        btn_layout.addStretch()
         btn_layout.addWidget(reset_btn)
         btn_layout.addStretch()
         btn_layout.addWidget(cancel_btn)
+        btn_layout.addWidget(self.cal_btn)
+        btn_layout.setContentsMargins(10, 0, 14, 4)
         return btn_layout
 
     def clicked_calibration_button(self):
@@ -250,7 +260,6 @@ class OutputCalibration(QWidget):
         to initialize the user interface and retrieve calibration parameters.
         """
         self.setMinimumSize(305, 373)
-        self.setMaximumSize(520, 500)
 
         calibration_param_box = self.create_calibration_param_box()
         output_box = self.create_output_voltage_box()
@@ -1290,7 +1299,6 @@ class InputCalibration(QWidget):
         It also initializes the UI layout and applies custom stylesheets to various widgets.
         """
         self.setMinimumSize(305, 373)
-        self.setMaximumSize(520, 500)
         self.standard_spl_flag = True
         self.recorded_flag = False
 

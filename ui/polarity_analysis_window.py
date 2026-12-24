@@ -13,6 +13,8 @@ from base.polarity_messages import STATUS_LABELS, reason_text
 from base.polarity_reference import load_reference
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import Label
+from ui.industrial_theme import style_result_axes, style_result_window
+from ui.result_readout import ResultReadout
 
 
 class PolarityAnalysisWindow(QWidget):
@@ -30,9 +32,12 @@ class PolarityAnalysisWindow(QWidget):
         layout.addWidget(self.status_label)
         self.plot = pg.PlotWidget()
         self.plot.setBackground("white")
+        ResultReadout.attach(self.plot, curve_index=1)
         self.plot.addLegend()
         self.plot.setLabel("bottom", translate("时间"), units="s")
         layout.addWidget(self.plot)
+        style_result_axes(self.plot)
+        style_result_window(self)
 
     def calculate_polarity(self):
         self.plot.clear()

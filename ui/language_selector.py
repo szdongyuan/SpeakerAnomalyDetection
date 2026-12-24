@@ -1,7 +1,7 @@
 """The main menu shows the preference for the next launch."""
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QActionGroup, QDialogButtonBox
+from PyQt5.QtWidgets import QActionGroup
 
 from base.language_manager import LANGUAGES, preferred_language, save_language, translate
 from consts.ui_style_const import scale_size_px
@@ -24,10 +24,6 @@ def _choose(parent, code, restart):
     prompt.setText(translate("已选择 {0}，重启软件后生效。\n是否立即重启？").format(LANGUAGES[code]))
     now = prompt.addButton(translate("立即重启"), MessageBox.AcceptRole)
     later = prompt.addButton(translate("稍后重启"), MessageBox.RejectRole)
-    # Move Later before Now without changing Qt's button roles or leading stretch.
-    row = prompt.findChild(QDialogButtonBox).layout()
-    row.removeWidget(later)
-    row.insertWidget(row.indexOf(now), later)
     prompt.setDefaultButton(later)
     prompt.setEscapeButton(later)
     prompt.exec_()

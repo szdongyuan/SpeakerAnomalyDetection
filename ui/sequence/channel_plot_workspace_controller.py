@@ -3,9 +3,9 @@ from __future__ import annotations
 from typing import Dict, Iterable, List, Optional
 
 from PyQt5.QtCore import QObject, QPoint
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QAction, QWidget
 
-from ui.custom_ui_widget.widgets import Action, Menu
+from ui.custom_ui_widget.context_menu import ContextMenu
 from ui.sequence.channel_plot_workspace_model import ChannelPlotWorkspaceModel
 
 
@@ -14,8 +14,8 @@ class ChannelPlotWorkspaceController(QObject):
         super().__init__(menu_parent)
         self._model = model
         self._menu_parent = menu_parent
-        self._menu: Optional[Menu] = None
-        self._channel_actions: Dict[int, Action] = {}
+        self._menu: Optional[ContextMenu] = None
+        self._channel_actions: Dict[int, QAction] = {}
         self._menu_sync_guard = False
 
         self._model.channels_reset.connect(self._rebuild_menu)
@@ -27,18 +27,18 @@ class ChannelPlotWorkspaceController(QObject):
     def set_menu_parent(self, menu_parent: QWidget) -> None:
         self._menu_parent = menu_parent
         if self._menu is not None:
-            self._menu.setParent(menu_parent)
+            self._menu.setParent(menu_parent, self._menu.windowFlags())
         self._rebuild_menu()
 
-    def menu(self) -> Menu:
+    def menu(self) -> ContextMenu:
         if self._menu is None:
-            self._menu = Menu(self._menu_parent)
+            self._menu = ContextMenu(self._menu_parent)
         return self._menu
 
-    def channel_actions(self) -> List[Action]:
+    def channel_actions(self) -> List[QAction]:
         return [self._channel_actions[channel_index] for channel_index in self._model.channel_indices()]
 
-    def action_for_channel(self, channel_index: int) -> Optional[Action]:
+    def action_for_channel(self, channel_index: int) -> Optional[QAction]:
         return self._channel_actions.get(int(channel_index))
 
     def show_context_menu(self, global_pos: QPoint) -> None:
@@ -69,20 +69,19 @@ class ChannelPlotWorkspaceController(QObject):
 
     def _rebuild_menu(self) -> None:
         if self._menu is None:
-            self._menu = Menu(self._menu_parent)
+            self._menu = ContextMenu(self._menu_parent)
         menu = self._menu
         menu.clear()
         self._channel_actions.clear()
 
         for channel_index in self._model.channel_indices():
-            action = Action(self._channel_text(channel_index), menu)
+            action = menu.addAction(self._channel_text(channel_index))
             action.setCheckable(True)
             action.toggled.connect(
                 lambda checked, current_channel=channel_index: self._on_channel_action_toggled(
                     current_channel, checked
                 )
             )
-            menu.addAction(action)
             self._channel_actions[channel_index] = action
 
         self._sync_all_actions()

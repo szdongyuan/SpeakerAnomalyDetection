@@ -7,9 +7,13 @@ from base.log_manager import LogManager
 from base.pre_processing.alignment_processing import AlignmentProcessing
 from base.save_data import save_audio_simple, save_audio_with_calibration_metadata
 from base.sound_device_manager import sd
+from base.wasapi import measurement_settings
 from base.wav_calibration_metadata import normalize_wav_calibration_metadata
 from consts import error_code
 from consts.audio_consts import normalize_float_bit_depth, bit_depth_to_dtype
+
+
+PA_INVALID_SAMPLE_RATE = -9997
 
 
 def alignment_reference_from_stimulus(stimulus_dict):
@@ -116,7 +120,7 @@ class SoundcardAudioProcessor(object):
                     f"outside integer range 1..{maximum}"
                 )
             selected = list(range(int(default_channels)))
-        return maximum, [int(channel) for channel in selected]
+        return maximum, [int(channel) for channel in selected], info
 
     @staticmethod
     def _sample_rate_values(params):
@@ -216,14 +220,14 @@ class SoundcardAudioProcessor(object):
         )
         device = self._playrec_device_selector(record_dict)
         input_index = device[0] if isinstance(device, tuple) else device
-        record_channels, selected_channels = self._resolve_blocking_input_channels(
+        record_channels, selected_channels, input_device = self._resolve_blocking_input_channels(
             input_index, record_dict.get("input_channels")
         )
-        if device is None:
-            rec_data = sd.playrec(prolong_data, samplerate=sr, channels=record_channels, blocking=True, dtype=dtype)
-        else:
+        with measurement_settings(sr, input_device, record_dict.get("output_device"), duplex=True) as options:
+            if device is not None:
+                options["device"] = device
             rec_data = sd.playrec(
-                prolong_data, samplerate=sr, channels=record_channels, blocking=True, device=device, dtype=dtype
+                prolong_data, samplerate=sr, channels=record_channels, blocking=True, dtype=dtype, **options
             )
         rec_data = np.asarray(rec_data)
         if rec_data.ndim > 1:
@@ -232,6 +236,14 @@ class SoundcardAudioProcessor(object):
             rec_data = rec_data[delay_frames:]
         align_frames = self.calculate_alignment(alignment_reference, rec_data)
         aligned_data = bounded_aligned_recording_slice(rec_data, align_frames, len(alignment_reference))
+        self.logger.info(
+            f"Duplex capture completed: device={device}, rate={sr} Hz, "
+            f"frames_after_delay={len(rec_data)}, alignment={align_frames}"
+        )
+        if isinstance(align_frames, (int, np.integer)):
+            padding = len(aligned_data) - max(0, len(rec_data) - max(0, int(align_frames)))
+            if padding > 0:
+                self.logger.warning(f"Aligned recording required {padding} trailing zero frames; check signal level.")
         metadata = calibration_metadata if calibration_metadata is not None else record_dict.get("wav_calibration_metadata")
         metadata = project_calibration_metadata_to_mono_wav(metadata)
         if metadata:
@@ -261,16 +273,20 @@ class SoundcardAudioProcessor(object):
             sr = stimulus_params.get("sr")
             device = stimulus_params.get("device", None)
             if drain_output:
-                SoundcardAudioProcessor._play_with_output_drain(data, sr, device)
+                SoundcardAudioProcessor._play_with_output_drain(
+                    data, sr, device,
+                    preview_cancel=stimulus_params.get("preview_cancel"),
+                    on_preview_conversion=stimulus_params.get("on_preview_conversion"),
+                )
             else:
                 sd.play(data, samplerate=sr, device=device, blocking=blocking)
             return error_code.OK, "play successfully"
         except Exception as e:
-            err_msg = "Failed to play audio. [%s]" % (str(e)[:50])
+            err_msg = "Failed to play audio. [%s]" % str(e)[:300]
             return error_code.INVALID_PLAY, err_msg
 
     @staticmethod
-    def _play_with_output_drain(data, sample_rate, device):
+    def _play_with_output_drain(data, sample_rate, device, *, preview_cancel=None, on_preview_conversion=None):
         data = np.asarray(data)
         if data.ndim == 1:
             data = data.reshape(-1, 1)
@@ -302,13 +318,35 @@ class SoundcardAudioProcessor(object):
                 raise sd.CallbackStop
 
         sd.stop()
-        stream = sd.OutputStream(
+        settings = dict(
             samplerate=sample_rate, device=device, channels=data.shape[1],
             dtype=data.dtype, callback=callback, finished_callback=done.set,
         )
+        converted = False
         try:
+            stream = sd.OutputStream(**settings)
+        except sd.PortAudioError as exc:
+            # Only preview may opt into WASAPI shared-mode conversion. Never replay a started stream.
+            if on_preview_conversion is None or PA_INVALID_SAMPLE_RATE not in exc.args or device is None:
+                raise
+            host = sd.query_hostapis(sd.query_devices(device)["hostapi"])
+            if host["name"] != "Windows WASAPI":
+                raise
+            stream = sd.OutputStream(**settings, extra_settings=sd.WasapiSettings(auto_convert=True))
+            converted = True
+        try:
+            if converted:
+                on_preview_conversion()
+            if preview_cancel is not None and preview_cancel.is_set():
+                return
             stream.start()
-            done.wait()
+            if preview_cancel is None:
+                done.wait()
+            else:
+                while not done.wait(0.05):
+                    if preview_cancel.is_set():
+                        stream.abort()
+                        return
             if callback_error is not None:
                 raise callback_error
         finally:
@@ -331,17 +369,19 @@ class SoundcardAudioProcessor(object):
         )
         device = recorded_dict.get("device") or recorded_dict.get("input_device")
         device = SoundcardAudioProcessor._device_index(device)
-        record_channels, selected_channels = SoundcardAudioProcessor._resolve_blocking_input_channels(
+        record_channels, selected_channels, input_device = SoundcardAudioProcessor._resolve_blocking_input_channels(
             device, recorded_dict.get("input_channels"), default_channels=channels
         )
-        recorded_data = sd.rec(
-            frames=num_frames + delay_frames,
-            samplerate=sample_rate,
-            channels=record_channels,
-            device=device,
-            blocking=blocking,
-            dtype=dtype,
-        )
+        with measurement_settings(sample_rate, input_device) as options:
+            recorded_data = sd.rec(
+                frames=num_frames + delay_frames,
+                samplerate=sample_rate,
+                channels=record_channels,
+                device=device,
+                blocking=blocking,
+                dtype=dtype,
+                **options,
+            )
         recorded_data = np.asarray(recorded_data)
         trim_frames = delay_frames + prolong_frames
         if trim_frames > 0:

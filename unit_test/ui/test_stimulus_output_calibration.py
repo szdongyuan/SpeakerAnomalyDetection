@@ -287,3 +287,72 @@ def test_preview_output_applies_gain_once_and_restores_definition(
     assert "drain_output" not in window.stimulus_info
     assert "drain_output" not in window.save_stimulus_to_json()["stimulus_info"]
     assert window.stimulus_info["sample_rate"] == (44100 if offline else 48000)
+
+
+@pytest.mark.parametrize("method", ["chirp", "step", "noise", "frequency_stepped"])
+def test_step_count_only_appears_for_stepped_signals(environment, method):
+    create, _, _ = environment
+    window = create(config(method=method))
+    assert window.step_group_box.isHidden() == (method not in ("step", "frequency_stepped"))
+
+
+def test_preview_worker_owns_com_for_the_entire_playback(environment, monkeypatch):
+    from contextlib import contextmanager
+    from threading import get_ident
+
+    create, _, warnings = environment
+    window = create()
+    events = []
+
+    @contextmanager
+    def apartment():
+        events.append(("enter", get_ident()))
+        try:
+            yield
+        finally:
+            events.append(("exit", get_ident()))
+
+    def playback(self, params):
+        events.append(("play", get_ident()))
+        return module.error_code.OK, "ok"
+
+    monkeypatch.setattr(module, "audio_thread_com", apartment)
+    monkeypatch.setattr(module.SoundcardAudioProcessor, "sd_play", playback)
+    window.play_btn_clicked()
+    assert not warnings
+    assert [event for event, _ in events] == ["enter", "play", "exit"]
+    assert len({thread for _, thread in events}) == 1
+    assert events[0][1] != get_ident()
+
+
+def test_preview_driver_error_reaches_user(environment, monkeypatch):
+    create, _, warnings = environment
+    window = create()
+    window.speaker["name"] = "Preview speaker"
+    error = "Invalid sample rate -9997 " + "A" * 180
+    monkeypatch.setattr(module.SoundcardAudioProcessor, "sd_play",
+                        lambda self, params: (module.error_code.INVALID_PLAY, error))
+    window.play_btn_clicked()
+    assert len(warnings) == 1
+    assert "48000 Hz" in warnings[0]
+    assert "\u200b" in warnings[0]
+    assert error in warnings[0].replace("\u200b", "")
+    assert window.speaker["name"] in warnings[0]
+
+
+def test_preview_can_stop_while_driver_is_busy(environment, monkeypatch):
+    from PyQt5.QtCore import QTimer
+
+    create, _, warnings = environment
+    window = create()
+    stopped = []
+
+    def play(self, params):
+        stopped.append(params["preview_cancel"].wait(2))
+        return module.error_code.OK, "ok"
+
+    monkeypatch.setattr(module.SoundcardAudioProcessor, "sd_play", play)
+    QTimer.singleShot(50, lambda: window.findChild(module._PreviewDialog).stop_button.click())
+    window.play_btn_clicked()
+    assert stopped == [True]
+    assert not warnings

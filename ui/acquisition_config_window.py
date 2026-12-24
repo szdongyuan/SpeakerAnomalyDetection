@@ -2,10 +2,11 @@ import sys
 from copy import deepcopy
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, title_bar
 from base.log_manager import LogManager
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QApplication, QSizePolicy
+from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QApplication, QSizePolicy, QLayout
 
 
 from base.acquisition_recording_defaults import (
@@ -42,14 +43,18 @@ class BaseConfigWindow(QDialog):
     def setup_ui(self):
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setMinimumSize(200, 270)
-        self.resize(350, 350)
+        self.setStyleSheet(EDITOR)
+        self.resize(500, 430)
         self.main_layout = QVBoxLayout(self)
+        self.main_layout.setContentsMargins(16, 14, 16, 14)
+        title_bar(self)
 
     def create_cancel_ok_buttons(self, include_default=False, *, default_first=False):
         btn_layout = QHBoxLayout()
         self.cancel_btn = PushButton(translate(" 取  消 "))
         self.cancel_btn.clicked.connect(self.on_click_cancel_btn)
         self.ok_btn = PushButton(translate(" 确  认 "))
+        self.ok_btn.setProperty("primary", True)
         self.ok_btn.setDefault(True)
         self.ok_btn.clicked.connect(self.on_click_ok_btn)
 
@@ -122,17 +127,20 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         in_group_box = self.create_in_group()
         out_group_box = self.create_out_group()
         btn_layout = self.create_cancel_ok_buttons(include_default=True, default_first=True)
+        self.main_layout.setSizeConstraint(QLayout.SetMinimumSize)
+        self.main_layout.setSpacing(14)
         self.main_layout.addWidget(in_group_box)
-        self.main_layout.addStretch()
         self.main_layout.addWidget(out_group_box)
         self.main_layout.addStretch()
         self.main_layout.addLayout(btn_layout)
+        self.setMinimumWidth(520)
+        self.resize(620, 516)
 
     def create_in_group(self):
         in_group_box = GroupBox(translate("输入"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
-        grid_layout.setVerticalSpacing(15)
+        grid_layout.setVerticalSpacing(10)
         label_time = Label(translate("音频时长:"))
 
         self.time_input = LineEdit()
@@ -176,7 +184,7 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         out_group_box = GroupBox(translate("输出"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
-        grid_layout.setVerticalSpacing(15)
+        grid_layout.setVerticalSpacing(10)
 
         label_output_device = Label(translate("输出设备:"))
         self.output_device_display = LineEdit()
@@ -313,6 +321,8 @@ class RecordConfigWindow(BaseConfigWindow):
     def __init__(self, input_data, mic=None, speaker=None, available_channels=None):
         super().__init__(mic=mic, speaker=speaker)
         self.setWindowTitle(translate("录制音频"))
+        self.setMinimumSize(500, 538)
+        self.resize(590, 560)
         self.input_data = normalize_record_only_detail(input_data)
         self.available_channels = self._normalize_available_channels(available_channels)
         self.init_ui()
@@ -336,7 +346,7 @@ class RecordConfigWindow(BaseConfigWindow):
         in_group_box = GroupBox(translate("输入"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
-        grid_layout.setVerticalSpacing(15)
+        grid_layout.setVerticalSpacing(10)
         label_time = Label(translate("音频时长:"))
 
         self.time_input = DoubleSpinBox()
@@ -517,7 +527,7 @@ class ImportAudioConfigWindow(BaseConfigWindow):
         in_group_box = GroupBox(translate("导入音频设置"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
-        grid_layout.setVerticalSpacing(15)
+        grid_layout.setVerticalSpacing(10)
 
         label_samplerate = Label(translate("采样率:"))
         self.samplerate_lineedit = LineEdit()
@@ -553,7 +563,7 @@ class ImportStimulusAudioConfigWindow(BaseConfigWindow):
         super().__init__(mic=mic, speaker=speaker)
         self.setWindowTitle(translate("导入激励与音频"))
         self.setMinimumSize(220, 150)
-        self.resize(220, 150)
+        self.resize(420, 270)
         self.stimulus_config_data = deepcopy(stimulus_config_data or {})
         self.clicked_stimulus_btn_flag = False
         self.stimulus_signal = None
@@ -571,7 +581,7 @@ class ImportStimulusAudioConfigWindow(BaseConfigWindow):
         out_group_box = GroupBox(translate("导入激励与音频设置"))
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(20)
-        grid_layout.setVerticalSpacing(15)
+        grid_layout.setVerticalSpacing(10)
 
         self.config_button = PushButton(translate("激励信号配置"))
         self.config_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)  # 放这里

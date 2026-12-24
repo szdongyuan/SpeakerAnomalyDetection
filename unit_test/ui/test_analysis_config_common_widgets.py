@@ -535,7 +535,16 @@ def test_semantic_dialog_registers_only_added_groups(qapp):
 def test_semantic_dialog_scrollbars_are_available_when_content_overflows(qapp):
     dialog = SemanticAnalysisConfigDialogBase()
 
-    assert dialog.section_scroll_area.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+    wide = _filler_widget()
+    wide.setMinimumWidth(1000)
+    dialog.add_semantic_section("input", widget=wide)
+    dialog.resize(670, 500)
+    dialog.show()
+    qapp.processEvents()
+    assert dialog.section_scroll_area.horizontalScrollBarPolicy() == Qt.ScrollBarAsNeeded
+    assert dialog.section_scroll_area.horizontalScrollBar().maximum() > 0
+    assert dialog.semantic_ok_btn.isVisible()
+    dialog.close()
     assert dialog.section_scroll_area.verticalScrollBarPolicy() == Qt.ScrollBarAsNeeded
 
 
@@ -594,6 +603,21 @@ def test_semantic_dialog_scroll_sync_updates_active_group(qapp):
 
     assert dialog.current_semantic_group_key() == "judgment"
     assert dialog._semantic_nav_buttons["judgment"].isChecked() is True
+
+
+def test_editor_header_tracks_title_and_closes_through_cancel(qapp):
+    from PyQt5.QtWidgets import QToolButton
+
+    dialog = SemanticAnalysisConfigDialogBase()
+    dialog.setWindowTitle("Custom FFT")
+    calls = []
+    dialog.set_semantic_button_callbacks(cancel_callback=lambda: calls.append("cancel"))
+    header = dialog.layout().menuBar()
+    assert dialog.windowFlags() & Qt.FramelessWindowHint
+    assert header.title.text() == "Custom FFT"
+    header.findChild(QToolButton, "DialogClose").click()
+    assert calls == ["cancel"]
+    dialog.close()
 
 
 def test_semantic_dialog_footer_buttons_call_callbacks(qapp):

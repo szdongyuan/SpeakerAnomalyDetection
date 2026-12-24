@@ -14,7 +14,7 @@ from PyQt5.QtCore import QPointF, Qt
 from PyQt5.QtGui import QDropEvent, QFont, QFontDatabase, QFontInfo, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialogButtonBox, QLabel, QLineEdit,
-    QMessageBox, QStyleOptionViewItem, QWidget,
+    QMessageBox, QStyleOptionViewItem, QToolButton, QWidget,
 )
 
 from base import font_manager
@@ -64,6 +64,31 @@ def test_catalog_matches_runtime_and_preserves_parameters(app):
         assert source.count("%s") == translated.count("%s")
 
 
+def test_test_actions_match_state_in_compact_and_wide_toolbars(app):
+    from ui.sequence.sequence_tools_bar import SequenceToolsBar
+
+    toolbar = SequenceToolsBar()
+    try:
+        toolbar.resize(1280, toolbar.sizeHint().height())
+        toolbar.show()
+        app.processEvents()
+        assert toolbar.player_btn.text() == "开始测试"
+        assert toolbar.replayer_btn.text() == "重新测试"
+        toolbar.update_capture_caption("PLAY_AND_RECORD", recording=True)
+        assert toolbar.player_btn.text() == "测试中"
+        toolbar.resize(1050, toolbar.height())
+        app.processEvents()
+        toolbar.update_capture_caption("RECORD_ONLY")
+        assert not toolbar.player_btn.text()
+        assert toolbar.player_btn.accessibleName() == toolbar.player_btn.toolTip() == "开始测试"
+        assert toolbar.replayer_btn.accessibleName() == "重新测试"
+        for mode in ("IMPORT_AUDIO", "IMPORT_STIMULUS_AUDIO"):
+            toolbar.update_capture_caption(mode)
+            assert toolbar.player_btn.toolTip() == "导入音频"
+    finally:
+        toolbar.close()
+
+
 def test_english_toolbar_fits_configuration_and_product_model(app):
     from ui.sequence.sequence_tools_bar import SequenceToolsBar
 
@@ -81,6 +106,25 @@ def test_english_toolbar_fits_configuration_and_product_model(app):
     assert toolbar.minimumSizeHint().width() <= 1278
     assert toolbar.lineedit_type.width() >= toolbar.lineedit_width
     assert language.translate("分析模型:") == "Model:"
+    toolbar.show()
+    toolbar.resize(1030, toolbar.height())
+    app.processEvents()
+    assert toolbar.config_label.text() == "Config"
+    assert toolbar.model_label.text() == "Model"
+    toolbar.update_capture_caption("IMPORT_AUDIO")
+    assert toolbar.player_btn.toolTip() == "Import Audio"
+    assert not toolbar.player_btn.text()
+    toolbar.resize(1440, toolbar.height())
+    app.processEvents()
+    assert toolbar.config_label.text() == "Configuration:"
+    assert toolbar.model_label.text() == "Product Model:"
+    assert toolbar.player_btn.text() == "Import Audio"
+    toolbar.update_capture_caption("RECORD_ONLY", recording=True)
+    assert toolbar.player_btn.text() == "Testing"
+    toolbar.update_capture_caption("PLAY_AND_RECORD")
+    assert toolbar.player_btn.text() == toolbar.player_btn.accessibleName() == "Start Test"
+    assert toolbar.replayer_btn.text() == toolbar.replayer_btn.toolTip() == "Retest"
+    toolbar.close()
 
 
 def test_preference_preserves_other_keys_and_ignores_business_data(app, tmp_path):
@@ -250,6 +294,22 @@ def test_appearance_menu_and_restart_prompt(
     bar.close()
 
 
+def test_restart_prompt_still_opens_without_button_layout(app, monkeypatch):
+    language.save_language("zh_CN")
+    bar = MenuBar()
+    restarts = []
+    prompts = []
+    menu = add_language_menu(bar, lambda: restarts.append(True))
+    monkeypatch.setattr(MessageBox, "findChild", lambda *_: None)
+    monkeypatch.setattr(QMessageBox, "exec_", lambda box: prompts.append(box) or 0)
+    menu.actions()[1].trigger()
+    assert len(prompts) == 1
+    assert prompts[0].defaultButton() is prompts[0].escapeButton()
+    assert prompts[0].buttonRole(prompts[0].defaultButton()) == QMessageBox.RejectRole
+    assert not restarts
+    bar.close()
+
+
 def test_restart_failure_preserves_language(app, monkeypatch):
     import main_window_Launcher as launcher
 
@@ -290,7 +350,15 @@ def test_login_follows_preference_without_language_selector(app, monkeypatch, co
     if code == "en_US":
         for field in (login.username_input, login.password_input):
             assert field.minimumWidth() > field.fontMetrics().horizontalAdvance(field.placeholderText())
-    login.close()
+    login.show()
+    app.processEvents()
+    assert login.windowFlags() & Qt.FramelessWindowHint
+    assert login.layout().menuBar().geometry().bottom() < login.access_selection.y()
+    assert login.username_input.width() == login.password_input.width()
+    assert login.password_input.echoMode() == QLineEdit.Password
+    assert login.login_button.isDefault()
+    login.findChild(QToolButton, "DialogClose").click()
+    assert not login.isVisible() and not login.pwd_checked
 
 
 def test_generated_analysis_names_only_translate_matching_numbered_defaults(app):
@@ -307,6 +375,54 @@ def test_generated_analysis_names_only_translate_matching_numbered_defaults(app)
         for custom in ["样本一", label + "12 左", label + "00", label + "A"]:
             assert analysis_display_name(custom, kind) == custom
     assert analysis_display_name("声压级 (SPL) 1", "HD") == "声压级 (SPL) 1"
+
+
+def test_sequence_add_move_remove_and_confirm_clear(app, tmp_path, monkeypatch):
+    from ui import operation_sequence as sequence
+    from ui.sequence.item_labels import ANALYSIS_LABELS
+
+    monkeypatch.setattr(sequence, "DEFAULT_DIR", str(Path.cwd()) + "/")
+    monkeypatch.setattr(sequence.LogManager, "set_log_handler", lambda *args: None)
+    monkeypatch.setattr(sequence.LoadUiConfig, "_load_sequence_config_registry", lambda: {})
+    path = tmp_path / "queue.json"
+    acq = {"name": "导入音频", "mode": "IMPORT_AUDIO", "detail": {"sample_rate": 44100}}
+    original = json.dumps([{"seq1": {"acq": acq}}])
+    path.write_text(original, encoding="utf-8")
+    dialog = sequence.AnalysisModelSelect(str(path))
+    view = dialog.select_list
+    group = dialog.analysis_model.item(1)
+    for key in ("FFT", "SPL"):
+        row = list(ANALYSIS_LABELS).index(key)
+        dialog.analysis_list.setCurrentIndex(group.child(row).index())
+        assert dialog.add_button.isEnabled()
+        dialog.add_button.click()
+    assert view.model().rowCount() == 3
+    view.setCurrentIndex(view.model().index(2, 0))
+    dialog.move_buttons[1].click()
+    assert view.currentIndex().row() == 1
+    assert view.currentIndex().data(Qt.UserRole) == "SPL"
+    dialog.remove_button.click()
+    assert view.model().rowCount() == 2
+    assert view.config[0].display_sequence == [ANALYSIS_LABELS["FFT"] + "1"]
+    prompts = []
+
+    def cancel(*args):
+        prompts.append(args[-1])
+        return sequence.MessageBox.No
+
+    monkeypatch.setattr(sequence.MessageBox, "question", cancel)
+    view.setCurrentIndex(view.model().index(0, 0))
+    dialog.remove_button.click()
+    dialog.clear_button.click()
+    assert prompts == [sequence.MessageBox.No] * 2
+    assert view.model().rowCount() == 2
+    monkeypatch.setattr(sequence.MessageBox, "question", lambda *args: sequence.MessageBox.Yes)
+    dialog.clear_button.click()
+    assert not view.config and view.model().rowCount() == 0
+    assert not dialog.clear_button.isEnabled()
+    assert not dialog.remove_button.isEnabled()
+    assert path.read_text(encoding="utf-8") == original
+    dialog.reject()
 
 
 def test_sequence_drag_reorder_rename_and_reload_keep_configuration_keys(app, tmp_path, monkeypatch):

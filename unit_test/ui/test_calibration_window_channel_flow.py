@@ -3689,7 +3689,7 @@ def test_blank_click_commits_manual_factor(qapp, monkeypatch):
         widget.close()
 
 
-@pytest.mark.parametrize("target", ["page", "group", "label", "margin"])
+@pytest.mark.parametrize("target", ["page", "group", "label", "margin", "title"])
 @pytest.mark.parametrize("text", ["2.000", "", "0", "9" * 310, "save_failure"])
 def test_blank_click_targets_validate_once(qapp, monkeypatch, target, text):
     _install_calibration_window_startup_devices(monkeypatch)
@@ -3722,6 +3722,7 @@ def test_blank_click_targets_validate_once(qapp, monkeypatch, target, text):
             "group": (widget.v2pa_factor_box, QPoint(2, 2)),
             "label": (widget.full_scale_spl_label, QPoint(2, 2)),
             "margin": (window, QPoint(2, 2)),
+            "title": (window.layout().menuBar(), QPoint(10, 10)),
         }[target]
         QTest.mouseClick(receiver, Qt.LeftButton, pos=point)
         qapp.processEvents()

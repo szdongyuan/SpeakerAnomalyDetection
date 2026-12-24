@@ -94,6 +94,29 @@ def count_board_runtime(tmp_path, monkeypatch, qapp):
     return root
 
 
+def test_test_result_and_ratio_follow_counts_and_reset_on_mode_change(qapp, count_board_runtime):
+    from PyQt5.QtWidgets import QProgressBar
+
+    board = SequenceCountBoard({})
+    board.on_test_btn_clicked()
+    board.set_test_text()
+    ratio = board.stacked_widget.widget(0).findChild(QProgressBar)
+    assert ratio.value() == 800
+    board.set_test_result_file("NG")
+    board.set_test_text()
+    assert board.verdict.text() == "NG"
+    assert ratio.value() == 667
+    board.set_test_result_file("OK")
+    board.set_test_text()
+    assert board.verdict.text() == "OK"
+    assert ratio.value() == 714
+    board.on_mark_btn_clicked()
+    board.on_test_btn_clicked()
+    assert board.verdict.property("state") == ""
+    assert board.total_line_edit.text() == "7"
+    board.close()
+
+
 def test_count_board_collapse_toggle_is_idempotent(qapp, count_board_runtime):
     board = SequenceCountBoard({})
     board.show()
@@ -169,7 +192,7 @@ def test_count_board_expanded_minimum_tracks_button_width_and_splitter_gap(qapp,
     assert board.content_widget.minimumSizeHint().width() == board._minimum_content_width
     assert board.lineedit_width == board._minimum_content_width - board.label_width
     assert board.expanded_width_hint() == (
-        board._minimum_content_width + board._collapse_bar_width + board._splitter_gap_width
+        board._minimum_content_width + board._content_inset + board._collapse_bar_width + board._splitter_gap_width
     )
     assert board.collapsed_width_hint() == board._collapse_bar_width + board._splitter_gap_width
     assert board.layout().contentsMargins().right() == board._splitter_gap_width
@@ -185,7 +208,7 @@ def test_count_board_minimum_width_is_enforced_by_widget_geometry(qapp, count_bo
 
     expected_content_width = board.btn_width + _scaled_px(20)
     expected_lineedit_width = expected_content_width - board.label_width
-    expected_board_width = expected_content_width + board._collapse_bar_width + _scaled_px(5)
+    expected_board_width = expected_content_width + board._content_inset + board._collapse_bar_width + _scaled_px(5)
 
     assert board.width() >= expected_board_width
     assert board.minimumWidth() == expected_board_width
@@ -241,8 +264,8 @@ def test_count_board_vertical_layout_stays_compact_when_tall(qapp, count_board_r
     total_top = board.mark_total_edit.mapTo(board, board.mark_total_edit.rect().topLeft()).y()
     ng_top = board.ng_btn.mapTo(board, board.ng_btn.rect().topLeft()).y()
 
-    assert all(test_layout.itemAt(index).spacerItem() is None for index in range(test_layout.count() - 1))
-    assert test_layout.itemAt(test_layout.count() - 1).spacerItem() is not None
+    assert test_layout.itemAt(test_layout.count() - 1).widget() is board.reset_btn
+    assert test_layout.itemAt(test_layout.count() - 2).spacerItem() is not None
     assert mark_layout.itemAt(mark_layout.count() - 1).spacerItem() is not None
     assert test_layout.spacing() == count_board_module.ui_style_const.scale_size_px(7)
     assert mark_layout.spacing() == count_board_module.ui_style_const.scale_size_px(7)
@@ -252,28 +275,21 @@ def test_count_board_vertical_layout_stays_compact_when_tall(qapp, count_board_r
     board.close()
 
 
-def test_count_board_line_edit_row_gaps_match_scaled_default_in_mark_and_test_modes(qapp, count_board_runtime):
+def test_count_columns_are_aligned_in_both_modes_and_reset_stays_at_bottom(qapp, count_board_runtime):
     board = SequenceCountBoard({})
     board.resize(board.expanded_width_hint() + 160, 700)
     board.show()
-    qapp.processEvents()
-
-    expected_gap = _scaled_px(7)
-
-    board.on_mark_btn_clicked()
-    qapp.processEvents()
-    assert [
-        _vertical_gap(board, board.mark_total_edit, board.mark_ok_edit),
-        _vertical_gap(board, board.mark_ok_edit, board.mark_ng_edit),
-    ] == [expected_gap, expected_gap]
-
-    board.on_test_btn_clicked()
-    qapp.processEvents()
-    assert [
-        _vertical_gap(board, board.total_line_edit, board.ok_line_edit),
-        _vertical_gap(board, board.ok_line_edit, board.ng_line_edit),
-    ] == [expected_gap, expected_gap]
-
+    for switch, total, ok, ng in (
+        (board.on_mark_btn_clicked, board.mark_total_edit, board.mark_ok_edit, board.mark_ng_edit),
+        (board.on_test_btn_clicked, board.total_line_edit, board.ok_line_edit, board.ng_line_edit),
+    ):
+        switch()
+        qapp.processEvents()
+        assert _vertical_gap(board, total, ok) >= _scaled_px(7)
+        assert ok.y() == ng.y()
+        assert ok.geometry().right() < ng.x()
+        assert abs(ok.width() - ng.width()) <= 1
+    assert board.reset_btn.geometry().bottom() == board.stacked_widget.currentWidget().rect().bottom()
     board.close()
 
 
@@ -321,8 +337,9 @@ def test_sequence_waveform_layout_uses_horizontal_splitter(qapp, count_board_run
     assert f"margin-left: {_scaled_px(3)}px" in window.waveform_splitter.styleSheet()
     assert f"margin-right: {_scaled_px(3)}px" in window.waveform_splitter.styleSheet()
     assert window.waveform_splitter.widget(0) is board
-    assert isinstance(window.waveform_splitter.widget(1), ChannelPlotWorkspace)
-    assert window.channel_workspace is window.waveform_splitter.widget(1)
+    assert window.waveform_splitter.widget(1) is window.result_workspace
+    assert isinstance(window.channel_workspace, ChannelPlotWorkspace)
+    assert window.channel_workspace.parentWidget() is window.result_workspace
 
     handle = window.waveform_splitter.handle(1)
     handle_rect = handle.geometry()

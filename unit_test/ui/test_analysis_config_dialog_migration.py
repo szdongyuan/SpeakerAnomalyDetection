@@ -136,10 +136,11 @@ def local_tmp_path(request):
                 pass
 
 
-def assert_vertical_golden_size(window):
+def assert_scrollable_editor_size(window):
     assert window.minimumWidth() == 630
-    assert window.minimumHeight() == 840
-    assert round(window.minimumWidth() / window.minimumHeight(), 2) == 0.75
+    assert window.minimumHeight() == 460
+    assert window.height() <= 698
+    assert window.section_scroll_area.isAncestorOf(window.semantic_ok_btn) is False
 
 
 def _process_layout(qapp, widget):
@@ -2113,7 +2114,7 @@ def test_ai_dialog_uses_shared_channel_selector_without_changing_config(qapp, mo
 
     window = ai_config_dialog.AIConfigWindow(config_manager, "AI", available_channels=[0, 2])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "compute"]
     assert window.get_default_config() == {
         "analyse_model_name": "model_a",
@@ -2140,7 +2141,7 @@ def test_lp_dialog_preserves_saved_keys_after_channel_migration(qapp):
 
     window = LPConfigWindow(config_manager, "LP", available_channels=[0, 1])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "detection"]
     assert window.get_default_config() == {
         "trigger_threshold": 12,
@@ -2174,7 +2175,7 @@ def test_spec_dialog_preserves_saved_keys_after_channel_migration(qapp):
 
     window = SpecConfigWindow(config_manager, "Spec", available_channels=[1, 3])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "compute", "display"]
     assert [window.freq_scale_box.itemText(index) for index in range(window.freq_scale_box.count())] == [
         label for _mode, label, _tooltip in spec_consts.SPEC_SPECTRUM_MODES
@@ -2203,11 +2204,16 @@ def test_spec_dialog_preserves_saved_keys_after_channel_migration(qapp):
     qapp.processEvents()
     assert not window.mel_param_group.isHidden()
     assert window.mel_param_group.height() >= window.mel_param_group.minimumSizeHint().height()
-    assert window.section_scroll_area.verticalScrollBar().maximum() > 0
+    scrollbar = window.section_scroll_area.verticalScrollBar()
+    expanded_max = scrollbar.maximum()
+    assert expanded_max > 0
     window.freq_scale_box.setCurrentIndex(window.freq_scale_box.findData("log"))
     qapp.processEvents()
     assert window.mel_param_group.isHidden()
-    assert window.section_scroll_area.verticalScrollBar().maximum() == 0
+    assert scrollbar.maximum() < expanded_max
+    scrollbar.setValue(scrollbar.maximum())
+    assert window.semantic_ok_btn.isVisible()
+    assert window.section_container.geometry().bottom() <= window.section_scroll_area.viewport().height()
     window.close()
 
 
@@ -2236,7 +2242,7 @@ def test_spec_dialog_shows_mel_parameters_for_mel_mode(qapp):
 
     window = SpecConfigWindow(config_manager, "Spec", available_channels=[0, 1])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "compute", "display"]
     assert window.freq_scale_box.currentData() == "mel"
     assert not window.mel_param_group.isHidden()
@@ -2341,7 +2347,7 @@ def test_spl_dialog_preserves_saved_keys_after_shared_control_migration(qapp):
 
     window = SplConfigWindow(config_manager, "SPL", available_channels=[0, 2])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "preprocess", "compute", "display", "judgment"]
     assert window.show_overall_spl_box.text() == "显示总体声压级"
     assert window.show_overall_spl_box.isChecked() is True
@@ -2392,7 +2398,7 @@ def test_splf_dialog_preserves_saved_keys_after_shared_control_migration(qapp):
 
     window = SplConfigWindow(config_manager, "SPLF", available_channels=[0, 1])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "compute", "reference", "display", "judgment"]
     assert window.show_overall_spl_box is None
     assert window.get_default_config() == {
@@ -2675,7 +2681,7 @@ def test_fr_dialog_uses_shared_octave_smoothing_legacy_fallback(qapp):
 
     window = FrConfigWindow(config_manager, "FR")
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["compute", "reference", "display", "judgment"]
     assert window.get_default_config() == {
         "octave_smoothing": 6,
@@ -2808,7 +2814,7 @@ def test_fba_dialog_preserves_saved_keys_after_shared_control_migration(qapp):
 
     window = FbaConfigWindow(config_manager, "FBA", available_channels=[1, 3])
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["input", "compute", "display", "judgment"]
     assert window.get_default_config() == {
         "band_strategy": "1/3 倍频程",
@@ -2870,7 +2876,7 @@ def test_hd_dialog_uses_shared_harmonic_and_golden_widgets(qapp):
 
     window = HdConfigWindow(config_manager, "HD")
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["detection", "reference", "display", "judgment"]
     assert window.get_default_config() == {
         HARMONIC_DETECTION_METHOD_KEY: HARMONIC_DETECTION_METHOD_SYNCHRONOUS,
@@ -2906,7 +2912,7 @@ def test_rb_dialog_filters_harmonics_to_rub_buzz_range(qapp):
 
     window = RbConfigWindow(config_manager, "RB")
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["detection", "reference", "display", "judgment"]
     assert window.get_default_config() == {
         HARMONIC_DETECTION_METHOD_KEY: HARMONIC_DETECTION_METHOD_SYNCHRONOUS,
@@ -3032,7 +3038,7 @@ def test_prb_dialog_preserves_metric_fallback_and_golden_sample(qapp):
     window = PerceptualRbConfigWindow(config_manager, "PRB")
     config = window.get_default_config()
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["compute", "reference", "display", "judgment"]
     assert config["prb_method"] == "sc"
     assert config["masking_config"] == {"sc_metric": "totalnl_x_ehs", "keep": "value"}
@@ -3076,7 +3082,7 @@ def test_rsc_dialog_keeps_smoothing_key_after_shared_selector_migration(qapp, mo
     window = rsc_dialog.ReferenceSpectrumConfigWindow(config_manager, "RSC")
     config = window.get_default_config()
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["reference", "compute", "judgment", "display"]
     assert config["smoothing"] == 3
     assert "octave_smoothing" not in config
@@ -3225,7 +3231,7 @@ def test_excel_dialog_preserves_output_config_after_semantic_migration(qapp):
 
     window = ExcelConfigWindow(config_manager, "Excel")
 
-    assert_vertical_golden_size(window)
+    assert_scrollable_editor_size(window)
     assert window.semantic_group_keys() == ["output"]
     assert window.get_default_config() == {
         "enabled": True,
@@ -3541,6 +3547,37 @@ def test_excel_output_legacy_migration_and_restore(qapp):
         == Qt.Unchecked
     )
     window.close()
+
+
+def test_pd_advanced_mode_preserves_edits_and_restore_does_not_save(qapp):
+    from ui.ui_analysis_config.pd_config_dialog import PDConfigWindow
+
+    manager = FakeConfigManager({"PD": {"peak_count": 3}})
+    window = PDConfigWindow(manager, "PD")
+    window.show()
+    window.spin_peak_count.setValue(6)
+    window.btn_toggle_advanced.click()
+    assert window.advanced_panel.isVisible()
+    window.chk_filter.setChecked(True)
+    assert window.spin_filter_order.isEnabled()
+    window.resize(700, 600)
+    qapp.processEvents()
+    form = window.scroll.widget()
+    assert window.advanced_panel.y() > window.spin_peak_count.mapTo(form, window.spin_peak_count.rect().bottomLeft()).y()
+    assert window.scroll.verticalScrollBar().maximum() > 0
+    window.resize(1100, 680)
+    qapp.processEvents()
+    assert window.advanced_panel.x() > window.spin_peak_count.mapTo(form, window.spin_peak_count.rect().topLeft()).x()
+    window.btn_toggle_advanced.click()
+    assert window.advanced_panel.isHidden()
+    assert window.get_default_config()["peak_count"] == 6
+    assert window.get_default_config()["filter_enabled"]
+    window._restore_settings()
+    assert window.spin_peak_count.value() == 3
+    assert not window.spin_filter_order.isEnabled()
+    window.reject()
+    assert not manager.saved
+    assert manager.config == {"PD": {"peak_count": 3}}
 
 
 def test_pd_dialog_preserves_time_smoothing_keys_after_widget_migration(qapp):

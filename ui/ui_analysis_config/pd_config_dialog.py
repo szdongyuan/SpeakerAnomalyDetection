@@ -1,6 +1,7 @@
-from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout
+from PyQt5.QtWidgets import QBoxLayout, QHBoxLayout, QLayout, QScrollArea, QVBoxLayout, QWidget
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, panel, size_editor, title_bar
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import (
     GroupBox,
@@ -17,49 +18,82 @@ from ui.ui_analysis_config.common_widgets import AnalysisConfigDialogBase, TimeS
 
 class PDConfigWindow(AnalysisConfigDialogBase):
     def __init__(self, config_manager, model_type):
-        super().__init__(disable_close_button=True)
+        super().__init__()
         self.config_manager = config_manager
+        self.config_key = model_type
         self.load_config = self.config_manager.load_config().get(model_type, {})
 
         self.init_ui()
 
     def init_ui(self):
-        self.setMinimumSize(940, 520)
-        self.resize(1000, 560)
-
-        root_layout = QHBoxLayout()
-
-        # left layout
-        left_layout = QVBoxLayout()
-        left_layout.addWidget(self.create_detect_group())
-        left_layout.addWidget(self.create_test_group())
-        left_layout.addStretch()
-
-        # advanced mode: always hidden when entering PD config
-        self.advanced_visible = False
-        self.btn_toggle_advanced = PushButton(translate("高级模式 >>>"))
+        self.setObjectName("PeakDetectionDialog")
+        self.setWindowTitle(translate("峰值检测"))
+        self.setStyleSheet(EDITOR)
+        self.setMinimumSize(540, 420)
+        root = QVBoxLayout(self)
+        root.setSpacing(0)
+        root.setContentsMargins(0, 0, 0, 0)
+        self.btn_toggle_advanced = CheckBox(translate("高级模式"))
         self.btn_toggle_advanced.clicked.connect(self.on_toggle_advanced_mode)
-        left_layout.addWidget(self.btn_toggle_advanced)
+        title_bar(self, self.btn_toggle_advanced)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        root.addWidget(self.scroll, 1)
+        self.advanced_visible = False
+        self._build_form()
+        root.addWidget(panel(self.create_btn_layout(), bar=True))
+        size_editor(self, 620, 560)
 
-        left_layout.addLayout(self.create_btn_layout())
-        left_layout.setSpacing(10)
-
-        # right layout
-        self.advanced_panel = self.create_advanced_group()
-        # set the minimum width of the advanced panel to be larger, to avoid being compressed after opening
-        try:
-            self.advanced_panel.setMinimumWidth(360)
-        except Exception:
-            pass
+    def _build_form(self):
+        form = QWidget()
+        form.setStyleSheet("QWidget#peakForm { background: #f0f4fa; }")
+        form.setObjectName("peakForm")
+        columns = QHBoxLayout(form)
+        columns.setSizeConstraint(QLayout.SetMinimumSize)
+        columns.setContentsMargins(14, 14, 14, 14)
+        columns.setSpacing(12)
+        left = QVBoxLayout()
+        left.setSpacing(12)
+        left.addWidget(self.create_detect_group())
+        left.addWidget(self.create_test_group())
+        left.addStretch()
+        columns.addLayout(left, 1)
+        self.advanced_panel = QWidget()
+        right = QVBoxLayout(self.advanced_panel)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(12)
+        right.addWidget(self.create_preprocess_group())
+        right.addWidget(self.create_advanced_group())
+        right.addStretch()
         self.advanced_panel.setVisible(self.advanced_visible)
+        columns.addWidget(self.advanced_panel, 1)
+        self.scroll.setWidget(form)
+        self._arrange_columns()
+        for check, fields in (
+            (self.chk_filter, (self.edit_filter_ranges, self.combo_filter_type, self.spin_filter_order)),
+            (self.chk_peak_count, (self.spin_peak_count,)),
+            (self.chk_peak_size, (self.combo_peak_size_unit, self.spin_peak_size)),
+            (self.chk_peak_slope, (self.combo_peak_slope_unit, self.spin_peak_slope)),
+            (self.chk_nms, (self.combo_nms_unit, self.spin_nms_time, self.spin_nms_points)),
+            (self.chk_duration, (self.spin_duration_min, self.spin_duration_max)),
+        ):
+            for field in fields:
+                check.toggled.connect(field.setEnabled)
+                field.setEnabled(check.isChecked())
 
-        root_layout.addLayout(left_layout)
-        root_layout.addWidget(self.advanced_panel)
-        root_layout.setSpacing(12)
-        self.setLayout(root_layout)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange_columns()
 
-        # adapt the size according to the visibility of the panel
-        self.adjustSize()
+    def _arrange_columns(self):
+        # Stack the two groups on narrow screens without recreating edited controls.
+        columns = self.scroll.widget().layout()
+        stacked = self.advanced_visible and self.width() < 1040
+        columns.setDirection(QBoxLayout.TopToBottom if stacked else QBoxLayout.LeftToRight)
+
+    def _restore_settings(self):
+        self.load_config = self.config_manager.load_config().get(self.config_key, {})
+        self._build_form()
 
     def create_preprocess_group(self):
         group_box = GroupBox(translate("预处理选项"))
@@ -77,17 +111,16 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         self.edit_filter_ranges.setPlaceholderText("0,300; 700,1000;")
         self.edit_filter_ranges.setText(self.load_config.get("filter_ranges", ""))
         self.edit_filter_ranges.textChanged.connect(lambda _: self.get_default_config())
-        row_filter_main.addWidget(self.edit_filter_ranges)
-        row_filter_main.addWidget(Label(translate("类型:")))
+        row_filter_main.addWidget(self.edit_filter_ranges, 1)
+        row_filter_order = QHBoxLayout()
+        row_filter_order.addWidget(Label(translate("类型:")))
         self.combo_filter_type = ComboBox()
         self.combo_filter_type.addItems([translate("带通"), translate("带阻")])
         self.combo_filter_type.setCurrentIndex(
             0 if self.load_config.get("filter_type", "bandpass") == "bandpass" else 1
         )
         self.combo_filter_type.currentIndexChanged.connect(lambda _: self.get_default_config())
-        row_filter_main.addWidget(self.combo_filter_type)
-
-        row_filter_order = QHBoxLayout()
+        row_filter_order.addWidget(self.combo_filter_type)
         row_filter_order.addStretch()
         row_filter_order.addWidget(Label(translate("阶数")))
         self.spin_filter_order = SpinBox()
@@ -112,7 +145,6 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         row_splwin = QHBoxLayout()
         row_splwin.addWidget(Label(translate("SPL计算窗长")))
         row_splwin.addStretch()
-        row_splwin.addWidget(Label(translate("单位:")))
         self.combo_spl_window_unit = ComboBox()
         self.combo_spl_window_unit.addItems([translate("时间(秒)"), translate("格点数")])
         self.combo_spl_window_unit.setCurrentIndex(
@@ -311,12 +343,10 @@ class PDConfigWindow(AnalysisConfigDialogBase):
     def create_advanced_group(self):
         adv_group = GroupBox(translate("高级选项"))
         adv_layout = QVBoxLayout()
-        adv_layout.addWidget(self.create_preprocess_group())
 
         row_convex_len = QHBoxLayout()
         row_convex_len.addWidget(Label(translate("峰凸起度计算窗口")))
         row_convex_len.addStretch(1)
-        row_convex_len.addWidget(Label(translate("单位:")))
         self.combo_convex_unit = ComboBox()
         self.combo_convex_unit.addItems([translate("音频长度"), translate("格点数"), translate("时长(秒)")])
         self.combo_convex_unit.setCurrentIndex(
@@ -350,7 +380,6 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         row_dmode = QHBoxLayout()
         row_dmode.addWidget(Label(translate("峰持续时间参考点")))
         row_dmode.addStretch(1)
-        row_dmode.addWidget(Label(translate("单位:")))
 
         ref_unit_saved = self.load_config.get("duration_ref_unit", "peak")
         ref_value_saved = float(self.load_config.get("duration_ref_value", 0.50 if ref_unit_saved == "peak" else 100.0))
@@ -376,7 +405,7 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         adv_layout.addLayout(row_dmode)
         adv_layout.addStretch()
         adv_layout.setSpacing(10)
-        adv_layout.setContentsMargins(10, 20, 10, 20)
+        adv_layout.setContentsMargins(10, 12, 10, 12)
         adv_group.setLayout(adv_layout)
         adv_group.setMinimumWidth(260)
 
@@ -384,18 +413,33 @@ class PDConfigWindow(AnalysisConfigDialogBase):
         return adv_group
 
     def on_toggle_advanced_mode(self):
-        # switch only affects the display, not the configuration selection semantics
-        self.advanced_visible = not getattr(self, "advanced_visible", False)
+        self.advanced_visible = not self.advanced_visible
+        self.btn_toggle_advanced.setChecked(self.advanced_visible)
         self.advanced_panel.setVisible(self.advanced_visible)
-        self.btn_toggle_advanced.setText(translate("高级模式 <<<") if self.advanced_visible else translate("高级模式 >>>"))
-        if self.advanced_visible:
-            self.setMinimumWidth(940)
-        else:
-            self.setMinimumWidth(820)
-        self.adjustSize()
+        size_editor(self, 1080 if self.advanced_visible else 620, 698 if self.advanced_visible else 560)
+        self._arrange_columns()
 
     def create_btn_layout(self):
-        return self.create_standard_button_layout(self.on_click_default_btn, self.on_click_ok_btn)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(16, 11, 16, 11)
+        default = PushButton(translate(" 设为默认 "))
+        restore = PushButton(translate("撤销修改"))
+        cancel = PushButton(translate(" 取  消 "))
+        confirm = PushButton(translate(" 确  认 "))
+        for button in (default, restore, cancel, confirm):
+            button.setMinimumWidth(98)
+        confirm.setProperty("primary", True)
+        confirm.setDefault(True)
+        default.clicked.connect(self.on_click_default_btn)
+        restore.clicked.connect(self._restore_settings)
+        cancel.clicked.connect(self.reject)
+        confirm.clicked.connect(self.on_click_ok_btn)
+        footer.addWidget(default)
+        footer.addWidget(restore)
+        footer.addStretch()
+        footer.addWidget(cancel)
+        footer.addWidget(confirm)
+        return footer
 
     def get_default_config(self):
         default_config = {

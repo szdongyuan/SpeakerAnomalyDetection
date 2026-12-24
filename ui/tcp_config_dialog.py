@@ -1,9 +1,9 @@
 import re
 
-from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QVBoxLayout, QHBoxLayout, QDialog
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, title_bar
 from ui.custom_ui_widget.widgets import PushButton, LineEdit, CheckBox, GroupBox, MessageBox
 
 
@@ -33,11 +33,11 @@ class TcpConfigDialog(QDialog):
 
     def init_ui(self):
         self.setWindowTitle(translate("TCP配置"))
-        self.setWindowFlags(Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint)
-        self.setMinimumSize(300, 200)
-        self.resize(300, 250)
-
+        self.setStyleSheet(EDITOR)
+        self.resize(438, 350)
+        self.ok_btn.setProperty("primary", True)
         self.set_main_layout()
+        title_bar(self, self.tcp_checkbox, minimize=True)
         self.swap_able_status()
 
     def set_member_connect(self):
@@ -56,8 +56,8 @@ class TcpConfigDialog(QDialog):
         self.groupbox_list.append(port_groupbox)
 
         layout = QVBoxLayout()
-        layout.addWidget(self.tcp_checkbox)
-        layout.addStretch()
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(12)
         layout.addWidget(ip_gruopbox)
         layout.addWidget(port_groupbox)
         layout.addStretch()

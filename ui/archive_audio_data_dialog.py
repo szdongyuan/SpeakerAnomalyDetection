@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QProgressDialog, QFileDialog, QApplication, QWidget,
 from scipy.io import wavfile as scipy_wavfile
 
 from base.language_manager import translate
+from ui.industrial_theme import EDITOR, size_editor, title_bar
 from base.audio_sample_rate import resolve_output_sample_rate
 from base.file_ops import FileOps
 from base.log_manager import LogManager
@@ -100,7 +101,9 @@ class ArchiveAudioDataDialog(AudioDataManageDialog):
 
         window_width = ui_style_const.scale_size_px(1060)
         window_height = ui_style_const.scale_size_px(700)
-        self.resize(window_width, window_height)
+        self.setStyleSheet(EDITOR)
+        title_bar(self, minimize=True)
+        size_editor(self, window_width, window_height)
 
     def load_audio_data_to_view(self):
         self._stop_playback_if_needed()

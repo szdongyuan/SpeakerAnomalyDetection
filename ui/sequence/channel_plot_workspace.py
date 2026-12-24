@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import floor
 from typing import Dict, List, Optional
 
 import pyqtgraph as pg
-from PyQt5.QtCore import QPoint, QRect, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QFont, QIcon
+from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,9 +15,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from base.language_manager import translate
 from consts import ui_style_const
-from ui.adaptive_waveform import AdaptiveWaveformItem
-from ui.custom_ui_widget.widgets import PushButton, Label
+from ui.adaptive_waveform import AdaptiveWaveformItem, WaveformLevelAxis
+from ui.custom_ui_widget.widgets import Label
+from ui.industrial_theme import WindowControl, style_result_axes
+from ui.result_readout import ResultReadout
 from ui.sequence.channel_plot_workspace_controller import ChannelPlotWorkspaceController
 from ui.sequence.channel_plot_workspace_model import ChannelPlotWorkspaceModel
 from ui.ui_src import ui_resources
@@ -35,6 +38,19 @@ class _TileSpec:
     pad: int
 
 
+def _frequency_ticks(values, scale, spacing):
+    """Keep major audio frequencies readable on the logarithmic preview axis."""
+    labels = []
+    for value in values:
+        hz = 10 ** float(value) * scale
+        leading = hz / 10 ** floor(float(value))
+        if round(leading, 5) not in (1, 2, 5, 10):
+            labels.append("")
+        else:
+            labels.append(f"{hz / 1000:g}k" if hz >= 1000 else f"{hz:g}")
+    return labels
+
+
 class ChannelPlotTitleBar(QWidget):
     close_requested = pyqtSignal()
 
@@ -50,18 +66,18 @@ class ChannelPlotTitleBar(QWidget):
         layout.setContentsMargins(8, 2, 0, 2)
         layout.setSpacing(8)
 
+        layout.addWidget(Label(translate("时域波形")))
         self.title_label = Label(title)
         layout.addWidget(self.title_label)
         layout.addStretch(1)
 
-        self.close_btn = PushButton()
-        self.close_btn.setIcon(QIcon(":/ui/icon/fork.png"))
+        self.close_btn = WindowControl("close")
         self.close_btn.setCursor(Qt.ArrowCursor)
         self.close_btn.clicked.connect(self.close_requested.emit)
         layout.addWidget(self.close_btn)
 
         self.setLayout(layout)
-        self.setFixedHeight(26)
+        self.setFixedHeight(38)
         self.setCursor(Qt.SizeAllCursor)
 
     def mousePressEvent(self, event):
@@ -99,7 +115,7 @@ class ChannelPlotSubWindow(QFrame):
         super().__init__(canvas)
         self._canvas = canvas
         self.channel_index = int(channel_index)
-        self.plot_widget = pg.PlotWidget()
+        self.plot_widget = pg.PlotWidget(axisItems={"left": WaveformLevelAxis()})
         self.plot_widget.setDownsampling(auto=True, mode="peak")
         self.plot_widget.setClipToView(True)
         self.plot_item = None
@@ -111,10 +127,12 @@ class ChannelPlotSubWindow(QFrame):
         self.title_bar = ChannelPlotTitleBar(self, title)
         self.title_bar.close_requested.connect(self._emit_hide_requested)
 
+        self.plot_widget.setLabel("left", "Amplitude (dBFS)")
+        self.plot_widget.setLabel("bottom", "Time (s)")
         self._setup_plot_style(self.plot_widget)
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(0, 0, 5, 0)
+        layout.setContentsMargins(7, 4, 7, 7)
         layout.setSpacing(0)
         layout.addWidget(self.title_bar)
         layout.addWidget(self.plot_widget, stretch=1)
@@ -124,21 +142,11 @@ class ChannelPlotSubWindow(QFrame):
 
     @staticmethod
     def _setup_plot_style(plot_widget: pg.PlotWidget) -> None:
-        font_size = ui_style_const.scale_size_px(18)
+        font_size = ui_style_const.scale_size_px(14)
         plot_widget.setMenuEnabled(True)
         plot_widget.setBackground("white")
-        plot_widget.setLabel("left", "Amplitude(V)", **{"font-size": f"{font_size}px"})
-        plot_widget.setLabel("bottom", "Time(s)", **{"font-size": f"{font_size}px"})
-        plot_widget.showGrid(x=True, y=True)
-
-        font = QFont()
-        font.setPixelSize(font_size)
-        b_axis = plot_widget.getAxis("bottom")
-        l_axis = plot_widget.getAxis("left")
-        b_axis.setTickFont(font)
-        l_axis.setTickFont(font)
-        b_axis.setTextPen("black")
-        l_axis.setTextPen("black")
+        plot_widget.showGrid(x=True, y=True, alpha=0.24)
+        style_result_axes(plot_widget, font_size)
 
     def request_move(self, new_top_left: QPoint) -> bool:
         return self._canvas.try_move(self, new_top_left)
@@ -152,7 +160,7 @@ class ChannelPlotSubWindow(QFrame):
 
     def set_data(self, x, y, *, streaming=False) -> None:
         if self.plot_item is None:
-            self.plot_item = AdaptiveWaveformItem(x, y, pen="k", streaming=streaming)
+            self.plot_item = AdaptiveWaveformItem(x, y, pen="#246ae3", streaming=streaming)
             self.plot_widget.addItem(self.plot_item)
         else:
             self.plot_item.setData(x, y, streaming=streaming)
@@ -214,6 +222,17 @@ class ChannelPlotWorkspace(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setStyleSheet("""
+            QWidget#ChannelPlotCanvas, QScrollArea#ChannelPlotWorkspaceScrollArea {
+                border: none; background: transparent;
+            }
+            QFrame#ChannelPlotSubWindow, QFrame#SpectrumPreview {
+                background: white; border: 1px solid #d8e1ed; border-radius: 8px;
+            }
+            QWidget#ChannelPlotTitleBar { background: transparent; }
+            Label { color: #213854; font: bold 16px "Microsoft YaHei UI"; }
+        """)
+        self.spectrum = None
         self.scroll = QScrollArea(self)
         self.scroll.setObjectName("ChannelPlotWorkspaceScrollArea")
         # Resizable is important so the canvas width tracks the viewport; otherwise during early init
@@ -230,7 +249,7 @@ class ChannelPlotWorkspace(QWidget):
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.scroll)
+        layout.addWidget(self.scroll, 1)
         self.setLayout(layout)
 
         self._model = ChannelPlotWorkspaceModel(parent=self)
@@ -252,8 +271,14 @@ class ChannelPlotWorkspace(QWidget):
         self._bind_context_menu(self)
         self._bind_context_menu(self.canvas)
 
+        self.scroll.viewport().installEventFilter(self)
         self._model.channels_reset.connect(self._rebuild_subwindows)
         self._model.visibility_changed.connect(self._apply_channel_visibility)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Resize and obj is self.scroll.viewport():
+            self._schedule_tile_retry(keep_positions=True)
+        return super().eventFilter(obj, event)
 
     def set_channels(self, channel_indices: List[int]) -> None:
         self._single_canvas_mode = False
@@ -278,7 +303,53 @@ class ChannelPlotWorkspace(QWidget):
     def controller(self) -> ChannelPlotWorkspaceController:
         return self._controller
 
+    def clear_spectrum(self):
+        if self.spectrum is not None:
+            self.spectrum.hide()
+            self.spectrum_plot.clear()
+
+    def show_spectrum(self, title, result):
+        """Preview the already calculated FFT curve; leave the detailed analysis intact."""
+        if self.spectrum is None:
+            self.spectrum = QFrame()
+            self.spectrum.setObjectName("SpectrumPreview")
+            column = QVBoxLayout(self.spectrum)
+            column.setContentsMargins(12, 6, 12, 8)
+            header = QHBoxLayout()
+            self.spectrum_title = Label()
+            self.spectrum_title.setTextFormat(Qt.PlainText)
+            header.addWidget(self.spectrum_title, 1)
+            close = WindowControl("close")
+            close.clicked.connect(self.clear_spectrum)
+            header.addWidget(close)
+            column.addLayout(header)
+            self.spectrum_plot = pg.PlotWidget()
+            # The measured FFT is drawn last, above the optional baseline.
+            ResultReadout.attach(self.spectrum_plot, curve_index=-1)
+            ChannelPlotSubWindow._setup_plot_style(self.spectrum_plot)
+            self.spectrum_plot.setLabel("bottom", "Hz")
+            self.spectrum_plot.getAxis("bottom").logTickStrings = _frequency_ticks
+            column.addWidget(self.spectrum_plot, 1)
+            self.layout().setSpacing(8)
+            self.layout().addWidget(self.spectrum, 1)
+        self.spectrum_title.setText(title or translate("FFT 频谱"))
+        plot = self.spectrum_plot
+        plot.clear()
+        delta = result["display_mode"] == "delta" and len(result["delta_db"]) > 0
+        weighting = result["weighting"]
+        unit = "dB SPL" if weighting == "Z" else f"dB({weighting}) SPL"
+        plot.setLabel("left", "Δ dB" if delta else unit)
+        plot.setLogMode(x=result["x_axis_scale"] == "log", y=False)
+        if result["display_mode"] == "overlay" and len(result.get("baseline_db", [])):
+            plot.plot(result["frequency_bins"], result["baseline_db"],
+                      pen=pg.mkPen("#798aa3", width=1.2, style=Qt.DashLine))
+        plot.plot(result["frequency_bins"], result["plot_db"], pen=pg.mkPen("#008c8b", width=1.5))
+        plot.enableAutoRange()
+        self.spectrum.show()
+        self._tile_subwindows(keep_positions=True)
+
     def clear_plots(self) -> None:
+        self.clear_spectrum()
         for w in self._subwins_by_channel.values():
             w.clear_plot()
 
@@ -318,17 +389,19 @@ class ChannelPlotWorkspace(QWidget):
         min_win_h = 220
 
         usable_w = max(1, viewport_w - 2 * pad)
-        cols = 2 if usable_w >= (min_win_w * 2 + gap) else 1
+        # Keep space for hidden channels so restoring one does not displace its siblings.
+        multi_channel = num_windows > 1 or len(self._subwins_by_channel) > 1
+        cols = 2 if multi_channel and usable_w >= (min_win_w * 2 + gap) else 1
 
         win_w = int((usable_w - gap * (cols - 1)) / cols)
         win_w = min(usable_w, max(220, win_w))
 
         # Default behavior: keep a stable minimum height and let the scroll area handle overflow.
         usable_h = max(1, viewport_h - 2 * pad)
-        height_rows = 2 if usable_h >= (min_win_h * 2 + gap) else 1
+        height_rows = 2 if multi_channel and usable_h >= (min_win_h * 2 + gap) else 1
 
         win_h = int((usable_h - gap * (height_rows - 1)) / height_rows)
-        win_h = max(220, min(win_h, usable_h))
+        win_h = max(min_win_h, win_h) if multi_channel else usable_h
 
         # Special-case: when showing 4 channels, prefer a 2x2 tiling that fills the viewport height
         # only after the independent height threshold also says two rows fit.
