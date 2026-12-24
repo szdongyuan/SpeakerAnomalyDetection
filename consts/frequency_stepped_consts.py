@@ -1,5 +1,4 @@
 FREQUENCY_STEPPED_METHOD = "frequency_stepped"
-FREQUENCY_STEPPED_WAV_ERROR_KEY = "frequency_stepped_wav_error"
 FREQUENCY_STEPPED_LABEL = "step(sc)"
 FREQUENCY_STEPPED_MODES = {"octave", "custom_linear", "custom_log"}
 FREQUENCY_STEPPED_RESOLUTIONS = {"R3", "R10", "R20", "R40", "R80"}

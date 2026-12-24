@@ -28,7 +28,6 @@ from base.data_struct.golden_sample_context import create_golden_analysis_input,
 from base.golden_sample_comparison import build_golden_curve_comparison
 from base.output_calibration import resolve_output_amplitude
 from base.soundcard_calibration_manager import AnalysisV2paBatch
-from base.stimulus_defaults import has_default_stimulus_source
 from base.stimulus_signal.methods import analysis_stimulus_method, normalize_stimulus_method
 from base.stimulus_resolver import set_data_struct_stimulus_signal
 from consts.acoustic_analysis.common_consts import (
@@ -122,10 +121,12 @@ class GoldenOperation:
         _source_functions("base/load_config.py", ("get_rec_and_play_dict_base_sequence_dict",),
                           builder_ns, class_name="LoadUiConfig")
         self.actual_builder = builder_ns["get_rec_and_play_dict_base_sequence_dict"]
+        from base.stimulus_defaults import has_default_stimulus
+
         self.namespace = dict(
             copy=copy, os=os, json=json, datetime=datetime, DEFAULT_DIR=str(tmp_path),
+            has_default_stimulus=has_default_stimulus,
             normalize_play_record_detail=normalize_play_record_detail,
-            has_default_stimulus_source=has_default_stimulus_source,
             resolve_duplex_sample_rate=resolve_duplex_sample_rate,
             resolve_output_amplitude=resolve_output_amplitude,
             create_golden_context=create_golden_context, create_golden_analysis_input=create_golden_analysis_input,
