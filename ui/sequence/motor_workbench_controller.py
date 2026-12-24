@@ -291,7 +291,7 @@ class MotorWorkbenchController:
             return tr("正在确认测试设置。")
         if self.recording_busy or self._registering_wavs:
             return tr("正在录制、保存或归档，请在完成后启动 TCP 服务。")
-        if self._analysis_tasks:
+        if self._analysis_tasks or getattr(self._analysis_service, "pending_task_count", 0):
             return tr("正在分析，请在完成后启动 TCP 服务。")
         return ""
 
