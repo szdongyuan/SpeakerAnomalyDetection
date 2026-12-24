@@ -751,19 +751,6 @@ def test_load_live_legacy_config_blocks_invalid_speaker_samplerate_atomically(qa
 
 
 def test_default_frequency_stepped_config_uses_speaker_samplerate_not_config_sample_rate(qapp, monkeypatch):
-    calls = []
-
-    def fake_generate_frequency_stepped(**kwargs):
-        calls.append(kwargs)
-        metadata = {
-            "frequency_mode": kwargs["frequency_mode"],
-            "frequencies": kwargs["frequencies"] or [100, 250, 400],
-            "sample_rate": kwargs["sample_rate"],
-            "schedule_sample_rate": kwargs["sample_rate"],
-        }
-        return SimpleNamespace(data=np.zeros(4), metadata=metadata)
-
-    monkeypatch.setattr("ui.stimulus_window.generate_frequency_stepped", fake_generate_frequency_stepped)
     monkeypatch.setattr(
         "ui.stimulus_window.StimulusWindow.load_stimulus_info_from_json",
         staticmethod(
@@ -782,12 +769,10 @@ def test_default_frequency_stepped_config_uses_speaker_samplerate_not_config_sam
         stimulus_config_data=_stimulus_config(sample_rate=44100),
         speaker={"name": "speaker", "samplerate": 48000, "index": 7},
     )
-    calls.clear()
 
     window.default_config_btn_clicked()
 
-    assert calls
-    assert all(call["sample_rate"] == 48000 for call in calls)
+    assert len(window.stimulus_data) == window.stimulus_info["playback_sample_count"]
     assert window.stimulus_info["sample_rate"] == 48000
     assert window.stimulus_info["schedule_sample_rate"] == 48000
 
@@ -940,19 +925,6 @@ def test_offline_load_frequency_stepped_config_uses_loaded_candidate_sample_rate
 def test_offline_default_frequency_stepped_config_uses_default_candidate_sample_rate_not_stale_window_rate(
     qapp, monkeypatch
 ):
-    calls = []
-
-    def fake_generate_frequency_stepped(**kwargs):
-        calls.append(kwargs)
-        metadata = {
-            "frequency_mode": kwargs["frequency_mode"],
-            "frequencies": kwargs["frequencies"] or [100, 250, 400],
-            "sample_rate": kwargs["sample_rate"],
-            "schedule_sample_rate": kwargs["sample_rate"],
-        }
-        return SimpleNamespace(data=np.zeros(4), metadata=metadata)
-
-    monkeypatch.setattr("ui.stimulus_window.generate_frequency_stepped", fake_generate_frequency_stepped)
     monkeypatch.setattr(
         "ui.stimulus_window.StimulusWindow.load_stimulus_info_from_json",
         staticmethod(
@@ -972,12 +944,10 @@ def test_offline_default_frequency_stepped_config_uses_default_candidate_sample_
         speaker=None,
         offline_reference_authoring=True,
     )
-    calls.clear()
 
     window.default_config_btn_clicked()
 
-    assert calls
-    assert all(call["sample_rate"] == 48000 for call in calls)
+    assert len(window.stimulus_data) == window.stimulus_info["playback_sample_count"]
     assert window.stimulus_info["sample_rate"] == 48000
     assert window.stimulus_info["schedule_sample_rate"] == 48000
 

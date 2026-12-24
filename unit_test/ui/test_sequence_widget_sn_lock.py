@@ -4,6 +4,7 @@ import re
 import sys
 import textwrap
 import types
+from copy import deepcopy
 from pathlib import Path
 from datetime import datetime
 
@@ -21,6 +22,7 @@ from base.acquisition_recording_defaults import (
     normalize_record_only_detail,
 )
 from base.pre_processing.alignment_processing import AlignmentProcessing
+from base.stimulus_defaults import has_default_stimulus_source
 from consts.audio_consts import normalize_float_bit_depth
 
 
@@ -212,6 +214,8 @@ def _build_method_namespace():
 
     namespace = {
         "translate": translate,
+        "deepcopy": deepcopy,
+        "has_default_stimulus_source": has_default_stimulus_source,
         "resolve_output_amplitude": resolve_output_amplitude,
         "QApplication": DummyApplication,
         "QSignalBlocker": DummySignalBlocker,

@@ -29,10 +29,18 @@ from base.acquisition_recording_defaults import (
     normalize_record_only_detail,
 )
 from base.audio_sample_rate import resolve_duplex_sample_rate, resolve_input_sample_rate
+from base.stimulus_defaults import (
+    get_default_generated_noise,
+    has_default_stimulus_source,
+    load_default_stimulus_config,
+    set_default_generated_noise,
+)
 from base.stimulus_resolver import (
+    resolve_default_stimulus,
     required_stimulus_wav_key,
     resolve_stimulus_wav_path,
     set_data_struct_stimulus_signal as _safe_set_data_struct_stimulus_signal,
+    validate_default_stimulus_config,
 )
 from base.soundcard_audio_processor import SoundcardAudioProcessor
 from consts import ui_style_const
@@ -157,7 +165,7 @@ def _signal_len_from_rate(detail, sample_rate):
     return int(total_time * resolved_rate)
 
 
-def _operation_sequence_signal_len(mode, detail, mic=None, speaker=None):
+def _operation_sequence_signal_len(mode, detail, mic=None, speaker=None, *, using_config_path=None):
     if mode == "RECORD_ONLY":
         if bool((detail or {}).get("monitor_playback", False)):
             result = resolve_duplex_sample_rate(mic, speaker)
@@ -169,6 +177,11 @@ def _operation_sequence_signal_len(mode, detail, mic=None, speaker=None):
         return 0
     if not result.ok:
         return 0
+    if mode == "PLAY_AND_RECORD" and has_default_stimulus_source(detail):
+        samples, _, _, _ = resolve_default_stimulus(
+            detail, runtime_sample_rate=result.sample_rate, using_config_path=using_config_path
+        )
+        return len(samples)
     return _signal_len_from_rate(detail, result.sample_rate)
 
 
@@ -545,18 +558,26 @@ class AnalysisModelSelect(QDialog):
             MessageBox.warning(self, translate("提示"), output_preparation.error)
             return
 
+        uses_default = has_default_stimulus_source(detail)
         try:
             # Prepare this golden operation's paired stimulus.
-            self.set_data_struct_stimulus_signal(
+            staged_detail = copy.deepcopy(detail) if uses_default else detail
+            association_changed = self.set_data_struct_stimulus_signal(
                 golden_context,
-                detail,
+                staged_detail,
                 using_config_path=self.using_config_path,
                 runtime_sample_rate=runtime_sample_rate,
                 logger=self.default_logger,
             )
         except Exception as e:
-            MessageBox.warning(self, translate("提示"), translate("加载激励失败: {0}").format(str(e)[:200]))
+            reason = str(e)[:200]
+            if uses_default and isinstance(e, OSError):
+                self.default_logger.error(f"Failed to prepare default stimulus for golden capture: {e}")
+                reason = str(e)
+            MessageBox.warning(self, translate("提示"), translate("加载激励失败: {0}").format(reason))
             return
+        if uses_default and association_changed:
+            set_default_generated_noise(seq.detail, get_default_generated_noise(staged_detail))
 
         try:
             stimulus_dict, recorded_dict = LoadUiConfig.get_rec_and_play_dict_base_sequence_dict(
@@ -782,6 +803,7 @@ class AnalysisModelSelect(QDialog):
 
         # Do NOT update main window registry here; only affect this dialog's save target.
         self.using_config_path = file_path
+        self.select_list.config_path = file_path
         self._new_target_path_selected = True
         self._update_current_config_label()
 
@@ -1036,7 +1058,10 @@ class OptionList(ListView):
         model = None
         if name == self.config[0].name:
             detail = self.config[0].detail
-            if self.config[0].mode in ("PLAY_AND_RECORD", "IMPORT_STIMULUS_AUDIO"):
+            if (
+                self.config[0].mode in ("PLAY_AND_RECORD", "IMPORT_STIMULUS_AUDIO")
+                and not has_default_stimulus_source(detail)
+            ):
                 key = required_stimulus_wav_key(detail)
                 if key or detail.get("stimulus_signal_path"):
                     # Resolve old queue-relative WAVs on a copy for the editor.
@@ -1044,7 +1069,9 @@ class OptionList(ListView):
                     detail = dict(detail)
                     detail[key] = resolve_stimulus_wav_path(detail[key], self.config_path)
             if "播放与录制" in self.config[0].name:
-                model = PlayRecordConfigWindow(detail, mic=self.mic, speaker=self.speaker)
+                model = PlayRecordConfigWindow(
+                    detail, mic=self.mic, speaker=self.speaker, using_config_path=self.config_path
+                )
             elif "录制音频" in self.config[0].name:
                 model = RecordConfigWindow(
                     self.config[0].detail,
@@ -1055,15 +1082,26 @@ class OptionList(ListView):
             elif "导入音频" in self.config[0].name:
                 model = ImportAudioConfigWindow(self.config[0].detail, mic=self.mic)
             elif "导入激励与音频" in self.config[0].name:
-                model = ImportStimulusAudioConfigWindow(detail, mic=self.mic, speaker=self.speaker)
+                model = ImportStimulusAudioConfigWindow(
+                    detail, mic=self.mic, speaker=self.speaker, using_config_path=self.config_path
+                )
             if model is None:
                 return
             result = model.exec()
             if result is not None:
+                try:
+                    signal_len = _operation_sequence_signal_len(
+                        self.config[0].mode,
+                        result,
+                        mic=self.mic,
+                        speaker=self.speaker,
+                        using_config_path=self.config_path,
+                    )
+                except ValueError as error:
+                    MessageBox.warning(self, translate("提示"), f'{translate("窗口配置错误，请检查配置!")}\n{error}')
+                    return
                 self.config[0].detail = result
-                self.signal_len = _operation_sequence_signal_len(
-                    self.config[0].mode, result, mic=self.mic, speaker=self.speaker
-                )
+                self.signal_len = signal_len
 
         elif name in self.config[0].display_sequence:
             prev_config_file = DEFAULT_DIR + "ui/ui_config/sequence_config.json"
@@ -1082,13 +1120,11 @@ class OptionList(ListView):
                 self.add_config(name, config_data)
 
     def load_stimulus_config(self):
-        default_config_file = DEFAULT_DIR + "ui/ui_config/default_stimulus.json"
-        code, data = LoadUiConfig.load_data_from_json(default_config_file)
-        if code == 0:
-            return True, data
-        else:
-            self.default_logger.error(f"load default stimulus config error {data}")
-            return False, {}
+        try:
+            return True, load_default_stimulus_config()
+        except ValueError as error:
+            self.default_logger.error(str(error))
+            return False, str(error)
 
     @staticmethod
     def _normalize_record_only_detail(detail):
@@ -1167,12 +1203,17 @@ class OptionList(ListView):
 
                 sequence_config.analysis_list.update(i_analysis_list)
                 self.config.append(sequence_config)
-                self.signal_len = _operation_sequence_signal_len(
-                    sequence_config.mode,
-                    sequence_config.detail,
-                    mic=self.mic,
-                    speaker=self.speaker,
-                )
+                try:
+                    self.signal_len = _operation_sequence_signal_len(
+                        sequence_config.mode,
+                        sequence_config.detail,
+                        mic=self.mic,
+                        speaker=self.speaker,
+                        using_config_path=config_file,
+                    )
+                except ValueError as error:
+                    self.signal_len = 0
+                    self.default_logger.error(str(error))
 
     def clear_option_list(self):
         self.config = list()
@@ -1433,7 +1474,6 @@ class OptionList(ListView):
                 return
             elif text in ["播放与录制", "录制音频", "导入音频", "导入激励与音频"]:
                 self.set_sound_item(text)
-                self.sound_item_type = text
             else:
                 self.set_new_analysis_config(text)
                 self.data_struct.add_stft_or_fft_count(text)
@@ -1444,49 +1484,51 @@ class OptionList(ListView):
     def set_sound_item(self, item_text):
         list_item = QStandardItem(item_text)
         list_item.setIcon(QIcon(":/ui/icon/blank_icon.png"))
-        if self.config:
-            seq_name_list = list()
-            for key, value in self.config.items():
-                seq_name_list.append(key)
-            count = len(seq_name_list)
-
-            while True:
-                seq_name = "seq" + str(count)
-                if seq_name not in seq_name_list:
-                    break
-                count += 1
-        else:
-            seq_name = "seq1"
+        seq_names = {item.seq_name for item in self.config}
+        count = max(len(seq_names), 1)
+        while f"seq{count}" in seq_names:
+            count += 1
+        seq_name = f"seq{count}"
         seq_item = SequenceData(seq_name)
         seq_item.name = item_text
-        if item_text == "播放与录制":
-            flag, config = self.load_stimulus_config()
-            if flag:
-                try:
-                    default_logger = self.default_logger
-                except (AttributeError, RuntimeError):
-                    default_logger = None
-                if default_logger is None:
-                    acquisition_defaults = load_acquisition_defaults()
+        if item_text in ("播放与录制", "导入激励与音频"):
+            loaded, config = self.load_stimulus_config()
+            using_config_path = _safe_dialog_attr(self, "config_path")
+            default_logger = _safe_dialog_attr(self, "default_logger")
+            try:
+                if not loaded:
+                    raise ValueError(config)
+                if has_default_stimulus_source(config):
+                    validate_default_stimulus_config(
+                        config, using_config_path=using_config_path, logger=default_logger
+                    )
+                if item_text == "播放与录制":
+                    acquisition_defaults = (
+                        load_acquisition_defaults()
+                        if default_logger is None
+                        else load_acquisition_defaults(logger=default_logger)
+                    )
+                    play_record_defaults = normalize_play_record_detail(
+                        acquisition_defaults.get("PLAY_AND_RECORD", {})
+                    )
+                    seq_item.mode = "PLAY_AND_RECORD"
+                    seq_item.detail = normalize_play_record_detail(config)
+                    seq_item.detail.update(
+                        recording_start_delay_ms=play_record_defaults["recording_start_delay_ms"],
+                        use_streaming_recording=play_record_defaults["use_streaming_recording"],
+                        monitor_playback=False,
+                    )
                 else:
-                    acquisition_defaults = load_acquisition_defaults(logger=default_logger)
-                play_record_defaults = acquisition_defaults.get("PLAY_AND_RECORD", {})
-                normalized_play_record_defaults = normalize_play_record_detail(play_record_defaults)
-                seq_item.mode = "PLAY_AND_RECORD"
-                seq_item.detail = normalize_play_record_detail(config)
-                seq_item.detail["recording_start_delay_ms"] = normalized_play_record_defaults.get(
-                    "recording_start_delay_ms", 100.0
+                    seq_item.mode = "IMPORT_STIMULUS_AUDIO"
+                    seq_item.detail = config
+                signal_len = _operation_sequence_signal_len(
+                    seq_item.mode, seq_item.detail, mic=self.mic, speaker=self.speaker,
+                    using_config_path=using_config_path,
                 )
-                seq_item.detail["use_streaming_recording"] = bool(
-                    normalized_play_record_defaults.get("use_streaming_recording", False)
-                )
-                seq_item.detail["monitor_playback"] = False
-                self.signal_len = _operation_sequence_signal_len(
-                    seq_item.mode, seq_item.detail, mic=self.mic, speaker=self.speaker
-                )
-            else:
-                MessageBox.warning(self, translate("提示"), translate("窗口配置错误，请检查配置!"))
+            except ValueError as error:
+                MessageBox.warning(self, translate("提示"), f'{translate("窗口配置错误，请检查配置!")}\n{error}')
                 return
+            self.signal_len = signal_len
         elif item_text == "录制音频":
             seq_item.mode = "RECORD_ONLY"
             try:
@@ -1505,17 +1547,8 @@ class OptionList(ListView):
             seq_item.mode = "IMPORT_AUDIO"
             seq_item.detail = {"sample_rate": 44100}
             self.signal_len = 0
-        elif item_text == "导入激励与音频":
-            flag, config = self.load_stimulus_config()
-            if flag:
-                seq_item.mode = "IMPORT_STIMULUS_AUDIO"
-                seq_item.detail = config
-                self.signal_len = 0
-            else:
-                MessageBox.warning(self, translate("提示"), translate("窗口配置错误，请检查配置!"))
-                return
         self.config.append(seq_item)
-
+        self.sound_item_type = item_text
         self.model().insertRow(0, list_item)
 
     def set_new_analysis_config(self, item_text):

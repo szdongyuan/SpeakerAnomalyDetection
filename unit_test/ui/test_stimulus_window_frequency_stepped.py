@@ -13,6 +13,7 @@ from base import stimulus_resolver
 from base.core_algorithm.response.spl_frequency_analyzer import SplFrequencyAnalyzer
 from base.db_manager import DataSave
 from base.pre_processing.audio_thd_frequency_response_analysis import AudioThdFrequencyResponseAnalysis
+from base.save_data import save_audio_simple
 from base.stimulus_signal.frequency_stepped import resolve_frequency_stepped_schedule
 from base.stimulus_signal.methods import normalize_stimulus_method
 from base.stimulus_signal_management import StimulusSignalManagement
@@ -645,12 +646,14 @@ def test_legacy_non_custom_load_after_step_sc_missing_wav_path_clears_stale_exte
 
 
 def test_default_legacy_non_custom_after_step_sc_preserves_external_wav_data(
-    window_factory, monkeypatch
+    window_factory, monkeypatch, tmp_path
 ):
     window = window_factory(_step_sc_payload())
     warnings = []
     generate_calls = []
-    wav_data = np.linspace(-0.5, 0.5, 9)
+    wav_data = np.linspace(-0.5, 0.5, 8820, dtype=np.float32)
+    wav_path = tmp_path / "external.wav"
+    save_audio_simple(str(wav_path), wav_data, 44100)
     legacy_payload = {
         "stimulus_method": "chirp",
         "stimulus_type": "log",
@@ -673,8 +676,8 @@ def test_default_legacy_non_custom_after_step_sc_preserves_external_wav_data(
             stimulus_window.error_code.OK,
             {
                 "stimulus_info": legacy_payload,
-                "stimulus_signal_path": "external.wav",
-                "load_stimulus_signal_path": "external.wav",
+                "stimulus_signal_path": str(wav_path),
+                "load_stimulus_signal_path": str(wav_path),
             },
         )),
     )
@@ -684,15 +687,10 @@ def test_default_legacy_non_custom_after_step_sc_preserves_external_wav_data(
         staticmethod(lambda parent, title, text, *args, **kwargs: warnings.append((title, text))),
     )
 
-    def fake_load_audio(path, sample_rate):
-        assert path.endswith("external.wav")
-        return wav_data.copy(), sample_rate
-
     def record_generate_chirps(**kwargs):
         generate_calls.append(kwargs)
         return np.ones(8), kwargs["sample_rate"]
 
-    monkeypatch.setattr(stimulus_window, "load_audio_simple", fake_load_audio)
     monkeypatch.setattr(
         stimulus_window.StimulusSignal,
         "generate_chirps",
@@ -708,7 +706,9 @@ def test_default_legacy_non_custom_after_step_sc_preserves_external_wav_data(
     assert window.custom_chk_box.isChecked() is False
     assert window.load_wav_path.endswith("external.wav")
     assert window.load_stimulus_signal_path.endswith("external.wav")
-    assert np.array_equal(window.stimulus_data, wav_data)
+    assert window.stimulus_info["total_time"] == pytest.approx(0.2)
+    assert window.total_time_box.value() == pytest.approx(0.2)
+    np.testing.assert_array_equal(window.stimulus_data, wav_data)
 
 
 def test_default_legacy_non_custom_missing_external_path_clears_stale_paths(
@@ -767,7 +767,7 @@ def test_default_legacy_non_custom_missing_external_path_clears_stale_paths(
 
     window.default_config_btn_clicked()
 
-    assert warnings
+    assert warnings == []
     assert generate_calls
     assert window.stimulus_info["stimulus_method"] == "chirp"
     assert window.stimulus_info["use_custom_stimulus"] is True
@@ -2310,23 +2310,19 @@ def test_load_config_step_sc_legacy_wav_payload_falls_back_without_loading_artif
     assert stale_path not in saved_paths
 
 
-def test_default_config_step_sc_legacy_wav_payload_falls_back_without_loading_artifact(
+def test_invalid_default_config_step_sc_with_missing_wav_preserves_window_state(
     window_factory, monkeypatch
 ):
     stale_path = "legacy-step-sc.wav"
     warnings = []
-    saved_paths = []
     window = window_factory()
+    previous_info = deepcopy(window.stimulus_info)
+    previous_waveform = window.stimulus_data.copy()
 
     def fail_if_loaded(*args, **kwargs):
         raise AssertionError("unsupported step(sc) artifact should not be loaded")
 
     monkeypatch.setattr(stimulus_window, "load_audio_simple", fail_if_loaded)
-    monkeypatch.setattr(
-        stimulus_window,
-        "save_audio_simple",
-        lambda path, *args, **kwargs: saved_paths.append(path),
-    )
     monkeypatch.setattr(
         StimulusWindow,
         "load_stimulus_info_from_json",
@@ -2347,18 +2343,10 @@ def test_default_config_step_sc_legacy_wav_payload_falls_back_without_loading_ar
 
     window.default_config_btn_clicked()
 
-    _assert_unsupported_step_sc_fallback(window, warnings, stale_path)
-
-    monkeypatch.setattr(window, "set_ai_popup", lambda: None)
-    monkeypatch.setattr(window, "close", lambda: None)
-    monkeypatch.setattr(window, "load_stimulus_wav", lambda: pytest.fail("stale WAV branch reused"))
-
-    window.ok_btn_clicked()
-
-    assert window.final_save_data["stimulus_info"]["stimulus_method"] != "step(sc)"
-    assert window.final_save_data["stimulus_info"]["stimulus_method"] != "frequency_stepped"
-    assert window.final_save_data.get("load_stimulus_signal_path") is None
-    assert stale_path not in saved_paths
+    assert "step(sc)" in warnings[-1][1]
+    assert stale_path in warnings[-1][1]
+    assert window.stimulus_info == previous_info
+    np.testing.assert_array_equal(window.stimulus_data, previous_waveform)
 
 
 def test_step_sc_save_uses_parameters_without_writing_audio(window_factory, monkeypatch):

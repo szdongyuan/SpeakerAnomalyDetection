@@ -76,7 +76,7 @@ def build():
         "sequence_config.json": sequence,
         "none_path.json": [],
         "analysis_default_config.json": {"POL": dict(DEFAULT_POLARITY_CONFIG, golden_sample_checked=True)},
-        "default_stimulus.json": detail,
+        "default_stimulus.json": dict(detail, stimulus_info=dict(stimulus, use_custom_stimulus=True)),
         "sequence_config_registry.json": {"极性试测-扫频": "ui/ui_config/polarity_trial.json",
             "极性试测-步进": "ui/ui_config/polarity_step_trial.json",
             "极性试测-step(sc)": "ui/ui_config/polarity_sc_trial.json",

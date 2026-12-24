@@ -14,7 +14,8 @@ from base.acquisition_recording_defaults import (
     save_acquisition_default,
 )
 from base.audio_sample_rate import resolve_duplex_sample_rate, resolve_input_sample_rate, resolve_output_sample_rate
-from base.stimulus_resolver import _generate_stimulus_data
+from base.stimulus_defaults import has_default_stimulus_source
+from base.stimulus_resolver import _generate_stimulus_data, resolve_default_stimulus
 from base.stimulus_signal.methods import normalize_stimulus_method
 from consts.frequency_stepped_consts import FREQUENCY_STEPPED_METHOD
 from ui.custom_ui_widget.widgets import (
@@ -110,8 +111,9 @@ class BaseConfigWindow(QDialog):
 
 
 class PlayRecordConfigWindow(BaseConfigWindow):
-    def __init__(self, stimulus_config_data, mic=None, speaker=None):
+    def __init__(self, stimulus_config_data, mic=None, speaker=None, *, using_config_path=None):
         super().__init__(mic=mic, speaker=speaker)
+        self.using_config_path = using_config_path
         self.setWindowTitle(translate("播放与录制"))
         self.stimulus_config_data = normalize_play_record_detail(stimulus_config_data)
         self.clicked_stimulus_btn_flag = False
@@ -136,8 +138,25 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         label_time = Label(translate("音频时长:"))
 
         self.time_input = LineEdit()
-        total_time = self.stimulus_config_data["stimulus_info"]["total_time"]
-        self.time_input.setText(translate("{0:.1f} 秒").format(total_time))
+        info = self.stimulus_config_data.get("stimulus_info")
+        total_time = info.get("total_time") if isinstance(info, dict) else None
+        if has_default_stimulus_source(self.stimulus_config_data):
+            rate = resolve_duplex_sample_rate(self.mic, self.speaker)
+            if rate.ok:
+                try:
+                    _, _, preview_info, _ = resolve_default_stimulus(
+                        self.stimulus_config_data,
+                        runtime_sample_rate=rate.sample_rate,
+                        using_config_path=self.using_config_path,
+                        logger=self.logger,
+                    )
+                except ValueError as error:
+                    self.logger.warning(str(error))
+                else:
+                    total_time = preview_info["total_time"]
+        if type(total_time) not in (int, float):
+            total_time = 0.0
+        self._set_duration_summary(total_time)
         self.time_input.setReadOnly(True)
 
         label_input_device = Label(translate("输入设备:"))
@@ -200,6 +219,9 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         return self._has_device_name(self.speaker) and resolve_duplex_sample_rate(self.mic, self.speaker).ok
 
     def _synchronize_stimulus_payload_sample_rate(self, sample_rate):
+        if has_default_stimulus_source(self.stimulus_config_data):
+            # OptionList calculates the active sample count from the original source at the duplex rate.
+            return True
         self.stimulus_config_data["sample_rate"] = int(sample_rate)
         stimulus_info = self.stimulus_config_data.get("stimulus_info")
         if not isinstance(stimulus_info, dict):
@@ -290,14 +312,28 @@ class PlayRecordConfigWindow(BaseConfigWindow):
         stimulus_config_data = deepcopy(self.stimulus_config_data)
         stimulus_config_data.pop("use_streaming_recording", None)
         stimulus_config_data.pop("recording_start_delay_ms", None)
-        self.stimulus_window = StimulusWindow(stimulus_config_data=stimulus_config_data, speaker=self.speaker)
+        self.stimulus_window = StimulusWindow(
+            stimulus_config_data=stimulus_config_data,
+            speaker=self.speaker,
+            **({"using_config_path": self.using_config_path} if self.using_config_path else {}),
+        )
         self.refresh_stimulus_flag = self.stimulus_window.on_exec()
         if self.refresh_stimulus_flag:
             self.stimulus_config_data = normalize_play_record_detail(self.stimulus_window.final_save_data)
             self.stimulus_config_data["use_streaming_recording"] = streaming_recording
             self.stimulus_config_data["recording_start_delay_ms"] = recording_start_delay_ms
             self.stimulus_signal = self.stimulus_window.stimulus_data
-            total_time = self.update_ui_total_time(self.stimulus_config_data["stimulus_info"])
+            if has_default_stimulus_source(self.stimulus_config_data):
+                total_time = self.stimulus_window.stimulus_info["total_time"]
+            else:
+                total_time = self.update_ui_total_time(self.stimulus_config_data["stimulus_info"])
+            self._set_duration_summary(total_time)
+
+    def _set_duration_summary(self, total_time):
+        if has_default_stimulus_source(self.stimulus_config_data) and total_time != round(total_time, 1):
+            duration = f"{total_time:.6f}".rstrip("0").rstrip(".")
+            self.time_input.setText(duration + translate(" 秒"))
+        else:
             self.time_input.setText(translate("{0:.1f} 秒").format(total_time))
 
     def update_ui_total_time(self, stimulus_info):
@@ -549,8 +585,9 @@ class ImportAudioConfigWindow(BaseConfigWindow):
 
 
 class ImportStimulusAudioConfigWindow(BaseConfigWindow):
-    def __init__(self, stimulus_config_data, mic=None, speaker=None):
+    def __init__(self, stimulus_config_data, mic=None, speaker=None, *, using_config_path=None):
         super().__init__(mic=mic, speaker=speaker)
+        self.using_config_path = using_config_path
         self.setWindowTitle(translate("导入激励与音频"))
         self.setMinimumSize(220, 150)
         self.resize(220, 150)
@@ -601,6 +638,7 @@ class ImportStimulusAudioConfigWindow(BaseConfigWindow):
             stimulus_config_data=self.stimulus_config_data,
             speaker=self.speaker,
             offline_reference_authoring=True,
+            **({"using_config_path": self.using_config_path} if self.using_config_path else {}),
         )
         self.refresh_stimulus_flag = self.stimulus_window.on_exec()
         if self.refresh_stimulus_flag:
