@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import QApplication, QLineEdit
 
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.load_config import LoadUiConfig
+from base.stimulus_resolver import set_data_struct_stimulus_signal
 from base.output_calibration import OutputCalibrationCache
 from base.soundcard_calibration_manager import SoundcardCalibrationManager
 from ui import operation_sequence
@@ -48,12 +49,14 @@ def calibrated(tmp_path, monkeypatch):
 
 
 def window(calibrated, *, amplitude=None, voltage=1.0, mode="PLAY_AND_RECORD"):
-    info = {"voltage": voltage, "voltage_type": "RMS", "total_time": 0.01, "sample_rate": 48000}
+    info = {
+        "voltage": voltage, "voltage_type": "RMS", "total_time": 0.01,
+        "sample_rate": 48000, "stimulus_method": "chirp",
+    }
     if amplitude is not None:
         info["amplitude"] = amplitude
     win = _window(mode, {"stimulus_info": info, "recording_start_delay_ms": 125.0}, speaker=calibrated.speaker)
-    win.data_struct.stimulus_info = deepcopy(info)
-    win.data_struct.stimulus_data = np.array([0.2, -0.4], dtype=np.float32)
+    set_data_struct_stimulus_signal(win.data_struct, {"stimulus_info": info}, runtime_sample_rate=48000)
     win.data_struct.clear_data = MethodType(DataDealStruct.clear_data, win.data_struct)
     win._output_calibration_cache = OutputCalibrationCache()
     win._output_calibration_config_revision = 0
@@ -284,7 +287,7 @@ def test_golden_sample_prepares_own_amplitude_and_preserves_ordinary_state(calib
 
     def generate(data_struct, detail, **kwargs):
         data_struct.stimulus_info = deepcopy(detail["stimulus_info"])
-        data_struct.stimulus_data = np.array([0.2, -0.4], dtype=np.float32)
+        data_struct.stimulus_data = old_data.copy()
         return True
 
     selector.set_data_struct_stimulus_signal = generate

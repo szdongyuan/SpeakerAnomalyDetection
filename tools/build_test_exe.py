@@ -54,7 +54,7 @@ def build():
     stimulus = dict(total_time=1.0, repeat_times=1, voltage=0.1, voltage_type="RMS",
                     stimulus_method="chirp", stimulus_type="log", start_freq=100,
                     stop_freq=8000, sample_rate=48000, use_custom_stimulus=False)
-    detail = dict(stimulus_info=stimulus, stimulus_signal_path=None, load_stimulus_signal_path=None,
+    detail = dict(stimulus_info=stimulus, load_stimulus_signal_path=None,
                   use_streaming_recording=False, recording_start_delay_ms=100.0)
     name = "极性检测 (POL) 1"
     def trial_sequence(stimulus_detail):

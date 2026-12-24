@@ -107,7 +107,7 @@ class GoldenOperation:
         self.analysis_cfg = {"display_sequence": ["FR"], "golden_sample_result_path": "old.json", **self.items}
         stimulus_path = tmp_path / "stimulus.wav"
         sf.write(stimulus_path, self.stimulus, self.sr, subtype="FLOAT")
-        self.detail = {"stimulus_info": self.info, "stimulus_signal_path": str(stimulus_path),
+        self.detail = {"stimulus_info": self.info, "load_stimulus_signal_path": str(stimulus_path),
                        "recording_start_delay_ms": 125.0}
         self.dialog = SimpleNamespace(
             select_list=SimpleNamespace(config=[SimpleNamespace(detail=self.detail, analysis_list=self.analysis_cfg)],
@@ -207,8 +207,13 @@ class GoldenOperation:
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-@pytest.mark.parametrize("method", ["chirp", "step", "frequency_stepped"])
-def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accepted, method):
+@pytest.mark.parametrize("method,matching_length", [
+    ("chirp", True), ("step", True), ("frequency_stepped", True), ("frequency_stepped", False),
+])
+def test_pol_only_golden_capture_requires_confirmation_and_supported_prepared_stimulus(
+    tmp_path, accepted, method, matching_length,
+):
+    from base.polarity_messages import reason_text
     from base.polarity_reference import (
         create_reference_metadata, load_reference, is_supported_polarity_stimulus, reference_wav_path_for_json,
     )
@@ -228,15 +233,17 @@ def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accept
                 min_cycles=3, frequency_mode="custom_log", start_freq=80, stop_freq=6000, num_steps=10)
             raw, info = generated.data, generated.metadata
             body_count = info["alignment_sample_count"]
+            if not matching_length:
+                raw = raw[:-1]
         operation.stimulus = np.asarray(raw, dtype=np.float32)
         operation.b = operation.stimulus[:body_count] * .25
         operation.detail["stimulus_info"] = info
-        sf.write(operation.detail["stimulus_signal_path"], operation.stimulus, operation.sr, subtype="FLOAT")
+        sf.write(operation.detail["load_stimulus_signal_path"], operation.stimulus, operation.sr, subtype="FLOAT")
     operation.items.clear()
     operation.analysis_cfg.clear()
     operation.analysis_cfg.update(display_sequence=["POL1"], POL1={"type": "POL", "golden_sample_checked": True})
     operation.dialog.select_list.config[0].mode = "PLAY_AND_RECORD"
-    operation.namespace.update(reason_text=str,
+    operation.namespace.update(reason_text=reason_text,
                                create_reference_metadata=create_reference_metadata,
                                reference_wav_path_for_json=reference_wav_path_for_json,
                                is_supported_polarity_stimulus=is_supported_polarity_stimulus)
@@ -245,7 +252,14 @@ def test_pol_only_golden_capture_requires_positive_confirmation(tmp_path, accept
     message_box.question = lambda *args, **kwargs: int(accepted)
     operation.run()
     operation.assert_ordinary_unchanged()
-    if accepted:
+    if accepted and not matching_length:
+        assert operation.context.stimulus_info["stimulus_method"] == "external_wav"
+        assert operation.events == ["prepare"]
+        assert operation.warnings == [reason_text("unsupported_stimulus")]
+        assert not operation.output.exists()
+        assert GOLDEN_SAMPLE_RESULT_PATH_KEY not in operation.analysis_cfg
+    elif accepted:
+        assert operation.context.stimulus_info["stimulus_method"] == method
         assert operation.warnings == operation.errors == []
         reference, metadata = load_reference(operation.output, operation.context.stimulus_data, operation.sr, 2)
         np.testing.assert_array_equal(reference, operation.b)
@@ -680,4 +694,184 @@ def test_missing_calibration_skips_affected_items_and_preserves_partial_or_empty
     assert operation.analysis_cfg["golden_sample_result_path"] == str(operation.output).replace("\\", "/")
     if keep_valid_item:
         np.testing.assert_allclose(operation.saved_result()["fr"], operation.expected(operation.b).magnitude_db)
+    operation.assert_ordinary_unchanged()
+
+
+@pytest.fixture
+def generated_golden_queue(tmp_path, monkeypatch):
+    from base.stimulus_resolver import QueueStimulusCache, StimulusSignal
+
+    operation = GoldenOperation(tmp_path)
+    del operation.detail["load_stimulus_signal_path"]
+    operation.detail["stimulus_info"]["stimulus_type"] = "log"
+    generated = []
+
+    def generate(**info):
+        if info["stop_freq"] == 0:
+            raise ValueError("invalid draft stimulus")
+        data = operation.stimulus / (len(generated) + 1)
+        generated.append(data)
+        count = round(len(data) * info["sample_rate"] / operation.sr)
+        return data[:count], info["sample_rate"]
+
+    monkeypatch.setattr(StimulusSignal, "generate_chirps", staticmethod(generate))
+    active_path = str(tmp_path / "active.json")
+    operation.dialog.using_config_path = active_path
+    active_cache = QueueStimulusCache()
+    operation.dialog.stimulus_draft = QueueStimulusCache(reuse=active_cache)
+    active_detail = copy.deepcopy(operation.detail)
+    operation.dialog._new_target_path_selected = False
+    operation.dialog.config_saved = False
+    operation.dialog.accept = lambda: None
+    operation.dialog.format_config_data = lambda *args, **kwargs: [
+        {"seq1": {"acq": {"mode": "PLAY_AND_RECORD", "detail": copy.deepcopy(operation.detail)}}}
+    ]
+    operation.namespace["LoadUiConfig"]._load_sequence_config_registry = lambda: {"active": active_path}
+
+    def save(config, path):
+        Path(path).write_text(json.dumps(config), encoding="utf-8")
+        return True
+
+    operation.namespace["LoadUiConfig"].save_sequence_config_to_json = save
+    _source_functions("ui/operation_sequence.py", ("ok_btn_clicked",), operation.namespace,
+                      class_name="AnalysisModelSelect")
+
+    def prepare_normal(detail):
+        ordinary = SimpleNamespace()
+        set_data_struct_stimulus_signal(
+            ordinary, detail, using_config_path=active_path,
+            runtime_sample_rate=operation.sr, cache=active_cache,
+        )
+        return ordinary.stimulus_data
+
+    def confirm(old_mode="PLAY_AND_RECORD"):
+        from ui.sequence import sequence_widget
+        from unit_test.ui.test_default_stimulus_runtime import QueueRuntime
+
+        queue = QueueRuntime(old_mode, tmp_path)
+        queue.sequence_config[0]["seq1"]["acq"]["detail"] = active_detail
+        queue.stimulus_cache = active_cache
+        queue.using_config_path = active_path
+
+        def reload_saved_queue():
+            queue.sequence_config = json.loads(Path(active_path).read_text(encoding="utf-8"))
+
+        queue.get_sequence_config_from_json = reload_saved_queue
+        monkeypatch.setattr(sequence_widget, "get_recorded_info", lambda *args: (str(tmp_path / "normal.wav"), {}))
+        main = SimpleNamespace(sequence_window=queue, mic=queue.mic, speaker=queue.speaker, mic_channels=[0])
+        operation.dialog.exec = lambda: operation.namespace["ok_btn_clicked"](operation.dialog)
+        main_namespace = {"AnalysisModelSelect": lambda *args, **kwargs: operation.dialog, "sleep": lambda _: None}
+        _source_functions("main_window.py", ("analysis_model_select",), main_namespace, class_name="MainWindow")
+        main_namespace["analysis_model_select"](main)
+        return queue
+
+    return operation, generated, prepare_normal, confirm
+
+
+def test_cancelled_golden_draft_keeps_the_active_waveform(generated_golden_queue):
+    operation, generated, prepare_normal, _ = generated_golden_queue
+    active_detail = copy.deepcopy(operation.detail)
+    first = prepare_normal(active_detail)
+    operation.run()
+    assert operation.playback["data"] is first
+    assert len(generated) == 1
+
+    operation.detail["stimulus_info"]["stop_freq"] = 4500
+    operation.run()
+    draft = operation.playback["data"]
+    assert draft is not first
+    assert len(generated) == 2
+
+    # Closing without OK leaves the saved queue and its prepared waveform in use.
+    assert not operation.dialog.config_saved
+    assert prepare_normal(active_detail) is first
+    assert len(generated) == 2
+    operation.assert_ordinary_unchanged()
+
+
+@pytest.mark.parametrize("already_recorded", [False, True])
+def test_saved_golden_draft_seeds_playback_of_the_committed_definition(generated_golden_queue, already_recorded):
+    operation, generated, prepare_normal, confirm = generated_golden_queue
+    if already_recorded:
+        prepare_normal(copy.deepcopy(operation.detail))
+        operation.detail["stimulus_info"]["stop_freq"] = 4500
+
+    operation.run()
+    draft = operation.playback["data"]
+    queue = confirm()
+
+    assert operation.dialog.config_saved
+    saved_config = json.loads(Path(operation.dialog.using_config_path).read_text(encoding="utf-8"))
+    saved_detail = saved_config[0]["seq1"]["acq"]["detail"]
+    assert queue.sequence_config[0]["seq1"]["acq"]["detail"] == saved_detail
+    assert queue.reset_work_pram("first")[0]["data"] is draft
+    assert len(generated) == 1 + already_recorded
+    operation.assert_ordinary_unchanged()
+
+
+@pytest.mark.parametrize("draft_change", ["failure", "other_queue", "other_rate", "manual"])
+def test_golden_draft_preparation_does_not_evict_live_capture(generated_golden_queue, tmp_path, draft_change):
+    operation, generated, prepare_normal, _ = generated_golden_queue
+    active_detail = copy.deepcopy(operation.detail)
+    first = prepare_normal(active_detail)
+    if draft_change == "failure":
+        operation.detail["stimulus_info"]["stop_freq"] = 0
+    elif draft_change == "other_queue":
+        operation.dialog.using_config_path = str(tmp_path / "other.json")
+    elif draft_change == "other_rate":
+        operation.dialog.mic["samplerate"] = operation.dialog.speaker["samplerate"] = 44100
+        operation.namespace["SoundcardAudioProcessor"] = lambda: SimpleNamespace(
+            sd_play_rec=lambda *args, **kwargs: (1, None)
+        )
+    else:
+        operation.detail["load_stimulus_signal_path"] = str(tmp_path / "stimulus.wav")
+
+    operation.run()
+    assert len(generated) == (2 if draft_change in {"other_queue", "other_rate"} else 1)
+    assert prepare_normal(active_detail) is first
+    operation.assert_ordinary_unchanged()
+
+
+def test_main_uses_the_saved_golden_waveform_when_the_acquisition_mode_changes(generated_golden_queue):
+    operation, generated, _, confirm = generated_golden_queue
+    operation.run()
+    draft = operation.playback["data"]
+    queue = confirm(old_mode="IMPORT_STIMULUS_AUDIO")
+
+    assert queue.sequence_config[0]["seq1"]["acq"]["mode"] == "PLAY_AND_RECORD"
+    assert queue.reset_work_pram("first")[0]["data"] is draft
+    assert len(generated) == 1
+
+
+@pytest.mark.parametrize("boundary", ["generation", "recording", "cancel_save", "failed_save"])
+def test_second_golden_attempt_failure_preserves_the_saved_waveform(generated_golden_queue, tmp_path, boundary):
+    operation, generated, _, confirm = generated_golden_queue
+    saved_stop_freq = operation.detail["stimulus_info"]["stop_freq"]
+    operation.run()
+    saved_samples = operation.playback["data"]
+    saved_result_path = operation.analysis_cfg[GOLDEN_SAMPLE_RESULT_PATH_KEY]
+    assert saved_result_path == operation.output.as_posix()
+
+    operation.detail["stimulus_info"]["stop_freq"] = 0 if boundary == "generation" else 4500
+    if boundary == "recording":
+        operation.namespace["SoundcardAudioProcessor"] = lambda: SimpleNamespace(
+            sd_play_rec=lambda *args, **kwargs: (1, None)
+        )
+    elif boundary == "cancel_save":
+        operation.namespace["QFileDialog"].getSaveFileName = lambda *args, **kwargs: ("", "")
+    elif boundary == "failed_save":
+        def fail_write(*args, **kwargs):
+            raise OSError("failed golden result write")
+
+        operation.output = tmp_path / "failed-golden.json"
+        operation.namespace["json"] = SimpleNamespace(dump=fail_write)
+
+    operation.run()
+    assert operation.analysis_cfg[GOLDEN_SAMPLE_RESULT_PATH_KEY] == saved_result_path
+    assert len(generated) == (1 if boundary == "generation" else 2)
+
+    operation.detail["stimulus_info"]["stop_freq"] = saved_stop_freq
+    started, _, _ = confirm().reset_work_pram("saved")
+    assert started["data"] is saved_samples
+    assert len(generated) == (1 if boundary == "generation" else 2)
     operation.assert_ordinary_unchanged()

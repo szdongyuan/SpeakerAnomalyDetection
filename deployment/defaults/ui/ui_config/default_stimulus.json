@@ -11,6 +11,5 @@
     "sample_rate": 48000,
     "use_custom_stimulus": true
   },
-  "stimulus_signal_path": null,
   "load_stimulus_signal_path": null
 }

@@ -997,3 +997,27 @@ def test_config_button_order(qapp, monkeypatch, class_name):
         assert calls == expected_calls
     finally:
         window.close()
+
+@pytest.mark.parametrize("default", [True, False])
+def test_play_record_config_confirms_manual_step_without_regenerating(qapp, monkeypatch, tmp_path, default):
+    import numpy as np
+    from scipy.io import wavfile
+    from ui import acquisition_config_window
+
+    wavfile.write(tmp_path / "tone.wav", 48000, np.ones(9600, np.float32))
+    detail = {
+        "stimulus_info": {"stimulus_method": "frequency_stepped", "sample_rate": 44100, "total_time": 1.0},
+        "load_stimulus_signal_path": "tone.wav",
+    }
+    if default:
+        detail["default_stimulus_source"] = {}
+    device = {"name": "test", "samplerate": 48000}
+    monkeypatch.setattr(acquisition_config_window, "_generate_stimulus_data",
+                        lambda *args, **kwargs: pytest.fail("generated reference for selected manual WAV"))
+    dialog = acquisition_config_window.PlayRecordConfigWindow(
+        detail, mic=device, speaker=device, using_config_path=str(tmp_path / "queue.json"),
+    )
+    assert dialog.time_input.text().startswith("0.2")
+    dialog.on_click_ok_btn()
+    assert dialog.final_data["stimulus_info"] == detail["stimulus_info"]
+    assert dialog.final_data["sample_rate"] == 48000

@@ -348,7 +348,11 @@ def test_play_and_record_ai_dialog_uses_duplex_samplerate_not_stale_config_sampl
     option_list = _option_list_with_loaded_config(
         monkeypatch,
         "PLAY_AND_RECORD",
-        {"sample_rate": 44100, "total_time": 1.0, "stimulus_info": {"sample_rate": 44100, "total_time": 1.0}},
+        {
+            "sample_rate": 44100,
+            "total_time": 1.0,
+            "stimulus_info": {"stimulus_method": "chirp", "sample_rate": 44100, "total_time": 1.0},
+        },
         mic={"samplerate": 48000, "hostapi": 1, "name": "mic"},
         speaker={"samplerate": 48000, "hostapi": 1, "name": "speaker"},
     )

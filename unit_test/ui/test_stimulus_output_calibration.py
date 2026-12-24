@@ -50,7 +50,6 @@ def environment(qapp, tmp_path, monkeypatch, real_sd_play):
     monkeypatch.setattr(module.MessageBox, "warning", lambda *args: warnings.append(args[-1]))
     monkeypatch.setattr(module, "load_audio_simple", lambda *args: (np.zeros(32), None))
     monkeypatch.setattr(module, "save_audio_simple", lambda *args: None)
-    monkeypatch.setattr(module.model_consts, "STORED_STIMULUS_PATH", str(tmp_path / "stored"))
     monkeypatch.setattr(module, "DEFAULT_DIR", str(tmp_path) + "/")
     monkeypatch.setattr(StimulusWindow, "set_ai_popup", lambda self: None)
 

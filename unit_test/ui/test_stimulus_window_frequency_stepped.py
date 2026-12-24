@@ -47,7 +47,8 @@ def window_factory(qapp, monkeypatch, local_tmp_path):
     monkeypatch.setattr(stimulus_window, "save_audio_simple", lambda *args, **kwargs: None)
     monkeypatch.setattr(StimulusWindow, "get_max_input_voltage", lambda self: 5.0)
     monkeypatch.setattr(StimulusWindow, "get_predict_amplitude", staticmethod(lambda voltage: float(voltage)))
-    monkeypatch.setattr(stimulus_window.model_consts, "STORED_STIMULUS_PATH", str(local_tmp_path / "stored_stimulus"))
+
+    (local_tmp_path / "seed.wav").touch()
 
     def _factory(stimulus_info=None):
         info = {
@@ -73,6 +74,7 @@ def window_factory(qapp, monkeypatch, local_tmp_path):
                 "load_stimulus_signal_path": "seed.wav" if info.get("use_custom_stimulus") is False else None,
             },
             speaker={"name": "speaker", "samplerate": 44100, "index": 7},
+            using_config_path=str(local_tmp_path / "queue.json"),
         )
         qapp.processEvents()
         return window
@@ -822,7 +824,7 @@ def test_legacy_non_custom_hydration_after_step_sc_missing_wav_path_warns_withou
     assert window.stimulus_data is not None
 
 
-def test_constructor_legacy_non_custom_missing_wav_repairs_and_ok_does_not_samefile_none(
+def test_constructor_legacy_non_custom_without_manual_path_uses_parameters(
     qapp, monkeypatch
 ):
     warnings = []
@@ -869,7 +871,7 @@ def test_constructor_legacy_non_custom_missing_wav_repairs_and_ok_does_not_samef
     qapp.processEvents()
 
     assert calls == []
-    assert warnings
+    assert not warnings
     assert window.stimulus_info["stimulus_method"] == "chirp"
     assert window.stimulus_info["use_custom_stimulus"] is True
     assert window.custom_chk_box.isChecked() is True
@@ -1178,7 +1180,7 @@ def test_method_entry_generation_failure_rolls_back_to_legacy_and_preserves_reta
     for rich_key in ["frequency_mode", "frequencies", "segments", "step_durations", "resolution"]:
         assert rich_key not in saved["stimulus_info"]
     assert not saved_paths
-    assert saved["stimulus_signal_path"] is None
+    assert "stimulus_signal_path" not in saved
 
 
 def test_custom_to_octave_round_trip_assigns_valid_default_resolution(window_factory):
@@ -1932,8 +1934,6 @@ def test_step_sc_end_to_end_json_db_runtime_and_analysis_use_retained_schedule(
     assert code == error_code.OK, msg
     monkeypatch.setattr(model_consts, "AUDIO_DATABASE_PATH", str(db_path))
     monkeypatch.setattr(model_consts, "STORED_STIMULUS_PATH", str(stimulus_dir))
-    monkeypatch.setattr(stimulus_window.model_consts, "STORED_STIMULUS_PATH", str(stimulus_dir))
-    monkeypatch.setattr(stimulus_resolver.model_consts, "STORED_STIMULUS_PATH", str(stimulus_dir))
 
     retained_frequencies = [100.123, 200.456, 400.789]
     window = window_factory(
@@ -1985,10 +1985,11 @@ def test_step_sc_end_to_end_json_db_runtime_and_analysis_use_retained_schedule(
     ) is False
     playback = data_struct.stimulus_data
     sample_rate = data_struct.sample_rate
-    runtime_info = detail["stimulus_info"]
+    runtime_info = data_struct.stimulus_info
+    assert detail["stimulus_info"] == db_info
     assert sample_rate == 48000
     assert detail["stimulus_signal_path"] == "stale.wav"
-    assert saved["stimulus_signal_path"] is None
+    assert "stimulus_signal_path" not in saved
     assert len(playback) == runtime_info["playback_sample_count"]
     assert runtime_info["frequencies"] == retained_frequencies
     alignment_reference = alignment_reference_from_stimulus(
@@ -2382,7 +2383,7 @@ def test_step_sc_save_uses_parameters_without_writing_audio(window_factory, monk
 
     saved = window.save_stimulus_to_json()
     assert not saved_paths
-    assert saved["stimulus_signal_path"] is None
+    assert "stimulus_signal_path" not in saved
     assert saved["stimulus_info"]["frequency_mode"] == "custom_linear"
     assert len(saved["stimulus_info"]["frequencies"]) == 120
 
@@ -2731,14 +2732,18 @@ def test_constructor_missing_schedule_field_step_sc_warns_and_falls_back(qapp, m
     assert window.stimulus_data is not None
 
 
-def test_constructor_legacy_step_sc_method_does_not_crash_or_hydrate_as_frequency_stepped(qapp, monkeypatch):
+def test_constructor_legacy_step_sc_method_can_use_selected_manual_wav(qapp, monkeypatch, local_tmp_path):
     warnings = []
     stale_path = "legacy-step-sc.wav"
+    (local_tmp_path / stale_path).touch()
 
-    def fail_if_loaded(*args, **kwargs):
-        raise FileNotFoundError("unsupported step(sc) artifact should not be loaded")
+    samples = np.ones(8, np.float32)
 
-    monkeypatch.setattr(stimulus_window, "load_audio_simple", fail_if_loaded)
+    def load_selected(path, sample_rate):
+        assert Path(path).name == stale_path
+        return samples, sample_rate
+
+    monkeypatch.setattr(stimulus_window, "load_audio_simple", load_selected)
     monkeypatch.setattr(stimulus_window, "save_audio_simple", lambda *args, **kwargs: None)
     monkeypatch.setattr(StimulusWindow, "get_max_input_voltage", lambda self: 5.0)
     monkeypatch.setattr(StimulusWindow, "get_predict_amplitude", staticmethod(lambda voltage: float(voltage)))
@@ -2759,16 +2764,18 @@ def test_constructor_legacy_step_sc_method_does_not_crash_or_hydrate_as_frequenc
             "load_stimulus_signal_path": stale_path,
         },
         speaker={"name": "speaker", "samplerate": 44100, "index": 7},
+        using_config_path=str(local_tmp_path / "queue.json"),
     )
     qapp.processEvents()
 
     assert window.stimulus_info["stimulus_method"] not in {"frequency_stepped", "step(sc)"}
     assert window.stimulus_info["stimulus_method"] in StimulusWindow.SUPPORTED_STIMULUS_METHODS
-    assert window.stimulus_data is not None
-    assert len(window.stimulus_data) == 44100
-    assert window.load_wav_path in {"", None}
-    assert window.load_stimulus_signal_path is None
-    assert window._legacy_external_wav_loaded_by_user is False
+    np.testing.assert_array_equal(window.stimulus_data, samples)
+    assert not warnings
+    assert not window.custom_chk_box.isChecked()
+    window.ok_btn_clicked()
+    assert window.final_save_data["stimulus_info"]["stimulus_method"] == "step(sc)"
+    assert window.final_save_data["load_stimulus_signal_path"] == stale_path
 
 
 def test_constructor_invalid_step_sc_missing_artifact_path_does_not_load_wav(qapp, monkeypatch):
@@ -2870,7 +2877,7 @@ def test_constructor_step_sc_artifact_path_then_legacy_custom_off_ok_cannot_save
     qapp.processEvents()
 
     assert window.stimulus_info["stimulus_method"] == "frequency_stepped"
-    assert window.load_wav_path == artifact_path
+    assert window.load_wav_path is None
     assert window.load_stimulus_signal_path is None
 
     window.stimulus_method_combo_box.setCurrentText("啁啾")
@@ -2935,7 +2942,7 @@ def test_legacy_json_paths_remain_scalar_after_step_sc_round_trip(
 
     info = saved["stimulus_info"]
     assert info["stimulus_method"] == expected_method
-    assert bool(saved["stimulus_signal_path"]) == (expected_method == "noise")
+    assert "stimulus_signal_path" not in saved
     for rich_key in [
         "frequency_mode",
         "frequencies",
@@ -2948,11 +2955,7 @@ def test_legacy_json_paths_remain_scalar_after_step_sc_round_trip(
         "resolution",
     ]:
         assert rich_key not in info
-    if expected_method == "noise":
-        assert len(saved_paths) == 1
-        assert saved_paths[0].endswith(".wav")
-    else:
-        assert not saved_paths
+    assert not saved_paths
 
 
 def test_switching_step_sc_to_legacy_syncs_start_stop_from_visible_rounded_controls(
@@ -3045,7 +3048,7 @@ def test_loading_legacy_after_rich_step_sc_strips_rich_fields_without_saving_wav
         assert rich_key not in window.stimulus_info
         assert rich_key not in saved["stimulus_info"]
     assert not saved_paths
-    assert saved["stimulus_signal_path"] is None
+    assert "stimulus_signal_path" not in saved
 
 
 def test_stimulus_adaptive_waveform_retains_dense_plot_options(window_factory, qapp):
