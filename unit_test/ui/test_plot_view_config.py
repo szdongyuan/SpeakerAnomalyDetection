@@ -5,7 +5,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtWidgets import QApplication, QLabel
 from pyqtgraph import PlotWidget
 
@@ -408,12 +408,13 @@ def test_plot_view_bounds_stay_on_one_row_and_units_are_visible(qapp):
     dialog = SemanticAnalysisConfigDialogBase()
     dialog.apply_semantic_dialog_size()
     widget = dialog.enable_plot_view_config({}, "Hz", "dB SPL", True, True, True)
+    assert dialog.width() == PLOT_VIEW_DIALOG_WIDTH
+
     widget.set_expanded(True)
     dialog.show()
     qapp.processEvents()
 
     assert dialog.minimumWidth() == dialog.DEFAULT_DIALOG_WIDTH
-    assert dialog.width() == PLOT_VIEW_DIALOG_WIDTH
     assert widget.x_enabled_checkbox.text().endswith("（Hz）")
     assert widget.y_enabled_checkbox.text().endswith("（dB SPL）")
     assert widget.x_min_spinbox.geometry().y() == widget.x_max_spinbox.geometry().y()
@@ -425,7 +426,9 @@ def test_plot_view_bounds_stay_on_one_row_and_units_are_visible(qapp):
         widget.y_min_spinbox,
         widget.y_max_spinbox,
     )
+    viewport = dialog.section_scroll_area.viewport()
     for spinbox in spinboxes:
+        assert spinbox.mapTo(viewport, QPoint()).x() + spinbox.width() <= viewport.width()
         available_width = spinbox.lineEdit().contentsRect().width()
         required_width = spinbox.fontMetrics().horizontalAdvance(spinbox.text()) + 8
         assert available_width >= required_width

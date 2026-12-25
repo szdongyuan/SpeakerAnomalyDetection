@@ -175,6 +175,7 @@ class FftConfigWindow(SemanticAnalysisConfigDialogBase):
         display_layout.addWidget(self.spectrum_content_widget)
         self._on_focus_changed(self.focus_checkbox.checkState())
         self.add_semantic_section("display", widget=self.spectrum_display_widget)
+        self.add_opening_visibility_cases({self.spectrum_content_widget: True})
         self.spectrum_expand_button.toggled.connect(self._set_spectrum_display_expanded)
         self._set_spectrum_display_expanded(False)
 

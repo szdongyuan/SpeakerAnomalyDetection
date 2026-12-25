@@ -206,6 +206,9 @@ class CurveColorConfigWidget(QWidget):
         layout.addWidget(self.preview_widget)
         return content_widget
 
+    def opening_visibility_cases(self):
+        return ({self.content_widget: True},)
+
     def set_expanded(self, expanded):
         expanded = bool(expanded)
         if self.expand_button.isChecked() != expanded:

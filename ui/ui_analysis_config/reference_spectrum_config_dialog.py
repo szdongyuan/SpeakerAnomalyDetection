@@ -88,6 +88,12 @@ class ReferenceSpectrumConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_semantic_section("compute", widget=compute_widget)
         self.add_semantic_section("judgment", widget=self._create_threshold_group())
         self.add_semantic_section("display", widget=self._create_channel_name_group())
+        self.add_opening_visibility_cases({
+            self.band_container: True,
+            self.advanced_container: True,
+            self.threshold_container: True,
+            self.channel_name_container: True,
+        })
 
     def _create_reference_group(self):
         group = GroupBox(translate("参考样本"))

@@ -160,6 +160,10 @@ class FbaConfigWindow(SemanticAnalysisConfigDialogBase):
         self.threshold_widget.setMaximumHeight(360)
         self.threshold_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.add_semantic_section("compute", widget=compute_widget)
+        self.add_opening_visibility_cases(
+            {self.bandwidth_widget: True, self.custom_widget: False},
+            {self.bandwidth_widget: False, self.custom_widget: True},
+        )
         self.enable_plot_view_config(self.load_config, "", "dB", False, True, False)
         self.add_semantic_section("judgment", widget=self.threshold_widget)
 

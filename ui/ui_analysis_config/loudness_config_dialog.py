@@ -91,6 +91,22 @@ class LoudnessConfigPanel(QWidget):
         layout.addStretch()
         self.setLayout(layout)
 
+    def opening_visibility_cases(self):
+        visible = {
+            self.background_noise_file_widget: True,
+            self.curve_y_unit_widget: True,
+            self.specific_profile_mode_widget: True,
+            self.specific_colormap_widget: True,
+        }
+        if self.comparison_only:
+            return (visible,)
+
+        visible[self.specific_exceedance_threshold_widget] = True
+        return (
+            {**visible, self.specific_exceedance_t_widget: True, self.specific_exceedance_ref_widget: False},
+            {**visible, self.specific_exceedance_t_widget: False, self.specific_exceedance_ref_widget: True},
+        )
+
     def _set_visible_and_refresh(self, widget: QWidget, visible: bool) -> None:
         widget.setVisible(bool(visible))
         widget.updateGeometry()
@@ -728,6 +744,7 @@ class LoudnessConfigWindow(SemanticAnalysisConfigDialogBase):
         self.add_semantic_section("compute", title=translate("算法参数"), widget=self.panel.algorithm_group)
         self.add_semantic_section("display", title=translate("显示设置"), widget=self.panel.output_group)
         self.add_semantic_section("judgment", title=translate("判定阈值"), widget=self.panel.limit_group)
+        self.add_opening_visibility_cases(*self.panel.opening_visibility_cases())
 
     def get_default_config(self):
         config = self.panel.get_default_config()

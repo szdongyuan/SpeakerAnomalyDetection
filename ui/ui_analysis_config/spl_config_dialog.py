@@ -80,6 +80,12 @@ class SplWindowLengthWidget(QWidget):
         layout.addLayout(value_row)
         self._update_unit_visibility()
 
+    def opening_visibility_cases(self):
+        return (
+            {self.time_spin: True, self.points_spin: False},
+            {self.time_spin: False, self.points_spin: True},
+        )
+
     def _update_unit_visibility(self) -> None:
         is_time = self.unit_combo.currentData() == "time"
         self.time_spin.setVisible(is_time)
