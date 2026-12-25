@@ -866,6 +866,16 @@ class ThresholdConfigWidget(QWidget):
             return "manual"
         return "csv"
 
+    def opening_visibility_cases(self):
+        visible = {self.limit_group_box: True, self.limit_graph: True}
+        if not self.allow_manual_limits:
+            return ({**visible, self.config_dir_box: True},)
+        visible.update({self.csv_mode_radio: True, self.manual_mode_radio: True})
+        return (
+            {**visible, self.config_dir_box: True, self.manual_widget: False},
+            {**visible, self.config_dir_box: False, self.manual_widget: True},
+        )
+
     def _sync_limit_mode_controls(self) -> None:
         enabled = self.limit_checkbox.isChecked()
         self.limit_group_box.setEnabled(True)

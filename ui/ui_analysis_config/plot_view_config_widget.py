@@ -152,6 +152,9 @@ class PlotViewConfigWidget(QWidget):
         button.toggled.connect(self.set_expanded)
         return button
 
+    def opening_visibility_cases(self):
+        return ({self.content_widget: True},)
+
     def set_expanded(self, expanded):
         expanded = bool(expanded)
         if self.expand_button.isChecked() != expanded:

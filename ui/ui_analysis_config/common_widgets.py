@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import partial
 from typing import Any, Callable
 
@@ -47,6 +48,7 @@ from ui.custom_ui_widget.widgets import (
 )
 from ui.plot_view import build_plot_view_config
 from ui.ui_analysis_config.curve_color_config_widget import CurveColorConfigWidget
+from ui.ui_analysis_config.opening_width import VisibilityCase, measure_opening_width_increase
 from ui.ui_analysis_config.plot_view_config_widget import PlotViewConfigWidget
 from ui.ui_analysis_config.config_normalization import (
     OCTAVE_SMOOTHING_OPTIONS,
@@ -139,6 +141,8 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self._semantic_section_contents: dict[str, QWidget] = {}
         self._semantic_section_indicators: dict[str, Label] = {}
         self._semantic_section_collapsed: dict[str, bool] = {}
+        self._opening_visibility_case_groups: list[tuple[VisibilityCase, ...]] = []
+        self._prepared_opening_scroll: tuple[int, str | None] | None = None
         self._active_semantic_group_key: str | None = None
         self._default_callback: Callable[[], Any] | None = None
         self._restore_callback: Callable[[], Any] | None = None
@@ -195,6 +199,91 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         height: int = DEFAULT_DIALOG_HEIGHT,
     ) -> None:
         self.apply_vertical_golden_dialog_size(width, height)
+
+    def show(self) -> None:
+        self._open_with_measured_width(super().show)
+
+    def open(self) -> None:
+        self._open_with_measured_width(super().open)
+
+    def exec_(self) -> int:
+        return self._open_with_measured_width(super().exec_)
+
+    def exec(self) -> int:
+        return self._open_with_measured_width(super().exec)
+
+    def _open_with_measured_width(self, open_dialog):
+        # Measure in Python so errors can reach the caller before Qt tries to show
+        # the dialog or enter a modal event loop.
+        self._prepared_opening_scroll = self._prepare_opening_width()
+        try:
+            return open_dialog()
+        finally:
+            self._prepared_opening_scroll = None
+
+    def setVisible(self, visible: bool) -> None:
+        if not visible:
+            super().setVisible(visible)
+            return
+
+        scroll_state = self._prepared_opening_scroll
+        self._prepared_opening_scroll = None
+        if scroll_state is None:
+            scroll_state = self._prepare_opening_width()
+        if scroll_state is None:
+            super().setVisible(visible)
+            return
+
+        with self._preserve_opening_scroll(scroll_state):
+            super().setVisible(visible)
+
+    def _prepare_opening_width(self) -> tuple[int, str | None] | None:
+        if not self.isHidden() or not any(
+            not section.isHidden() for section in self._semantic_sections.values()
+        ):
+            return None
+
+        current_width, current_height = self.width(), self.height()
+        scroll_state = (
+            self.section_scroll_area.verticalScrollBar().value(),
+            self._active_semantic_group_key,
+        )
+        with self._preserve_opening_scroll(scroll_state):
+            self.ensurePolished()
+            self._root_layout.invalidate()
+            self._root_layout.activate()
+            try:
+                increase = measure_opening_width_increase(
+                    self.section_scroll_area,
+                    self.section_layout,
+                    self._semantic_sections.values(),
+                    self._semantic_section_contents.values(),
+                    self._opening_visibility_case_groups,
+                )
+            finally:
+                self._refresh_section_container_minimum_height()
+            if increase > 0:
+                self.resize(current_width + increase, current_height)
+        return scroll_state
+
+    @contextmanager
+    def _preserve_opening_scroll(self, scroll_state: tuple[int, str | None]):
+        scroll_value, active_group = scroll_state
+        was_syncing = self._syncing_scroll
+        self._syncing_scroll = True
+        try:
+            yield
+        finally:
+            try:
+                self.section_scroll_area.verticalScrollBar().setValue(scroll_value)
+                if active_group is not None and active_group != self._active_semantic_group_key:
+                    self._set_active_semantic_group(active_group)
+            finally:
+                self._syncing_scroll = was_syncing
+
+    def add_opening_visibility_cases(self, *cases: VisibilityCase) -> None:
+        """Register the mutually exclusive layouts of one conditional form area."""
+        self._opening_visibility_case_groups.append(cases)
 
     def _semantic_dialog_stylesheet(self) -> str:
         return """
@@ -432,6 +521,8 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self._semantic_section_indicators[group_key] = indicator_label
         self._semantic_section_collapsed[group_key] = False
         self.section_layout.insertWidget(max(self.section_layout.count() - 1, 0), section_widget)
+        # Make a rebuilt card available to measurement before Qt processes its queued show.
+        section_widget.show()
         self._refresh_section_container_minimum_height()
 
         if self._active_semantic_group_key is None:
@@ -554,6 +645,9 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         content_layout = self._semantic_section_contents[group_key].layout()
         self._apply_semantic_size_policy(widget)
         content_layout.addWidget(widget)
+        if widget.isHidden() and not widget.testAttribute(Qt.WA_WState_ExplicitShowHide):
+            # The layout's queued show may still be pending when the dialog reopens.
+            widget.show()
         self._bind_semantic_size_hint_changed(widget)
         self._refresh_section_container_minimum_height()
         return content_layout
@@ -640,6 +734,7 @@ class SemanticAnalysisConfigDialogBase(AnalysisConfigDialogBase):
         self._semantic_section_contents.clear()
         self._semantic_section_indicators.clear()
         self._semantic_section_collapsed.clear()
+        self._opening_visibility_case_groups.clear()
         self._active_semantic_group_key = None
         self.curve_color_widget = None
         self.plot_view_config_widget = None
@@ -953,6 +1048,12 @@ class TimeSmoothingWidget(QWidget):
         self._update_unit_visibility()
         self._sync_control_enabled()
 
+    def opening_visibility_cases(self):
+        return (
+            {self.time_spin: True, self.points_spin: False},
+            {self.time_spin: False, self.points_spin: True},
+        )
+
     def _update_unit_visibility(self) -> None:
         is_time = self.unit_combo.currentData() == "time"
         self.time_spin.setVisible(is_time)
@@ -1037,6 +1138,13 @@ class GoldenSampleWidget(QWidget):
         self.display_options_layout.addWidget(self.envelope_checkbox)
         layout.addLayout(self.display_options_layout)
         self._sync_display_modes_enabled()
+
+    def opening_visibility_cases(self):
+        return ({
+            self.display_label: True,
+            self.deviation_checkbox: True,
+            self.envelope_checkbox: True,
+        },)
 
     def _sync_display_modes_enabled(self, *args) -> None:
         enabled = self.enabled_checkbox.isChecked()

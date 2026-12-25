@@ -39,6 +39,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         display_group_box.setLayout(self.create_display_param())
         self.add_semantic_section("compute", widget=compute_group_box)
         self.add_semantic_section("display", widget=display_group_box)
+        self.add_opening_visibility_cases({self.mel_param_group: True})
 
     def create_compute_param(self):
         param_layout = QVBoxLayout()
