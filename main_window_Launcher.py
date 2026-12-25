@@ -1,5 +1,9 @@
 import sys
 
+from base.qt_runtime import preload_system_msvcp
+
+preload_system_msvcp()
+
 from PyQt5.QtCore import QProcess, QThread, QFile, QTextStream
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication

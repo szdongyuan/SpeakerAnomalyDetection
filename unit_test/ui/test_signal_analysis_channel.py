@@ -71,6 +71,37 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
+def test_onnx_import_uses_selected_channel_and_clears_previous_scores_on_failure(qapp, tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from ui import signal_analysis_window as analysis
+
+    model = tmp_path / "jl.onnx"
+    model.touch()
+    widget = analysis.AI("AI1")
+    widget.analysis_config = {"analyse_model_name": "JL", "analysis_channel": 1}
+    widget.data_struct = SimpleNamespace(
+        store_wave_data_multi=np.array([[1, 10], [2, 20]], dtype=np.float32),
+        sample_rate=48000, analysis_result_dict={},
+    )
+    monkeypatch.setattr(widget, "get_model_info", lambda *_: (0, (str(model), "jl.yaml")))
+
+    def predict(signals, fs, **kwargs):
+        np.testing.assert_array_equal(signals[0], [10, 20])
+        assert fs == [48000]
+        return json.dumps({"ret_code": 0, "result": [["file", "OK", "0.91"]]}), {"acc_req": 0.5}
+
+    monkeypatch.setattr(analysis, "predict_from_audio", predict)
+    widget.calculate_ai_scores("test", {}, "IMPORT_AUDIO")
+    assert widget.data_struct.analysis_result_dict["AI1"] == (True, 0.41)
+    assert widget.export_detail == {"label": "OK", "ok_score": 91, "ng_score": 9, "model_name": "JL"}
+    model.unlink()
+    widget.calculate_ai_scores("test", {}, "IMPORT_AUDIO")
+    assert widget.result is None and widget.export_detail is None
+    assert widget.data_struct.analysis_result_dict["AI1"][0] is False
+    widget.close()
+
+
 def _harmonic_tone(sample_rate, sample_count, f0, amplitudes, phase=0.0, dc=0.0):
     n = np.arange(sample_count, dtype=np.float64)
     y = np.full(sample_count, dc, dtype=np.float64)

@@ -4,6 +4,7 @@ from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy
 
 from base.language_manager import translate
+from base.onnx_audio import is_onnx
 from base.training_model_management import TrainingModelManagement
 from consts import error_code
 from ui.custom_ui_widget.popuputils import PopupUtils
@@ -48,11 +49,14 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
         model_box.setMinimumSize(150, 150)
         analyse_model_label = Label(translate("分析模型:"))
         self.analyse_model_combo_box = ComboBox(self)
+        self.analyse_model_combo_box.setSizeAdjustPolicy(ComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.analyse_model_combo_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self.analyse_model_combo_box.setFixedHeight(30)
         for model_name in self.model_list:
             self.analyse_model_combo_box.addItem(model_name)
         self.analyse_model_combo_box.setCurrentText(self.load_config.get("analyse_model_name"))
+        self.analyse_model_combo_box.setToolTip(self.analyse_model_combo_box.currentText())
+        self.analyse_model_combo_box.currentTextChanged.connect(self.analyse_model_combo_box.setToolTip)
         self.analyse_model_combo_box.currentTextChanged.connect(self.get_default_config)
         QTimer.singleShot(5, self.cheack_model_list)
         analyse_model_combo_layout = QHBoxLayout()
@@ -66,14 +70,11 @@ class AIConfigWindow(SemanticAnalysisConfigDialogBase):
         model_list = []
         query_code, query_result = TrainingModelManagement().get_all_model_name_from_db()
         if query_code == error_code.OK:
-            for idx, name in enumerate(query_result):
-                query_result_idx = query_result[idx]
-                input_dim = int(query_result_idx[1].split(" ")[0])
-                if not self.signal_len:
-                    model_list.append(query_result_idx[0])
-                else:
-                    if input_dim == self.signal_len:
-                        model_list.append(query_result_idx[0])
+            for name, input_dim, *paths in query_result:
+                # ONNX resamples and adjusts the duration before extracting CQT.
+                if (not self.signal_len or (paths and is_onnx(paths[0]))
+                        or str(input_dim).split(" ")[0] == str(self.signal_len)):
+                    model_list.append(name)
         return model_list
 
     def create_btn(self):

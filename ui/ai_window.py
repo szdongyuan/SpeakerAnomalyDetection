@@ -9,6 +9,10 @@ import sys
 from zipfile import BadZipFile
 from zlib import error as ZlibError
 
+from base.qt_runtime import preload_system_msvcp
+
+preload_system_msvcp()
+
 from PyQt5.QtCore import QEventLoop, QIODevice, QSaveFile, QSignalBlocker, QThread, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QTextCursor
 from PyQt5.QtWidgets import (
@@ -29,6 +33,7 @@ from base.language_manager import translate
 from ui.industrial_theme import EDITOR, scrollable_editor, size_editor, title_bar
 from base.log_manager import LogManager
 from base.model_config import init_model_from_config
+from base.onnx_audio import OnnxAudioPredictor, is_onnx
 from base.training_model import train_with_dir, train_with_data, save_trained_model
 from base.training_model_management import TrainingModelManagement
 from consts import error_code, ui_style_const, model_consts
@@ -36,6 +41,7 @@ from consts.app_paths import resolve_data_path
 from consts.running_consts import DEFAULT_DIR
 from ui.custom_ui_widget.widgets import PushButton, GroupBox, Label, LineEdit, ComboBox, RadioButton, MessageBox
 from ui.model_manager_widget import ModelInfoList
+from ui.onnx_results import OnnxResultsDialog
 from ui.ai_select_audio_data import SelectAudioDataView
 
 default_log = LogManager.set_log_handler("train")
@@ -109,7 +115,7 @@ class AiWindow(QDialog):
         Connect signals and slots.
         """
         self.setObjectName("AiWindow")
-        self.setWindowTitle(translate("AI训练窗口"))
+        self.setWindowTitle(translate("AI 模型训练与推理"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         window_width = ui_style_const.scale_size_px(730)
         self.setMinimumWidth(window_width)
@@ -118,11 +124,17 @@ class AiWindow(QDialog):
 
         train_group_box = self.create_train_group_box()
         evaluate_group_box = self.create_evaluate_group_box()
+        self.base_model.onnx_selected.connect(train_group_box.setDisabled)
+        self.base_model.onnx_selected.connect(train_group_box.setHidden)
+        self.base_model.onnx_selected.connect(self.base_model.predict_btn.setVisible)
+        self.base_model.predict_btn.clicked.connect(self.predict_files)
+        self.base_model.onnx_selected.emit(is_onnx(self.model_path))
 
         btn_function_layout = QVBoxLayout()
         btn_function_layout.addWidget(self.base_model)
         btn_function_layout.addWidget(train_group_box)
         btn_function_layout.addWidget(evaluate_group_box)
+        btn_function_layout.addStretch()
 
         self.train_btn.setProperty("primary", True)
         self.evaluate_btn.setProperty("primary", True)
@@ -415,9 +427,26 @@ class AiWindow(QDialog):
             return False
         return True
 
+    def predict_files(self):
+        paths = self.base_model.current_model_paths()
+        if not paths or not is_onnx(paths[0]):
+            return
+        files, _ = QFileDialog.getOpenFileNames(
+            self, translate("选择音频"), self.test_dir, "Audio (*.wav *.flac *.mp3)"
+        )
+        if not files:
+            return
+        dialog = OnnxResultsDialog(self.base_model.model_name, paths, files, self)
+        dialog.worker.start()
+        dialog.exec_()
+        dialog.deleteLater()
+
     def train_or_evaluate_model(self, mode: str, action_str: str):
         model_paths = self.base_model.current_model_paths()
         if model_paths is None:
+            return
+        if mode == "train" and is_onnx(model_paths[0]):
+            MessageBox.warning(self, translate("提示"), translate("ONNX 模型仅支持推理和评估。"))
             return
         if mode == "train" and not self.validate_dataset(
             self.train_dir, self.train_audio_data, self.train_model_with_dir,
@@ -462,6 +491,8 @@ class AiWindow(QDialog):
 
 
 class BaseModel(QWidget):
+    onnx_selected = pyqtSignal(bool)
+
     def __init__(self, logger):
         """
         Initialize the class constructor.
@@ -490,6 +521,7 @@ class BaseModel(QWidget):
         self.model_name = ""
         self.model_path = ""
         self.summary_text = None
+        self.onnx_selected.emit(False)
 
     def update_base_model_combobox(self):
         path = _read_path_preference(self, "model_path.txt")
@@ -554,6 +586,7 @@ class BaseModel(QWidget):
     def create_model_combobox_layout(self):
         base_model_label = Label(translate("基础模型:"))
         self.base_model_combobox = ComboBox(self)
+        self.base_model_combobox.setSizeAdjustPolicy(ComboBox.AdjustToMinimumContentsLengthWithIcon)
         combobox_width = ui_style_const.scale_size_px(350)
         self.base_model_combobox.setMinimumWidth(combobox_width)
         self.base_model_combobox.setPlaceholderText(translate("请选择模型"))
@@ -575,11 +608,14 @@ class BaseModel(QWidget):
         return base_model_combo_layout
 
     def create_btn_layout(self):
+        self.predict_btn = PushButton(translate("ONNX 音频推理"))
+        self.predict_btn.setProperty("primary", True)
         model_manage_btn = PushButton(translate(" 模型管理 "))
         model_manage_btn.clicked.connect(self.on_model_manage_btn_clicked)
 
         base_btn_layout = QHBoxLayout()
         base_btn_layout.addStretch()
+        base_btn_layout.addWidget(self.predict_btn)
         base_btn_layout.addWidget(model_manage_btn)
 
         return base_btn_layout
@@ -655,21 +691,24 @@ class BaseModel(QWidget):
         return None
 
     def load_model_selection(self, name, model_path, config_path, save=False):
+        lines = []
         try:
-            model = init_model_from_config(config_path=config_path)
-            model.load_model(model_path)
+            if is_onnx(model_path):
+                lines.append(OnnxAudioPredictor(model_path, config_path).summary())
+            else:
+                model = init_model_from_config(config_path=config_path)
+                model.load_model(model_path)
+                summary = getattr(getattr(model, "model", None), "summary", None)
+                if callable(summary):
+                    summary(print_fn=lines.append)
         except (
             OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, YAMLError,
             BadZipFile, EOFError, UnpicklingError, StructError, ZlibError, LZMAError,
         ) as exc:
             self.logger.error(f"Cannot load AI model {name} from {model_path} with configuration {config_path}: {exc}")
-            MessageBox.warning(self, translate("警告"), translate("无法加载模型，请重新选择。"))
+            message = translate("无法加载模型，请重新选择。")
+            MessageBox.warning(self, translate("警告"), f"{message}\n{exc}" if is_onnx(model_path) else message)
             return False
-
-        lines = []
-        summary = getattr(getattr(model, "model", None), "summary", None)
-        if callable(summary):
-            summary(print_fn=lines.append)
 
         if save:
             # Keep the registered path so a junction cannot change which configuration is restored.
@@ -685,6 +724,7 @@ class BaseModel(QWidget):
         self.model_name = name
         self.model_path = model_path
         self.summary_text = "\n".join(lines) if lines else None
+        self.onnx_selected.emit(is_onnx(model_path))
         return True
 
 
@@ -760,6 +800,8 @@ class TrainEvaluateThread(QThread):
         try:
             save_config_path = self.kwargs.get("config_path", model_consts.CONFIG_PATH)
             if self.mode == "train":
+                if is_onnx(self.model_path):
+                    raise ValueError(translate("ONNX 模型仅支持推理和评估。"))
                 model = None
                 if self.trian_with_dir:
                     model, signals = train_with_dir(self.train_data, self.model_path, **self.kwargs)

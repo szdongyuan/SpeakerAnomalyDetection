@@ -8,57 +8,38 @@ from base.load_audio import get_pre_labeled_audios, get_pre_labeled_audios_from_
 from base.load_config import load_config
 from base.log_manager import LogManager
 from base.model_config import init_model_from_config, preprocess_raw_signals
+from base.onnx_audio import OnnxAudioPredictor, SAMPLE_RATE, is_onnx
 from consts import error_code, model_consts
 
 
 def evaluate(predict_dir, load_model_path=None, model=None, **kwargs):
-    logger = LogManager.set_log_handler("evaluate")
-
-    ret_code, ret = get_pre_labeled_audios(predict_dir)
-    if ret_code != error_code.OK:
-        logger.error("failed to load audio samples")
-        return json.dumps({"ret_code": ret_code, "ret_msg": ret, "result": ret})
-    signals, file_names, fs, labels = ret
-
-    save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
-    preprocess_config = load_config(config_path=config_path, module_name="preprocess")
-
-    if load_model_path:
-        kwargs["config_path"] = config_path
-        model = init_model_from_config(**kwargs)
-        model.load_model(load_model_path)
-    if not model:
-        logger.error("missing model")
-        return json.dumps({"ret_code": error_code.MISSING_MODEL, "ret_msg": "missing model", "result": "missing model"})
-
-    acc_info, cm_info = evaluate_model(model, preprocess_config, signals, file_names, fs, labels, **kwargs)
-
-    model_detail = kwargs.get("model_detail", False)
-    if model_detail:
-        logger.info(model.model.summary())
-
-    ret_str = json.dumps({"ret_code": error_code.OK, "ret_msg": "finish evaluating", "result": [acc_info, cm_info]})
-    return ret_str
+    return _evaluate(get_pre_labeled_audios, predict_dir, load_model_path, model, **kwargs)
 
 
 def evaluate_with_data(predict_dir, load_model_path=None, model=None, **kwargs):
-    logger = LogManager.set_log_handler("evaluate")
+    return _evaluate(get_pre_labeled_audios_from_dict, predict_dir, load_model_path, model, **kwargs)
 
-    ret_code, ret = get_pre_labeled_audios_from_dict(predict_dir)
+
+def _evaluate(load_audio, predict_dir, load_model_path, model, **kwargs):
+    logger = LogManager.set_log_handler("evaluate")
+    onnx = is_onnx(load_model_path)
+    ret_code, ret = load_audio(predict_dir, sr=SAMPLE_RATE) if onnx else load_audio(predict_dir)
     if ret_code != error_code.OK:
         logger.error("failed to load audio samples")
         return json.dumps({"ret_code": ret_code, "ret_msg": ret, "result": ret})
     signals, file_names, fs, labels = ret
 
-    save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
-    config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
-    preprocess_config = load_config(config_path=config_path, module_name="preprocess")
-
-    if load_model_path:
-        kwargs["config_path"] = config_path
-        model = init_model_from_config(**kwargs)
-        model.load_model(load_model_path)
+    if onnx:
+        preprocess_config = None
+        model = OnnxAudioPredictor(load_model_path, kwargs.get("config_path"))
+    else:
+        save_config_path = kwargs.get("config_path", model_consts.CONFIG_PATH)
+        config_path = resolve_data_path(save_config_path, model_consts.DEFAULT_DIR)
+        preprocess_config = load_config(config_path=config_path, module_name="preprocess")
+        if load_model_path:
+            kwargs["config_path"] = config_path
+            model = init_model_from_config(**kwargs)
+            model.load_model(load_model_path)
     if not model:
         logger.error("missing model")
         return json.dumps({"ret_code": error_code.MISSING_MODEL, "ret_msg": "missing model", "result": "missing model"})
@@ -67,7 +48,7 @@ def evaluate_with_data(predict_dir, load_model_path=None, model=None, **kwargs):
 
     model_detail = kwargs.get("model_detail", False)
     if model_detail:
-        logger.info(model.model.summary())
+        logger.info(model.summary() if onnx else model.model.summary())
 
     ret_str = json.dumps({"ret_code": error_code.OK, "ret_msg": "finish evaluating", "result": [acc_info, cm_info]})
     return ret_str
@@ -76,9 +57,12 @@ def evaluate_with_data(predict_dir, load_model_path=None, model=None, **kwargs):
 def evaluate_model(model, preprocess_config, signals, file_names, fs, labels, **kwargs):
     logger = LogManager.set_log_handler("evaluate")
 
-    x_test = preprocess_raw_signals(signals, fs, preprocess_config)
+    if isinstance(model, OnnxAudioPredictor):
+        y_pred, pred_score = model.predict(signals, fs)
+    else:
+        x_test = preprocess_raw_signals(signals, fs, preprocess_config)
+        y_pred, pred_score = model.predict(x_test)
     y_test = labels
-    y_pred, pred_score = model.predict(x_test)
     len_test = len(y_test)
     acc = np.sum(y_pred == y_test) / len_test
     acc_info = "accuracy: %s" % round(acc, 3)

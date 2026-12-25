@@ -39,6 +39,7 @@ msgpack==1.1.0
 namex==0.0.8
 numba==0.61.0
 numpy==1.26.4
+onnxruntime==1.29.0
 openpyxl==3.1.5
 opt_einsum==3.4.0
 optree==0.14.1
@@ -50,7 +51,7 @@ platformdirs==4.3.6
 pluggy==1.6.0
 pooch==1.8.2
 portalocker==3.1.1
-protobuf==4.25.6
+protobuf==4.25.9
 pycparser==2.22
 Pygments==2.19.1
 pyinstaller==6.12.0

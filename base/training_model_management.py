@@ -1,5 +1,8 @@
 import json
 import os
+from pathlib import Path
+import shutil
+import tempfile
 import uuid
 from datetime import datetime
 
@@ -7,6 +10,7 @@ from keras.models import load_model
 
 from base.db_manager import DataSave, ensure_audio_database_ready
 from base.file_ops import FileOps
+from base.onnx_audio import OnnxAudioPredictor, SAMPLES, read_config
 from consts import model_consts, error_code
 
 
@@ -71,6 +75,52 @@ class TrainingModelManagement(object):
         except Exception as e:
             err_msg = "Failed to save the model info to the database. %s" % (str(e)[:70])
             return error_code.INVALID_INSERT, err_msg
+
+    def register_onnx_model(self, model_name, model_path, config_path, description=""):
+        """Keep the original external-weight filename even if the display name changes."""
+        root = Path(model_consts.DEFAULT_DIR)
+        source, config = Path(model_path), Path(config_path)
+        stats, _ = read_config(source, config)
+        models = root / "models"
+        models.mkdir(parents=True, exist_ok=True)
+        package = Path(tempfile.mkdtemp(prefix="onnx-", dir=models))
+        saved = False
+        try:
+            for file in (source, source.with_suffix(source.suffix + ".data"), config, stats):
+                if not file.is_file():
+                    raise FileNotFoundError(f"缺少模型文件：{file}")
+                shutil.copyfile(file, package / file.name)
+            model_copy, config_copy = package / source.name, package / config.name
+            # Load the copy, so broken references fail before writing the registry.
+            OnnxAudioPredictor(model_copy, config_copy)
+            code, message = self.register_new_model_info_to_db(
+                model_name=model_name, model_type="onnx", input_dim=f"{SAMPLES} x 1", output_dim=2,
+                model_description=description, model_path=model_copy.relative_to(root).as_posix(),
+                config_path=config_copy.relative_to(root).as_posix(),
+            )
+            saved = code == error_code.OK
+            return code, message
+        finally:
+            if not saved:
+                shutil.rmtree(package)
+
+    @staticmethod
+    def remove_onnx_files(model_path, config_path):
+        """Only remove files within a private registration, never the source library."""
+        model, config = Path(model_path), Path(config_path)
+        package = model.parent
+        if (not package.name.startswith("onnx-") or package != config.parent
+                or package.resolve().parent != (Path(model_consts.DEFAULT_DIR) / "models").resolve()
+                or package.is_symlink() or package.is_junction()):
+            return
+        files = [model, model.with_suffix(model.suffix + ".data"), config]
+        if config.is_file():
+            stats, _ = read_config(model, config)
+            files.append(stats)
+        for file in files:
+            file.unlink(missing_ok=True)
+        if package.exists() and not any(package.iterdir()):
+            package.rmdir()
 
     def update_model_info_to_db(self, model_data: dict):
         try:
@@ -156,7 +206,7 @@ class TrainingModelManagement(object):
     def get_all_model_name_from_db(self):
         try:
             with DataSave(self.db_path) as database:
-                query_code, query_result = database.query("training_model_table", ["model_name", "input_dim"])
+                query_code, query_result = database.query("training_model_table", ["model_name", "input_dim", "model_path"])
                 if query_code == error_code.OK and query_result:
                     return error_code.OK, query_result
                 else:

@@ -1,18 +1,24 @@
-from base.language_manager import english_active, translate
-from consts.app_paths import resolve_data_path
-from re import match
-from shutil import copy2
 import os
 import sys
+from pathlib import Path
+from re import match
+from shutil import copy2
+
+from base.qt_runtime import preload_system_msvcp
+
+preload_system_msvcp()
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QStandardItemModel
 from PyQt5.QtWidgets import QApplication, QFileDialog, QDialog, QGridLayout, QHeaderView, QVBoxLayout, QHBoxLayout, QSizePolicy
 
 from base.file_ops import FileOps
+from base.language_manager import english_active, translate
+from base.onnx_audio import SAMPLES, find_config, is_onnx
 from base.training_model_management import TrainingModelManagement
 from base.log_manager import LogManager
 from consts import error_code
+from consts.app_paths import resolve_data_path
 from consts.running_consts import DEFAULT_DIR
 from machine_learning.model_builder import build_and_save_model_from_config
 from ui.custom_ui_widget.custom_table_widget import DataManageDialog
@@ -90,6 +96,16 @@ class ModelInfoList(DataManageDialog):
             return
         path_index = len(self.model_info[0]) - 1
         model_path = resolve_data_path(self.model_info[self.select_model_row][path_index], DEFAULT_DIR)
+        if is_onnx(model_path):
+            config_path = resolve_data_path(self.model_info[self.select_model_row][-2], DEFAULT_DIR)
+            if self.del_model_in_model_info():
+                self.select_model_row = None
+                try:
+                    self.model_management.remove_onnx_files(model_path, config_path)
+                except Exception as exc:
+                    self.logger.error(str(exc))
+                    MessageBox.warning(self, translate("警告"), str(exc))
+            return
         if os.path.isfile(model_path):
             try:
                 os.remove(model_path)
@@ -106,11 +122,14 @@ class ModelInfoList(DataManageDialog):
         if self.select_model_row is None:
             return
         model_name = self.model_info[self.select_model_row][0]
-        code = self.model_management.delete_model_info_from_db(model_name)[0]
-        if code == error_code.OK:
-            self.logger.info("delete model info from db.")
+        code, message = self.model_management.delete_model_info_from_db(model_name)
+        if code != error_code.OK:
+            MessageBox.warning(self, translate("警告"), message)
+            return False
+        self.logger.info("delete model info from db.")
         self.model_info.pop(self.select_model_row)
         self.model().removeRow(self.select_model_row)
+        return True
 
     def get_model_config(self, model_name: str, action_type: str = None):
         dim_dict = None
@@ -152,16 +171,41 @@ class ModelInfoList(DataManageDialog):
 
     def register_model_info(self):
         home_directory = os.path.expanduser("~")
-        model_path = QFileDialog.getOpenFileName(self, translate("选择模型文件"), home_directory, "KERAS Files (*.keras)")[0]
-        if os.path.isfile(model_path):
-            model_name = os.path.basename(model_path)
-            model_name = model_name.split(".")[0]
-            model_type = model_path.split(".")[-1]
-        else:
+        model_path = QFileDialog.getOpenFileName(
+            self, translate("选择模型文件"), home_directory,
+            "Keras / ONNX (*.keras *.onnx);;ONNX (*.onnx);;Keras (*.keras)"
+        )[0]
+        if not os.path.isfile(model_path):
             return
+        if is_onnx(model_path):
+            self.register_onnx_model(Path(model_path))
+        else:
+            self.update_model_info(model_path, os.path.basename(model_path).split(".")[0], "keras", action_type="register")
 
-        self.update_model_info(model_path, model_name, model_type, action_type="register")
-        self.select_model_row = None
+    def register_onnx_model(self, model_path):
+        config_path = find_config(model_path, DEFAULT_DIR)
+        if not config_path:
+            config_path = QFileDialog.getOpenFileName(
+                self, translate("选择配套的 ONNX 配置文件"), str(model_path.parent), "YAML (*.yaml *.yml)"
+            )[0]
+            if not config_path:
+                return
+        form = SetModelConfig(self.model_info, model_name=model_path.stem, onnx_config_path=str(config_path))
+        info = form.exec()
+        if not info:
+            return
+        try:
+            code, message = self.model_management.register_onnx_model(
+                info["model_name"], model_path, config_path, info.get("model_description", "")
+            )
+            if code != error_code.OK:
+                raise ValueError(message)
+        except Exception as exc:
+            self.logger.error(f"ONNX registration failed: {exc}")
+            MessageBox.warning(self, translate("警告"), translate("ONNX 注册失败：{0}").format(exc))
+            return
+        self.load_model_info_from_db()
+        MessageBox.information(self, translate("成功"), translate("模型注册成功！"))
 
     def update_model_info(
         self, model_path: str, model_name: str = None, model_type: str = "keras", action_type: str = None
@@ -319,6 +363,7 @@ class ModelInfoList(DataManageDialog):
     def load_model_info_from_db(self):
         query_code, query_result = TrainingModelManagement().get_all_model_info_from_db()
         if query_code == error_code.OK:
+            self.select_model_row = None
             self.setRowCount(0)
             self.add_model_info_to_model(model_info=query_result)
             query_result = list(map(list, query_result))
@@ -329,6 +374,7 @@ class ModelInfoList(DataManageDialog):
             model_name, input_dim, output_dim, precision, model_description, _, model_path = model_info
             row_item_list = [None, model_name, input_dim, output_dim, precision, model_description]
             self.add_row_data(row_item_list)
+            self.model().item(idx, 1).setToolTip(f"{model_name}\n{model_path}")
             self.check_model_file(model_path)
 
     def check_model_file(self, model_path: str):
@@ -339,7 +385,8 @@ class ModelInfoList(DataManageDialog):
 
 
 class SetModelConfig(QDialog):
-    def __init__(self, model_info: list, model_name: str = None, dim: dict = None, is_new_model: bool = False):
+    def __init__(self, model_info: list, model_name: str = None, dim: dict = None, is_new_model: bool = False,
+                 onnx_config_path: str = None):
         super().__init__()
         self.config = {"model_name": model_name, "output_dim": None, "save_path": "", "yml_config_path": None}
         self.model_name = model_name
@@ -349,6 +396,7 @@ class SetModelConfig(QDialog):
         self.clicked_ok_close = False
         self.model_info = model_info
         self.is_new_model = is_new_model
+        self.onnx_config_path = onnx_config_path
 
         self.init_ui()
 
@@ -360,9 +408,9 @@ class SetModelConfig(QDialog):
             self.input_dim_right = self.dim["input_right"]
             self.config["output_dim"] = self.dim["output_dim"]
         else:
-            self.input_dim_left = "176400"
+            self.input_dim_left = str(SAMPLES) if self.onnx_config_path else "176400"
             self.input_dim_right = "1"
-            self.config["output_dim"] = "1"
+            self.config["output_dim"] = "2" if self.onnx_config_path else "1"
 
         content = QVBoxLayout()
         content.setContentsMargins(16, 14, 16, 14)
@@ -372,7 +420,7 @@ class SetModelConfig(QDialog):
             content.addWidget(self._file_paths())
         content.addStretch()
         scrollable_editor(self, content, self.create_btn_layout())
-        size_editor(self, 720, 534 if self.is_new_model else 424)
+        size_editor(self, 720, 534 if self.is_new_model else (475 if self.onnx_config_path else 424))
 
     def check_model_name(self, model_name: str):
         input_str = model_name
@@ -430,7 +478,17 @@ class SetModelConfig(QDialog):
         notes.editingFinished.connect(self.on_model_description_edit_finished)
         grid.addWidget(Label(translate("模型备注:")), 3, 0)
         grid.addWidget(notes, 3, 1)
-        if not self.is_new_model:
+        if self.onnx_config_path:
+            for field in self.dimension_fields:
+                field.setReadOnly(True)
+            config = LineEdit()
+            config.setReadOnly(True)
+            config.setText(self.onnx_config_path)
+            config.setToolTip(self.onnx_config_path)
+            grid.addWidget(Label(translate("模型配置:")), 4, 0)
+            grid.addWidget(config, 4, 1)
+            grid.addWidget(Label(translate("ONNX 仅推理 · 44.1 kHz · 4 秒 · OK / NG")), 5, 0, 1, 2)
+        elif not self.is_new_model:
             self.model_config_combobox = ComboBox()
             self.model_config_combobox.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             self.model_config_combobox.currentTextChanged.connect(self.on_combobox_clicked)
@@ -549,9 +607,8 @@ class SetModelConfig(QDialog):
         if self.is_new_model:
             if not self._validate_new_model_fields():
                 return
-        else:
-            if not self._validate_register_model_fields():
-                return
+        elif not self.onnx_config_path and not self._validate_register_model_fields():
+            return
 
         self.clicked_ok_close = True
         self.close()

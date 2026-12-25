@@ -117,6 +117,28 @@ def sample_directory(root, name, populated=True):
     return path
 
 
+def test_onnx_selection_restores_inference_only_and_can_switch_back(dialog, monkeypatch):
+    model, config = dialog.add_model("jingli")
+    graph = model.rename(model.with_suffix(".onnx"))
+    dialog.models["jingli"] = ("models/jingli.onnx", "models/jingli.yml")
+    dialog.add_model("keras")
+    monkeypatch.setattr(dialog.module, "OnnxAudioPredictor",
+                        lambda *args: SimpleNamespace(summary=lambda: "ONNX Runtime"))
+    window = dialog.open()
+    dialog.combo(window).setCurrentText("jingli")
+    assert window.base_model.current_model_paths() == (graph.as_posix(), config.as_posix())
+    assert window.base_model.summary_text == "ONNX Runtime"
+    assert not window.train_btn.isEnabled() and window.evaluate_btn.isEnabled()
+    assert not window.base_model.predict_btn.isHidden()
+    window.train_btn_clicked()
+    assert not dialog.started and "ONNX" in dialog.warnings[-1]
+    reopened = dialog.open()
+    assert dialog.combo(reopened).currentText() == "jingli"
+    assert not reopened.train_btn.isEnabled()
+    dialog.combo(reopened).setCurrentText("keras")
+    assert reopened.train_btn.isEnabled() and reopened.base_model.predict_btn.isHidden()
+
+
 @pytest.mark.parametrize("model_pref", [None, b"", b" \t\r\n"])
 def test_unconfigured_startup_keeps_model_unselected(dialog, model_pref):
     preference = dialog.prefs / "model_path.txt"

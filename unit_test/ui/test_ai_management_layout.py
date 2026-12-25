@@ -13,6 +13,40 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
+def test_onnx_registration_locks_dimensions_and_uses_matching_yaml(app, tmp_path, monkeypatch):
+    from ui.model_manager_widget import SetModelConfig
+
+    monkeypatch.setattr(SetModelConfig, "get_yaml_files", lambda self: pytest.fail("Keras config requested"))
+    form = SetModelConfig([], model_name="JL", onnx_config_path=str(tmp_path / "JL.yaml"))
+    assert all(field.isReadOnly() for field in form.dimension_fields)
+    assert [field.text() for field in form.dimension_fields] == ["176400", "1", "2"]
+    form.on_close()
+    assert form.clicked_ok_close
+
+
+def test_onnx_batch_export_preserves_errors_and_probabilities(app, tmp_path, monkeypatch):
+    import csv
+    from ui import onnx_results as results
+
+    files = [str(tmp_path / name) for name in ("OK,样本.wav", "NG.wav", "broken.wav")]
+    target = tmp_path / "scores.csv"
+    monkeypatch.setattr(results.QFileDialog, "getSaveFileName", lambda *args: (str(target), ""))
+    window = results.OnnxResultsDialog("JL", ("model.onnx", "model.yaml"), files)
+    window.add_result(files[0], "OK", 0.91, "")
+    window.add_result(files[1], "NG", 0.25, "")
+    window.add_result(files[2], "", None, "invalid audio")
+    window.finished_inference()
+    assert not window.table.isColumnHidden(4)
+    assert window.results.rowCount() == 3
+    window.export_btn.click()
+    with target.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    assert rows[1] == ["JL", files[0], "OK", "91.00%", "9.00%", ""]
+    assert rows[2] == ["JL", files[1], "NG", "25.00%", "75.00%", ""]
+    assert rows[3][3:] == ["", "", "invalid audio"]
+    window.close()
+
+
 @pytest.mark.parametrize("new", [True, False])
 def test_model_form_keeps_actions_visible_and_validates_config(app, tmp_path, monkeypatch, new):
     from ui import model_manager_widget as models
