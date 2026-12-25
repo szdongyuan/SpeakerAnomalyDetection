@@ -36,6 +36,7 @@ from base.core_algorithm.sound_quality import run_sound_quality
 from base.data_struct.data_deal_struct import DataDealStruct
 from base.load_audio import load_audio_simple
 from base.log_manager import LogManager
+from base.onnx_audio import is_onnx
 from base.predict_model import predict_from_audio
 from base.pre_processing.audio_thd_frequency_response_analysis import AudioThdFrequencyResponseAnalysis
 from base.pre_processing.audio_peak_detection import peak_detection
@@ -3414,34 +3415,30 @@ class AI(QWidget):
             first_match.mergeCharFormat(format)
 
     def calculate_ai_scores(self, mode, analysis_config, acq_mode=None):
-        model_name = self.analysis_config["analyse_model_name"]
+        self.result = None
+        self.export_detail = None
+        # A failed analysis must never reuse a previous pass or allow the other
+        # checks to produce an overall OK by silently omitting this one.
+        self.data_struct.analysis_result_dict[self.title_name] = (False, float("nan"))
         try:
+            model_name = self.analysis_config["analyse_model_name"]
             ai_signal = resolve_analysis_channel_signal(self.data_struct, self.analysis_config, self.title_name)
-        except Exception as e:
-            self.ai_analyse_score_textedit.setPlainText(str(e))
-            return
-
-        if acq_mode in ["IMPORT_AUDIO", "IMPORT_STIMULUS_AUDIO"]:
-            query_code, query_result = TrainingModelManagement().get_input_dim_info_by_name(model_name)
-            if query_code == error_code.OK:
-                input_dim = str(query_result).split("x")[0].strip()
-                if input_dim != str(len(ai_signal)):
-                    self.ai_analyse_score_textedit.setPlainText(translate("模型与音频时长不匹配"))
-                    return
-                else:
-                    self.default_logger.info("The model matches the audio duration. Starting analysis...")
-            else:
-                self.ai_analyse_score_textedit.setPlainText(translate("查询数据库模型时长失败"))
-                return
-        code, result = self.get_model_info(model_name, self.default_logger)
-        if code != error_code.OK or not os.path.exists(result[0]):
-            self.ai_analyse_score_textedit.setPlainText(translate("模型不存在，请重新选择！"))
-        else:
+            code, result = self.get_model_info(model_name, self.default_logger)
+            if code != error_code.OK or not os.path.isfile(result[0]):
+                raise ValueError(translate("模型不存在，请重新选择！"))
             model_path, config_path = result
-            kwargs = {"config_path": config_path}
-            result_text = self.model_predict(model_path, model_name, signal_data=ai_signal, **kwargs)
+            if not is_onnx(model_path) and acq_mode in ["IMPORT_AUDIO", "IMPORT_STIMULUS_AUDIO"]:
+                query_code, dim = TrainingModelManagement().get_input_dim_info_by_name(model_name)
+                if query_code != error_code.OK:
+                    raise ValueError(translate("查询数据库模型时长失败"))
+                if str(dim).split("x")[0].strip() != str(len(ai_signal)):
+                    raise ValueError(translate("模型与音频时长不匹配"))
+            result_text = self.model_predict(model_path, model_name, signal_data=ai_signal, config_path=config_path)
             self.ai_analyse_score_textedit.setPlainText(result_text)
             self.highlight_keywords("ng", self.ai_analyse_score_textedit)
+        except Exception as exc:
+            self.default_logger.error(f"AI analysis failed: {exc}")
+            self.ai_analyse_score_textedit.setPlainText(translate("AI 推理失败：{0}").format(exc))
 
     def model_predict(self, model_path, model_name, signal_data=None, **kwargs):
         if signal_data is None:
@@ -3454,6 +3451,8 @@ class AI(QWidget):
             **kwargs,
         )
         ret_dict = json.loads(ret_str)
+        if ret_dict["ret_code"] != error_code.OK:
+            raise ValueError(ret_dict["ret_msg"])
         predict_result = ret_dict["result"]
         predict_label = predict_result[0][1]
         ok_scores = float(predict_result[0][2]) * 100

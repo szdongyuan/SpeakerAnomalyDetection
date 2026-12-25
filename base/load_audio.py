@@ -70,7 +70,7 @@ def get_pre_labeled_audios_from_dict(pre_labeled_dict, **kwargs):
         else:
             label = 0
         try:
-            y, sr = librosa.load(path, sr=value[0])
+            y, sr = librosa.load(path, sr=kwargs.get("sr", value[0]))
             if fs and sr != fs[-1]:
                 pass
             else:
@@ -100,7 +100,7 @@ def get_pre_labeled_audios(pre_labeled_dir, **kwargs):
         return error_code.INVALID_PATH, "invalid directory [%s]" % pre_labeled_dir
     signal_dir = os.path.join(pre_labeled_dir, "%s").replace("\\", "/")
 
-    load_kwargs = {}
+    load_kwargs = {"sr": kwargs.get("sr")}
     if kwargs.get("max_train_size"):
         load_kwargs["max_size"] = kwargs.get("max_train_size") // 2
     ret_code, ret = get_audio_files_and_labels(signal_dir % "OK", with_labels=1, **load_kwargs)

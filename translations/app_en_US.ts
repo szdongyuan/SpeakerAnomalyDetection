@@ -1435,5 +1435,13 @@ Restart now to apply the change?</translation></message>
     <message><source>仅看 NG</source><translation>NG only</translation></message>
     <message><source>结果导航</source><translation>Results</translation></message>
     <message><source>已保存</source><translation>Saved</translation></message>
+    <message><source>选择配套的 ONNX 配置文件</source><translation>Select the matching ONNX configuration</translation></message>
+    <message><source>ONNX 注册失败：{0}</source><translation>ONNX registration failed: {0}</translation></message>
+    <message><source>ONNX 仅推理 · 44.1 kHz · 4 秒 · OK / NG</source><translation>ONNX inference only · 44.1 kHz · 4 s · OK / NG</translation></message>
+    <message><source>选择音频</source><translation>Select audio files</translation></message>
+    <message><source>ONNX 音频推理</source><translation>Run ONNX on audio</translation></message>
+    <message><source>ONNX 模型仅支持推理和评估。</source><translation>ONNX models support inference and evaluation only.</translation></message>
+    <message><source>AI 模型训练与推理</source><translation>AI Training and Inference</translation></message>
+    <message><source>AI 推理失败：{0}</source><translation>AI inference failed: {0}</translation></message>
 </context>
 </TS>

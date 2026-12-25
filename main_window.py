@@ -2,6 +2,10 @@ import sys
 import os
 from time import sleep
 
+from base.qt_runtime import preload_system_msvcp
+
+preload_system_msvcp()
+
 from PyQt5.QtCore import Qt, QPoint, QTimer, QUrl, QDateTime
 from PyQt5.QtGui import QPixmap, QDesktopServices
 from PyQt5.QtWidgets import QApplication, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
@@ -70,7 +74,7 @@ class MainWindow(QMainWindow):
 
         # set the menubar action
         self.function_action_test_sequence = Action(translate("测试队列"), self)
-        self.function_action_ai_training = Action(translate("训练AI模型"), self)
+        self.function_action_ai_training = Action(translate("AI 模型训练与推理"), self)
         self.function_audio_manager = Action(translate("音频数据管理"), self)
         self.function_action_exit = Action(translate("退出"), self)
         self.hardware_action_selection = Action(translate("硬件选择"), self)

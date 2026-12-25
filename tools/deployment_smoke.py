@@ -141,8 +141,11 @@ def _create_ai_model(data_root, model_path, model_name):
 
 
 def _verify_ai_training(app, main, data_root, report):
+    import onnxruntime as ort
     from consts.model_consts import NEGATIVE_SAMPLE_LABEL, POSITIVE_SAMPLE_LABEL
 
+    assert "CPUExecutionProvider" in ort.get_available_providers()
+    report["onnxruntime_version"] = ort.__version__
     preferences = data_root / "ui/ui_config"
     model_path = "models/deployment-smoke.keras"
     model_name = "Deployment smoke model"
