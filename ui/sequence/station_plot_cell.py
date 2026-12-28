@@ -3,6 +3,7 @@
 from ui.appearance.typography import font_family, font_pixels
 import pyqtgraph as pg
 import math
+from time import perf_counter
 from PyQt5.QtCore import QPoint, QPointF, QRectF
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
@@ -95,6 +96,23 @@ class _BottomAxis(StyledGridAxis):
         return True
 
 
+class _ResultPlotWidget(pg.PlotWidget):
+    pending_result_paint = None
+
+    def paintEvent(self, event):
+        observation = self.pending_result_paint
+        self.pending_result_paint = None
+        paint_started = perf_counter() if observation is not None else None
+        super().paintEvent(event)
+        if observation is not None:
+            timing, started, station, cell = observation
+            timing.mark("plot_painted", since=started, station=station, cell=cell, paint_started=paint_started)
+
+    def hideEvent(self, event):
+        self.pending_result_paint = None
+        super().hideEvent(event)
+
+
 class StationPlotCell(QWidget):
     def __init__(self, parent=None, *, row=0, column=0):
         super().__init__(parent)
@@ -110,7 +128,7 @@ class StationPlotCell(QWidget):
         self._log_axes = (False, False)
         self._curve_colors = ('#2478C8', '#E68A2E', '#2C9C74', '#9A63C3', '#D5586B', '#499BAA')
         self.setMinimumSize(280, 180)
-        self.plot_widget = pg.PlotWidget(
+        self.plot_widget = _ResultPlotWidget(
             parent=self, background='white', axisItems={
                 'bottom': _BottomAxis('bottom'), 'left': StyledGridAxis('left')})
         plot = self.plot_widget.getPlotItem()

@@ -3,6 +3,7 @@
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
+from time import perf_counter
 
 from .runtime_protocol import (
     PrepareModels, RunTask, StopWorker, WorkerEvent, failed_task, runtime_error,
@@ -35,7 +36,7 @@ def analysis_worker_main(connection, station_id, generation):
             task = command.task
             if task.station_id != station_id:
                 raise ValueError("Task station does not match worker station")
-            emit("task_started", task.task_id)
+            emit("task_started", task.task_id, {"started_at": perf_counter()})
             try:
                 preparing = isinstance(task, PrepareModels)
                 if models is None and (preparing or any(i.analysis_type == "AI" for i in task.instances)):

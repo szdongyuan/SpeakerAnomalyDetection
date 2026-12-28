@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 import sqlite3
 from threading import Event
+from time import perf_counter
 
 import pytest
 from PyQt5.QtNetwork import QHostAddress, QTcpSocket
@@ -178,7 +179,8 @@ def test_external_file_lock_reports_once_and_other_jobs_finish(ui_qapp, tmp_path
         wait_until(bridge.shutdown)
 
 
-def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_workbench, workbench, tmp_path):
+def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_workbench, workbench, tmp_path, caplog):
+    caplog.set_level("INFO", logger="core")
     w = paired_recording_workbench
     stations = w.config.recording.context.stations
     stations = (*stations, replace(stations[-1], station_id="fourth", station_name="第四工位"))
@@ -262,6 +264,8 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
         assert len(tasks) == 8
         writer.execute("BEGIN EXCLUSIVE")
         for task in tasks:
+            service.events.append(dict(event_type="task_started", task_id=task["task_id"],
+                                       station_id=task["station_id"], payload={"started_at": perf_counter()}))
             wav = Path(task["wav_path"])
             csv_dir = wav.parents[2] / "csv" / "not_labeled" / wav.stem
             csv_dir.mkdir(parents=True, exist_ok=True)
@@ -273,6 +277,9 @@ def test_held_file_move_does_not_delay_tcp_display_or_labels(paired_recording_wo
         assert packet['type'] == 'plc_results' and packet['request_id'] == 'r1'
         lines = packet['stations']
         assert len(lines) == 4
+        ready, = (m for m in caplog.messages if "stage=tcp_ready " in m)
+        assert "stage_ms=-" not in ready and f"round={lines[0]['round_id']}" in ready
+        assert sum("stage=analysis_start " in m for m in caplog.messages) == 8
         assert all(row["type"] == "station_result" and row["result"] == "NG" for row in lines)
         assert workbench.panel.get_station_data(1)["result"] == "NG"
         wait_until(busy.is_set)

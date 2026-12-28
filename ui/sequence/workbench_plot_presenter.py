@@ -1,6 +1,7 @@
 """Route current recording/analysis events to configured plot regions on the UI thread."""
 
 import logging
+from time import perf_counter
 
 from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.workbench_plot_results import build_condition_result
@@ -141,6 +142,7 @@ class WorkbenchPlotPresenter:
                 return
             del self._batches[event['request_id']]
             # One GUI update transaction. Analysis and subscriber delivery stay independent.
+            started = perf_counter()
             updates_enabled = self._grid.updatesEnabled()
             self._grid.setUpdatesEnabled(False)
             try:
@@ -148,6 +150,8 @@ class WorkbenchPlotPresenter:
                     self._display_event(results[task_id])
             finally:
                 self._grid.setUpdatesEnabled(updates_enabled)
+            if event.get("timing") is not None:
+                event["timing"].mark("plot_batch_update", since=started)
             return
         self._display_event(event)
 
@@ -169,14 +173,18 @@ class WorkbenchPlotPresenter:
                 logging.getLogger('core').warning('Plot result %s: %s', event['task_id'], detail)
                 self._grid.set_condition_state(row, column, binding.condition_id, Status.RESULT_MISMATCH, detail, clear=True)
                 continue
+            started = perf_counter()
             update = build_condition_result(binding, segment, result)
             if binding.analysis_type == 'Spec':
-                self._grid.set_condition_heatmap_data(row, column, binding.condition_id, update.heatmap,
+                widget = self._grid.set_condition_heatmap_data(row, column, binding.condition_id, update.heatmap,
                                                       status=update.status, detail=update.detail)
             else:
-                self._grid.set_condition_curve_data(row, column, binding.condition_id, update.series,
+                widget = self._grid.set_condition_curve_data(row, column, binding.condition_id, update.series,
                                                     status=update.status, detail=update.detail,
                                                     summaries=update.summaries)
+            timing = event.get("timing")
+            if timing is not None:
+                timing.observe_plot(widget, started, binding.station_id, row, column)
             if update.detail:
                 logging.getLogger('core').warning('Plot result %s/%s: %s', event['task_id'],
                                                   binding.analysis_item, update.detail)
@@ -192,11 +200,14 @@ class WorkbenchPlotPresenter:
             if (station_id, segment.condition_id) != (event['station_id'], event['condition_id']):
                 continue
             if success:
-                self._grid.set_condition_curve_data(
+                started = perf_counter()
+                widget = self._grid.set_condition_curve_data(
                     row, column, segment.condition_id,
                     simulated_rms_series(segment, settings, column, index), status=Status.SIMULATED,
                     detail='仅用于展示，不参与测试判定或结果保存',
                 )
+                if event.get('timing') is not None:
+                    event['timing'].observe_plot(widget, started, station_id, row, column)
             else:
                 self._grid.set_condition_state(row, column, segment.condition_id, Status.NO_SIMULATION,
                                                 '当前工况未成功完成分析', clear=True)

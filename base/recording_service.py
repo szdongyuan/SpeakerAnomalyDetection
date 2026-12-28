@@ -3044,7 +3044,8 @@ class RecordingService:
             request.request_id, group.project_id, group.condition_id, request.sample_rate,
             descriptor.final_frames, tuple(
                 StationWav(station.station_id, os.path.join(group.final_path, station.filename),
-                           station.channels) for station in group.stations))
+                           station.channels) for station in group.stations),
+            capture_interval=descriptor.capture_interval)
         if group.publish_into_parent:
             self._publish_flat_workbench(worker, session, stage, completion)
             return

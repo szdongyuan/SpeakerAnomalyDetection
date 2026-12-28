@@ -266,6 +266,7 @@ class WorkbenchRecordingCompletion:
     final_frames: int
     stations: tuple[StationWav, ...]
     station_barcodes: tuple[tuple[str, str], ...] = ()
+    capture_interval: tuple[float, float] | None = None
 
     def __post_init__(self):
         validate_workbench_request_fields(self.request_id, self.sample_rate)

@@ -1,5 +1,6 @@
 """Read completed station files off the GUI thread and route waveform results."""
 from pathlib import Path
+from time import perf_counter
 
 from PyQt5.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal
 
@@ -48,7 +49,7 @@ class WaveformPresenter(QObject):
             if (target, key) == (station, condition):
                 self.grid.set_vibration_rms(row, column, condition, results)
 
-    def submit(self, result):
+    def submit(self, result, timing=None):
         for station in result.stations:
             if station.station_id in self.cancelled_stations:
                 continue
@@ -60,18 +61,23 @@ class WaveformPresenter(QObject):
             key = (self.revision, result.request_id, station.station_id, result.condition_id, Path(station.path))
             if key in self.pending:
                 continue
-            self.pending[key] = targets
+            self.pending[key] = targets, timing, perf_counter()
             QThreadPool.globalInstance().start(_WaveformJob(key, station, requested, self.ready))
 
     def _finish(self, key, values, error):
-        targets = self.pending.pop(key)
+        targets, timing, submitted = self.pending.pop(key)
         revision, request, station, condition, _ = key
         if station in self.cancelled_stations or revision != self.revision or not self.matches_request(dict(
                 request_id=request, station_id=station, condition_id=condition)):
             return
+        if timing is not None:
+            timing.mark("waveform_load_failed" if error else "waveform_loaded", since=submitted, station=station)
         for row, column, _, _, channels in targets:
             if error:
                 self.grid.set_condition_state(row, column, condition, "波形不可用", error, clear=True)
             else:
-                self.grid.set_vibration_data(row, column, condition,
-                                             [values[number] for number, _ in channels])
+                started = perf_counter()
+                widget = self.grid.set_vibration_data(
+                    row, column, condition, [values[number] for number, _ in channels])
+                if timing is not None:
+                    timing.observe_plot(widget, started, station, row, column)
