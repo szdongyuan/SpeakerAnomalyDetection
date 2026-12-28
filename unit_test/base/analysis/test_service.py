@@ -212,6 +212,80 @@ def task_subset(payload, ids):
     return value
 
 
+@pytest.mark.parametrize("history_first", [True, False])
+def test_idle_dispatch_preserves_fifo_and_defers_delivery(batch_payload, history_first, monkeypatch):
+    service = controlled_service()
+    sid = "station-1"
+    first, second = task_subset(batch_payload, [sid])["tasks"]
+    history = first if history_first else second
+    history.update(persist_artifacts=False, stream_item_results=True)
+    try:
+        ready(service, [sid])
+        slot = service._stations[sid]
+        assert service.submit_batch(dict(batch_payload, tasks=[first]))["accepted"]
+        service.dispatch_if_idle([sid])
+        assert slot.active.task_id == first["task_id"]
+        assert service.submit_batch(dict(batch_payload, tasks=[second]))["accepted"]
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_advance", lambda *_: pytest.fail("busy station advanced"))
+            service.dispatch_if_idle([sid])
+        assert slot.waiting[0].task_id == second["task_id"]
+        events = pump(service, lambda e: len(results(e)) == 2)
+        assert [r["task_id"] for r in results(events)] == [first["task_id"], second["task_id"]]
+        assert service.pending_task_count == 0
+    finally:
+        finish(service)
+
+
+def test_idle_dispatch_isolates_poll_failure_and_skips_undelivered_result(batch_payload, monkeypatch):
+    service = controlled_service()
+    ids = ["station-1", "station-2", "station-3"]
+    try:
+        ready(service, ids)
+        payload = task_subset(batch_payload, ids)
+        assert service.submit_batch(payload)["accepted"]
+        first, second, other = (service._stations[sid] for sid in ids)
+
+        def fail_poll(**kwargs):
+            raise OSError("poll failed")
+
+        def fail_submit(task):
+            raise OSError("send failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(first.manager, "poll_events", fail_poll)
+            service.dispatch_if_idle(ids[:2])
+            assert len(first.waiting) == 2 and second.active is not None
+            assert other.active is None
+        with monkeypatch.context() as patch:
+            patch.setattr(first.manager, "submit", fail_submit)
+            service.dispatch_if_idle([ids[0]])
+            assert first.result_count == 1 and len(first.waiting) == 1
+            patch.setattr(service, "_advance", lambda *_: pytest.fail("result still pending"))
+            service.dispatch_if_idle([ids[0]])
+        events = pump(service, lambda e: len(results(e)) == len(payload["tasks"]))
+        assert sorted(r["task_id"] for r in results(events)) == sorted(t["task_id"] for t in payload["tasks"])
+        assert sum(bool(r.get("error")) for r in results(events)) == 1
+    finally:
+        finish(service)
+
+
+def test_idle_dispatch_skips_removed_and_closing_stations(batch_payload, monkeypatch):
+    service = controlled_service()
+    ids = ["station-1", "station-2"]
+    try:
+        ready(service, ids)
+        assert service.submit_batch(task_subset(batch_payload, ids))["accepted"]
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_advance", lambda *_: pytest.fail("draining station advanced"))
+            service.sync_stations(ids[1:])
+            service.dispatch_if_idle([ids[0]])
+            service.shutdown()
+            service.dispatch_if_idle(ids)
+    finally:
+        finish(service)
+
+
 def test_workers_actually_overlap_not_just_have_distinct_pids(batch_payload, tmp_path):
     service = controlled_service()
     ids = [s["station_id"] for s in batch_payload["stations"]]

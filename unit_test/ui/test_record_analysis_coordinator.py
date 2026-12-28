@@ -105,6 +105,10 @@ class Service:
         self.payloads = []
         self.reenter = None
         self.rejection = None
+        self.dispatches = []
+
+    def dispatch_if_idle(self, station_ids):
+        self.dispatches.append(tuple(station_ids))
 
     def submit_batch(self, payload):
         self.payloads.append(deepcopy(payload))
@@ -315,6 +319,19 @@ def terminal(ports, task_id=None, **changes):
     return event
 
 
+def test_dispatch_follows_history_task_confirmation(ports, monkeypatch):
+    registrations = []
+
+    def observe_dispatch(station_ids):
+        task, = ports.coordinator._tasks.values()
+        registrations.append((tuple(station_ids), task.provisional))
+
+    monkeypatch.setattr(ports.service, 'dispatch_if_idle', observe_dispatch)
+    ports.coordinator.open_record(ports.record, ports.parent)
+    target, = ports.service.payloads[0]['tasks']
+    assert registrations == [((target['station_id'],), False)]
+
+
 def test_duplicate_open_focuses_one_view_and_submits_complete_readonly_request(ports):
     p = ports
     p.coordinator.open_record(p.record, p.parent)
@@ -403,6 +420,7 @@ def test_submit_reentry_is_owned_and_buffered_until_receipt(ports, reject):
     presenter = p.views[0][1]
     assert bool(presenter.results) is not reject
     assert not p.coordinator._tasks
+    assert not p.service.dispatches
     if reject:
         assert 'QueueFull' in ' '.join(presenter.statuses[-1])
         assert 'capacity exceeded' in ' '.join(presenter.statuses[-1])

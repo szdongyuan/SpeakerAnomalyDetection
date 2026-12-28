@@ -145,6 +145,10 @@ class AnalysisServiceStub:
         self.station_states = {}
         self.pending_task_count = 0
         self.submissions = []
+        self.dispatches = []
+
+    def dispatch_if_idle(self, station_ids):
+        self.dispatches.append(tuple(station_ids))
 
     def submit_batch(self, payload):
         self.submissions.append(payload)
