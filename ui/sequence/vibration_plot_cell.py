@@ -13,14 +13,16 @@ class VibrationPlotCell(ConditionPlotCell):
         self._rms = {}
         super().__init__(*args, **kwargs)
         self._curve_colors = WAV_CHANNEL_COLORS
-        self._render_waveforms()
+        self._update_waveform_series()
 
     def set_vibration_data(self, condition_id, values):
         missing = [item["name"] for item, unit, _ in values if unit == "V"]
         detail = ", ".join(missing) + " · " + tr("未配置灵敏度") if missing else ""
         self._condition_states[condition_id] = ("", detail)
         self._waveforms[condition_id] = values
-        self._render_waveforms()
+        self._update_waveform_series()
+        self._redraw_preserving_view()
+        self.results_changed.emit()
 
     def set_vibration_rms(self, condition_id, results):
         # Analysis and waveform loading finish independently.
@@ -46,7 +48,8 @@ class VibrationPlotCell(ConditionPlotCell):
                 summaries.append(dict(wav_channel=number, channel=item["name"], label=labels[number]))
         return summaries
 
-    def _render_waveforms(self):
+    def _update_waveform_series(self):
+        """Resolve the shared unit for every condition before redrawing or notifying the detail view."""
         # Only ordinary sound cards without a voltage scale use relative amplitude.
         calibrated = any(unit == "m/s²" for values in self._waveforms.values() for _, unit, _ in values)
         unit = "m/s²" if calibrated else "FS"
@@ -55,7 +58,7 @@ class VibrationPlotCell(ConditionPlotCell):
             series = [item for item, u, _ in values if u == unit]
             summaries = self._summaries(condition, series)
             status, detail = self._condition_states.get(condition, ("", ""))
-            super().set_condition_curve_data(condition, series, summaries=summaries,
+            self._store_condition_curve_data(condition, series, summaries=summaries,
                                              status=status, detail=detail)
 
     def _empty_condition_text(self, key, status):
@@ -86,6 +89,7 @@ class VibrationPlotCell(ConditionPlotCell):
         self._waveforms.pop(condition_id, None)
         self._rms.pop(condition_id, None)
         super()._clear_condition_data(condition_id)
+        self._update_waveform_series()
 
     def set_condition_state(self, condition_id, status, detail="", *, clear=False):
         if status == "波形不可用":
@@ -97,14 +101,12 @@ class VibrationPlotCell(ConditionPlotCell):
             if series:
                 self._condition_summaries[condition_id] = self._summaries(condition_id, series)
         super().set_condition_state(condition_id, status, detail, clear=clear)
-        if clear:
-            self._render_waveforms()
 
     def clear_plot(self):
         self._waveforms.clear()
         self._rms.clear()
+        self._update_waveform_series()
         super().clear_plot()
-        self._render_waveforms()
 
     def copy_results_to(self, target):
         target._waveforms = dict(self._waveforms)
@@ -112,5 +114,5 @@ class VibrationPlotCell(ConditionPlotCell):
         target._condition_states = dict(self._condition_states)
         target._condition_series.clear()
         target._condition_summaries.clear()
-        target._render_waveforms()
+        target._update_waveform_series()
         target._redraw_preserving_view()

@@ -311,6 +311,11 @@ class ConditionPlotCell(StationPlotCell):
 
     def set_condition_curve_data(self, condition_id, series, *, status='', detail='', summaries=()):
         """Accept local x coordinates; offsets affect display only, never source data."""
+        self._store_condition_curve_data(condition_id, series, status=status, detail=detail, summaries=summaries)
+        self._redraw_preserving_view()
+        self.results_changed.emit()
+
+    def _store_condition_curve_data(self, condition_id, series, *, status, detail, summaries):
         condition = self.conditions[condition_id]
         if condition.warning:
             raise ValueError(condition.warning)
@@ -327,8 +332,6 @@ class ConditionPlotCell(StationPlotCell):
         self._condition_series[condition_id] = snapshot
         self._condition_states[condition_id] = (status, detail)
         self._condition_summaries[condition_id] = deepcopy(summaries)
-        self._redraw_preserving_view()
-        self.results_changed.emit()
 
     def set_condition_state(self, condition_id, status, detail='', *, clear=False):
         if condition_id not in self.conditions:
