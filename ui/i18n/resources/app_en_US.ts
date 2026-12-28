@@ -9510,6 +9510,10 @@ Recording path not synced. Current WAV location: {path}</translation>
       <translation>Check the channel mapping or test queue settings.</translation>
     </message>
     <message>
+      <source>In{number}（{station} · CH{channel} 已使用）</source>
+      <translation>In{number} (used by {station} · CH{channel})</translation>
+    </message>
+    <message>
       <source>正在录制、保存或归档，请在完成后启动 TCP 服务。</source>
       <translation>Wait for recording, saving or archiving to finish before starting the TCP server.</translation>
     </message>

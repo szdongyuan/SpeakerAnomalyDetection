@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
-from base.product_test.config_model import execution_settings
+from base.product_test.config_model import execution_settings, input_conflict
 from base.recording_device_state import compatible_station_refs
 from base.test_queue_catalog import resolve_queue_path
 
@@ -407,6 +407,9 @@ def _load_active_configuration(program_registry_path, queue_registry_path, plot_
     stations = tuple(_load_station(station, path, index) for index, station in enumerate(station_data))
     station_ids = tuple(station.station_id for station in stations)
     _unique(station_ids, path, "stations.station_id")
+    conflict = input_conflict(station_data)
+    if conflict:
+        raise WorkbenchConfigurationError(f"{path}: {conflict}")
     conditions, parameters, test_queues, previews = _load_conditions(
         product.get("conditions"), path, set(station_ids), queue_registry_path,
     )

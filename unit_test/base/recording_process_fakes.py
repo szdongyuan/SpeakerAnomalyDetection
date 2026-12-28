@@ -505,7 +505,7 @@ def process_dependencies(**options):
                 data = known_audio(110 if options.get("manual") else 12)
                 if "frames" in options:
                     frames, block = options["frames"], options.get("chunk_frames", 4096)
-                    chunks = (generated_audio(start, min(block, frames - start))
+                    chunks = (generated_audio(start, min(block, frames - start), self.backend.device["max_input_channels"])
                               for start in range(0, frames, block))
                 elif options.get("manual"):
                     data = (data % .5).astype(np.float32)
@@ -671,6 +671,7 @@ def workbench_soundcard_dependencies(**options):
     dependencies = process_dependencies(exclusive_station_files=True, **options)
     backend = dependencies.pop("backend")
     backend.device["default_samplerate"] = 48000.0
+    backend.device["max_input_channels"] = options.get("input_count", 3)
     backend.default = SimpleNamespace(_default_device=(backend.device["index"], None))
     query_device = backend.query_devices
     backend.query_devices = lambda index=None: [backend.device.copy()] if index is None else query_device(index)
@@ -682,7 +683,7 @@ def workbench_soundcard_dependencies(**options):
     fail_write = Path(options["trace_dir"]) / "fail-next-write"
 
     def open_stream(**config):
-        assert config["channels"] == 3 and config["samplerate"] == 48000
+        assert config["channels"] == backend.device["max_input_channels"] and config["samplerate"] == 48000
         return open_input(**config)
 
     class Writer(write_wav):

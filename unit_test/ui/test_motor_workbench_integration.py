@@ -1392,7 +1392,7 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     product = json.loads(config_files["product"].read_text(encoding="utf-8"))
     first, second = product["stations"]
     first["channels"][0]["hardware_channel"]["physical_channel_index"] = 7
-    second["channels"][0]["hardware_channel"] = {"device_ref": "device-a", "physical_channel_index": 7}
+    second["channels"][0]["hardware_channel"]["physical_channel_index"] = 3
     for station in product["stations"]:
         for channel in station["channels"]:
             channel["hardware_channel"]["device_ref"] = f"vkinging:{device_info()['machine_id']}"
@@ -1410,10 +1410,10 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     )
     monkeypatch.setattr(main_module, "MotorWorkbenchConfigRepository", lambda: repository)
     monkeypatch.setattr(load_config, "SEQUENCE_CONFIG_REGISTRY_PATH", str(config_files["queues"]))
-    discovered = device_info()
+    discovered = device_info(physical_channels=[7, 1, 3])
     write_json(startup.path, {"input_selection": {
         "schema_version": 1, "backend": "vkinging", "machine_id": discovered["machine_id"],
-        "physical_channels": [7, 1],
+        "physical_channels": [7, 1, 3],
     }})
     monkeypatch.setattr(QMessageBox, "information", Mock())
     monkeypatch.setattr(QMessageBox, "warning", Mock())
@@ -1445,7 +1445,7 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
 
     from base.vkinging_stores import VECalibrationStore
     calibration_store = VECalibrationStore(tmp_path / "ve-calibrations.json")
-    for physical_channel in (7, 1):
+    for physical_channel in (7, 1, 3):
         calibration_store.save(
             discovered, physical_channel, v2pa_factor=1.0, standard_spl=94.0,
             calibration_sample_rate=51200, calibration_duration_seconds=10.0,
@@ -1487,7 +1487,7 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
     assert len(submissions) == 1
     session, callbacks = submissions[0]
     request = session.request
-    assert request.channels == (7, 1)
+    assert request.channels == (7, 1, 3)
     assert request.sample_rate == request.device["input_config"]["sample_rate"] == 44100
     assert request.target_samples == 110250
     assert not button.isEnabled()
@@ -1536,7 +1536,7 @@ def test_real_toolbar_waits_for_login_and_resource_admission_then_delivers_group
         ("ch1", 7, 0), ("ch2", 1, 1),
     ]
     assert [(c.channel_id, c.physical_channel_index, c.wav_channel_index) for c in second_wav.channels] == [
-        ("input1", 7, 0),
+        ("input1", 3, 0),
     ]
     assert button.isEnabled()
     assert _icon_color(button) == play_color
@@ -1576,7 +1576,7 @@ def test_workbench_completion_signal_rejects_untyped_payload(workbench):
 
 def _recording_program(startup, files, audio_root, monkeypatch, *, device_name="Default"):
     startup.mic["name"] = device_name
-    write_json(startup.path, {"mic_name": device_name, "api_name": "WASAPI", "mic_channels": [0, 2]})
+    write_json(startup.path, {"mic_name": device_name, "api_name": "WASAPI", "mic_channels": [0, 1, 2]})
     monkeypatch.setattr(recording_calibration_snapshot, "load_mic_channel_calibrations",
                         lambda *_: {index: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}
                                     for index in range(3)})
@@ -1586,7 +1586,7 @@ def _recording_program(startup, files, audio_root, monkeypatch, *, device_name="
     first, second = product["stations"]
     first["channels"][0]["hardware_channel"]["physical_channel_index"] = 2
     first["channels"][1]["hardware_channel"]["physical_channel_index"] = 0
-    second["channels"][0]["hardware_channel"] = {"device_ref": "device-a", "physical_channel_index": 0}
+    second["channels"][0]["hardware_channel"]["physical_channel_index"] = 1
     for station in product["stations"]:
         for channel in station["channels"]:
             channel["hardware_channel"]["device_ref"] = f"sounddevice-api:WASAPI:{device_name}"
@@ -2375,7 +2375,7 @@ def test_toolbar_product_selection_records_first_condition_for_new_product(
         for path in paths:
             data, sample_rate = sf.read(path, dtype="float32", always_2d=True)
             assert sample_rate == 48000
-            np.testing.assert_array_equal(data, generated_audio(2, 10)[:, [0]])
+            np.testing.assert_array_equal(data, generated_audio(2, 10)[:, [1]])
         rows = _archive_rows(startup.database_path)
         normalize_path = RecordingManager.normalize_audio_path_for_db
         assert all(rows[normalize_path(path)][0] == "第二产品" for path in paths)
@@ -2804,7 +2804,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
         now=lambda: datetime(2026, 11, 9, 13, 14, 15, 123999)))
     monkeypatch.setattr(recording_calibration_snapshot, "load_mic_channel_calibrations",
                         lambda *_: {physical: {"v2pa_factor": factor, "standard_spl_db": 94.0}
-                                    for physical, factor in ((0, 1.0), (2, 2.5))})
+                                    for physical, factor in ((0, 1.0), (1, 1.0), (2, 2.5))})
     service = RecordingService(
         backend_factory="unit_test.base.recording_process_fakes:workbench_soundcard_dependencies",
         backend_options={"trace_dir": str(tmp_path), "frames": 12, "chunk_frames": 4, "manual": True},
@@ -2830,8 +2830,8 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
     def login(window):
         device = window.workbench_recording_device
         _wait_for_qt(lambda: device.snapshot is not None)
-        assert device.snapshot.channels == (0, 2)
-        assert window.mic_channels == [0, 2]
+        assert device.snapshot.channels == (0, 1, 2)
+        assert window.mic_channels == [0, 1, 2]
         assert not window.sequence_window.player_btn.isEnabled()
         return "Engineer", "test"
 
@@ -2907,7 +2907,7 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
         _wait_for_qt(lambda: len(completions) == 4 and button.isEnabled())
 
         assert [request.station_group.condition_id for request in submissions] == ["c1", "c2", "c2", "c2", "c1", "c2"]
-        assert all(request.channels == (0, 2) and request.sample_rate == 48000 for request in submissions)
+        assert all(request.channels == (0, 1, 2) and request.sample_rate == 48000 for request in submissions)
         assert set(audio_root.iterdir()) == {product_dir}
         assert set(product_dir.iterdir()) == {wav_dir.parent}
         assert all(path.is_file() and path.suffix == ".wav" for path in wav_dir.iterdir())
@@ -2927,8 +2927,8 @@ def test_real_toolbar_publishes_spawned_station_wavs_retries_and_wraps(
                 request.request_id, "motor", group.condition_id,
             )
             assert (completed.sample_rate, completed.final_frames) == (48000, frames)
-            expected = [("s1", "工位1", (2, 0)), ("s2", "工位2", (0,))] if first else [
-                ("s2", "工位2", (0,)),
+            expected = [("s1", "工位1", (2, 0)), ("s2", "工位2", (1,))] if first else [
+                ("s2", "工位2", (1,)),
             ]
             condition = "工况1" if first else "工况2"
             round_number = 2 if index >= 2 else 1

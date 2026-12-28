@@ -118,18 +118,17 @@ def test_main_window_two_conditions_publish_eight_analysis_tasks(startup, tmp_pa
     files = write_workbench_files(tmp_path, all_stations=True)
     monkeypatch.setattr("base.recording_calibration_snapshot.load_mic_channel_calibrations",
                         lambda *_: {index: {"v2pa_factor": 1.0, "standard_spl_db": 94.0}
-                                    for index in range(3)})
+                                    for index in range(8)})
     product = json.loads(files['product'].read_text(encoding='utf-8'))
-    # Four logical stations share the fake soundcard's three physical channels.
-    for index, station in enumerate(product['stations']):
-        for column, channel in enumerate(station['channels']):
-            channel['hardware_channel']['physical_channel_index'] = (index + column) % 3
+    for station in product['stations']:
+        for channel in station['channels']:
+            channel['hardware_channel']['device_ref'] = "sounddevice-api:WASAPI:fake recording device"
     write_json(files['product'], product)
     expected_test_queues = {}
     for name in ('测试队列A', '测试队列B'):
         queue = json.loads(files[name].read_text(encoding='utf-8'))
         queue[0]['seq1']['acq']['detail'].update(
-            total_time=12 / 48000, startup_trim_ms=0, audio_validation={'enabled': False})
+            total_time=12 / 48000, sample_rate=48000, startup_trim_ms=0, audio_validation={'enabled': False})
         analyses = queue[0]['seq1']['analysis_list']
         for key in analyses['display_sequence']:
             analyses[key]['analysis_channels'] = [0]
@@ -147,13 +146,15 @@ def test_main_window_two_conditions_publish_eight_analysis_tasks(startup, tmp_pa
         assert not hasattr(SequenceWindow, name)
     service = RecordingService(
         backend_factory='unit_test.base.recording_process_fakes:workbench_soundcard_dependencies',
-        backend_options={'trace_dir': str(tmp_path), 'frames': 12, 'chunk_frames': 4})
+        backend_options={'trace_dir': str(tmp_path), 'frames': 12, 'chunk_frames': 4, 'input_count': 8})
     bridge = RecordingServiceBridge(service)
 
     def login(window):
         _wait_for_qt(lambda: window.workbench_recording_device.snapshot is not None)
         return 'Engineer', 'test'
 
+    startup.mic.update(name="fake recording device", max_input_channels=8)
+    write_json(startup.path, {"api_name": "WASAPI", "mic_name": startup.mic["name"], "mic_channels": list(range(8))})
     startup.login(login)
     try:
         window = main_window.MainWindow(recording_bridge=bridge)
@@ -218,6 +219,13 @@ def file_recording_workbench(recording_workbench, tmp_path):
     from base.recording_process_protocol import FrozenConfig
     w = recording_workbench
     w.files = write_workbench_files(tmp_path, all_stations=True)
+    import json
+    from unit_test.base.workbench_config_fixtures import write_json
+    product = json.loads(w.files['product'].read_text(encoding='utf8'))
+    for station in product['stations']:
+        for ch in station['channels']:
+            ch['hardware_channel']['device_ref'] = 'sounddevice-api:WASAPI:Test'
+    write_json(w.files['product'],product)
     w.repository = MotorWorkbenchConfigRepository(w.files['programs'], w.files['queues'], w.files['layout'])
     w.controller._repository = w.repository
     device = w.device.snapshot.device.to_dict()
