@@ -3,7 +3,7 @@
 from copy import deepcopy
 from uuid import uuid4
 
-from base.recording_device_state import RecordingDeviceState
+from base.recording_device_state import RecordingDeviceState, compatible_station_refs, legacy_soundcard_name
 
 
 SIGNAL_TYPES = {"sound_pressure": "声学（麦克风）", "acceleration": "振动（加速度）"}
@@ -23,6 +23,30 @@ def execution_settings(project):
     if type(gap) not in (int, float) or not 0 <= gap <= 86400 or round(gap, 3) != gap:
         raise ValueError("工况间隔必须为 0 至 86400 秒的有限数值，最多三位小数")
     return {"mode": value["mode"], "condition_gap_seconds": float(gap)}
+
+
+def input_bindings(stations):
+    for station in stations:
+        for number, channel in enumerate(station["channels"], 1):
+            hw = channel["hardware_channel"]
+            if hw["device_ref"]:
+                yield hw["device_ref"], hw["physical_channel_index"], station["station_name"], number
+
+
+def input_conflict(stations):
+    """A physical input belongs to one WAV channel in the entire product."""
+    owners = {}
+    for ref, index, name, number in input_bindings(stations):
+        devices = owners.setdefault(index, {})
+        legacy_name = legacy_soundcard_name(ref)
+        for other, owner in devices.items():
+            # Numeric soundcard references may change when devices are re-enumerated.
+            if compatible_station_refs((ref, other)) or (
+                legacy_name and legacy_name == legacy_soundcard_name(other)
+            ):
+                return f"In{index + 1} 已被{owner} 使用，请为「{name}」CH{number} 选择其他输入。"
+        devices[ref] = f"「{name}」CH{number}"
+    return None
 
 
 def new_channel(number):

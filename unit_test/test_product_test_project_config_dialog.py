@@ -161,11 +161,12 @@ def test_eight_old_mappings_open_without_reselection_or_rewrite(dialog, tmp_path
     project = make_project(tmp_path, station_count=4)
     dialog.manager.input_device_provider = lambda: {
         "name": "USB Mic", "hostapi": 5, "hostapi_name": "MME",
-        "explicit_input_selection": True, "max_input_channels": 2,
+        "explicit_input_selection": True, "max_input_channels": 8,
     }
-    for station in project["stations"]:
+    for station_index, station in enumerate(project["stations"]):
         for index, channel in enumerate(station["channels"]):
-            channel["hardware_channel"] = {"device_ref": "sounddevice:0:USB Mic", "physical_channel_index": index}
+            channel["hardware_channel"] = {"device_ref": "sounddevice:0:USB Mic",
+                                           "physical_channel_index": 2 * station_index + index}
     dialog._show_project(project, None)
     editor = dialog.station_editor
     for station_index in range(4):
@@ -173,7 +174,7 @@ def test_eight_old_mappings_open_without_reselection_or_rewrite(dialog, tmp_path
         assert not editor.hardware_hint.isVisibleTo(editor)
         for row in range(2):
             combo = editor.table.cellWidget(row, 3).findChild(QComboBox)
-            assert combo.currentText() == f"USB Mic / 输入通道 {row + 1}"
+            assert combo.currentText() == f"USB Mic / 输入通道 {2 * station_index + row + 1}"
     assert dialog.collect_project() == project and not dialog._dirty
     assert dialog._save_project(close_dialog=False)
     assert dialog.manager.load_project(dialog.current_file)[1] == project
@@ -644,7 +645,59 @@ def test_channel_ranges_are_per_mapping_and_hidden_for_soundcard(dialog, qt_app)
     assert "ve_range_index" not in dialog.collect_project()["stations"][0]["channels"][1]
 
 
-def test_range_conflicts_apply_only_to_mappings_used_together(dialog):
+@pytest.mark.parametrize("ref", ["vkinging:TEST", "sounddevice-api:MME:USB"])
+def test_hardware_choices_follow_occupancy_across_rows_and_stations(dialog, ref):
+    device = {"backend": "vkinging", "machine_id": "TEST", "name": "VK"} if ref.startswith(
+        "vkinging:") else {"name": "USB", "hostapi_name": "MME"}
+    dialog.manager.input_device_provider = lambda: dict(device, max_input_channels=8)
+    project = dialog.collect_project()
+    for station in project["stations"]:
+        for channel in station["channels"]:
+            channel["hardware_channel"]["device_ref"] = ref
+    dialog._show_project(project, None)
+    editor = dialog.station_editor
+
+    def hardware(row):
+        return editor.table.cellWidget(row, 3).findChild(QComboBox)
+
+    first, second = hardware(0), hardware(1)
+    assert first.model().item(1).isEnabled()
+    assert not second.model().item(1).isEnabled()
+    assert not first.model().item(5).isEnabled()
+    assert project["stations"][1]["station_name"] in first.itemText(5)
+    assert "CH1" in first.itemText(5)
+    editor.tabs.tabTextEdited.emit(0, "左侧")
+    assert "左侧" in second.itemText(1)
+    QTest.keyClick(first, Qt.Key_Down)
+    assert first.currentIndex() == 3  # Skip the second microphone's occupied input.
+    assert second.model().item(1).isEnabled()
+    assert not second.model().item(3).isEnabled()
+    first.setCurrentIndex(0)
+    first.activated[int].emit(0)
+    assert second.model().item(3).isEnabled()
+    editor.tabs.setCurrentIndex(1)
+    assert hardware(0).model().item(1).isEnabled()
+    assert not hardware(0).model().item(2).isEnabled()
+
+
+@pytest.mark.parametrize("first_ref, second_ref", [
+    ("vkinging:TEST", "vkinging:TEST"),
+    ("sounddevice-api:MME:USB", "sounddevice-api:MME:USB"),
+    ("sounddevice:0:USB", "sounddevice-api:MME:USB"),
+    ("sounddevice:0:USB", "sounddevice:2:USB"),
+])
+def test_cannot_save_two_microphones_on_one_input(dialog, first_ref, second_ref):
+    project = dialog.collect_project()
+    first, second = project["stations"][0]["channels"]
+    first["hardware_channel"]["device_ref"] = first_ref
+    second["signal_type"] = first["signal_type"]
+    second["hardware_channel"] = {"device_ref": second_ref, "physical_channel_index": 0}
+    saved, message = dialog.manager.save_project(None, project)
+    assert not saved
+    assert "In1" in message and "CH1" in message and "CH2" in message
+
+
+def test_duplicate_inputs_rejected_regardless_of_range_or_condition(dialog):
     from base.product_test.config_validation import validate_structure
 
     project = dialog.collect_project()
@@ -652,9 +705,12 @@ def test_range_conflicts_apply_only_to_mappings_used_together(dialog):
     first, second = one["channels"][0], two["channels"][0]
     first["ve_range_index"] = 1
     second.update(hardware_channel=first["hardware_channel"].copy(), ve_range_index=3)
-    assert any("量程不一致" in message for message in validate_structure(project))
+    assert any("In1" in message for message in validate_structure(project))
+    second["ve_range_index"] = 1
     for condition, station in zip(project["conditions"], project["stations"]):
         condition["applicable_station_ids"] = [station["station_id"]]
+    assert any("In1" in message for message in validate_structure(project))
+    second["hardware_channel"]["physical_channel_index"] = 4
     assert not validate_structure(project)
     first["ve_range_index"] = True
     assert any("量程无效" in message for message in validate_structure(project))
@@ -677,21 +733,23 @@ def test_save_rejects_mixed_signals_on_shared_vk_input(dialog, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, reason: warnings.append(reason))
     assert not dialog._save_project(close_dialog=False)
     message, = warnings
-    assert project["conditions"][0]["condition_name"] in message and "AIN2" in message
-    assert project["conditions"][1]["condition_name"] not in message
-    assert f"「{one['station_name']}」设为振动" in message
-    assert f"「{two['station_name']}」设为麦克风" in message
+    assert "In2" in message
+    assert f"「{one['station_name']}」CH2" in message
+    assert f"「{two['station_name']}」CH1" in message
 
     project["conditions"][0]["applicable_station_ids"] = [two["station_id"]]
+    dialog._show_project(project, dialog.current_file)
+    assert not dialog._save_project(close_dialog=False)
+    two["channels"][0]["hardware_channel"]["physical_channel_index"] = 4
     dialog._show_project(project, dialog.current_file)
     assert dialog._save_project(close_dialog=False)
 
 
 @pytest.mark.parametrize("first_ref, second_ref", [
     ("vkinging:TEST", "vkinging:OTHER"),
-    ("sounddevice-api:MME:USB", "sounddevice-api:MME:USB"),
+    ("sounddevice-api:MME:USB", "sounddevice-api:MME:Other"),
 ])
-def test_signal_check_ignores_distinct_devices_and_soundcards(dialog, first_ref, second_ref):
+def test_same_input_number_on_distinct_devices_is_allowed(dialog, first_ref, second_ref):
     project = dialog.collect_project()
     one, two = project["stations"]
     one["channels"][1]["hardware_channel"]["device_ref"] = first_ref

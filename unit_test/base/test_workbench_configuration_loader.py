@@ -22,6 +22,16 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_rejects_reused_input_even_for_separate_conditions(tmp_path):
+    files = write_workbench_files(tmp_path)
+    product = read(files["product"])
+    first, *_, last = product["stations"]
+    last["channels"][0]["hardware_channel"] = first["channels"][0]["hardware_channel"]
+    write_json(files["product"], product)
+    with pytest.raises(WorkbenchConfigurationError, match="In1.*工位1.*CH1.*工位4.*CH1"):
+        load(files)
+
+
 def test_device_display_names_do_not_change_runtime_channel_bindings(tmp_path):
     files = write_workbench_files(tmp_path)
     original = load(files)
