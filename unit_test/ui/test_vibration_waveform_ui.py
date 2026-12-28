@@ -1,6 +1,7 @@
 from dataclasses import replace
 import time
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -171,15 +172,92 @@ def test_vibration_channel_selection_message(configuration, grid, qt_app, has_vi
             assert cell.empty_labels[key].text() == warning
 
 
-def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tmp_path):
+@pytest.fixture
+def vibration_config(configuration):
     layout = template_layout()
     layout["plot_templates"]["spl"].update(analysis_type="VIBRATION_WAVEFORM", data_source="recording_waveform",
         show_rms=False, channel_display={"show_all_analyzed_channels": True})
     context = configuration.analysis.context
     stations = tuple(replace(s, channels=tuple(replace(ch, signal_type="acceleration")
                      for ch in s.channels)) for s in context.stations)
-    config = replace(configuration, analysis=replace(configuration.analysis, context=replace(context, stations=stations)),
-                     ui=replace(configuration.ui, layout=parse_plot_templates(layout)))
+    return replace(configuration, analysis=replace(configuration.analysis, context=replace(context, stations=stations)),
+                   ui=replace(configuration.ui, layout=parse_plot_templates(layout)))
+
+
+def test_waveform_batch_redraws_once_and_keeps_full_data_and_zoom(vibration_config, grid, qt_app, monkeypatch):
+    show(grid, vibration_config, qt_app)
+    cell = grid._cells[0, 0]
+    first, second = cell.conditions
+    x = np.arange(44100 * 3) / 44100
+    y = np.sin(2 * np.pi * 31 * x)
+    y[4321] = 1.234567890123
+
+    def waveform(samples):
+        return [(dict(wav_channel=1, name="CH1", x=x, y=samples), "m/s²", None)]
+
+    cell.set_vibration_data(first, waveform(y))
+    cell.open_detail()
+    detail = cell._detail_dialog.cell
+    qt_app.processEvents()
+    zooms = [(cell, (0.2, 1.7)), (detail, (0.5, 1.2))]
+    for view, limits in zooms:
+        box = view.plot_widget.getViewBox()
+        box.setRange(xRange=limits, padding=0)
+        box.sigRangeChangedManually.emit([True, False])
+        monkeypatch.setattr(view, "_redraw", Mock(wraps=view._redraw))
+
+    notifications = []
+    cell.results_changed.connect(lambda: notifications.append(tuple(cell._condition_series)))
+    cell.set_vibration_data(second, waveform(-y))
+    assert notifications == [(first, second)]
+    for view, limits in zooms:
+        view._redraw.assert_called_once()
+        assert view.plot_widget.getViewBox().viewRange()[0] == pytest.approx(limits)
+        for key, samples in ((first, y), (second, -y)):
+            series, = view._condition_series[key]
+            np.testing.assert_array_equal(series["x"], x)
+            np.testing.assert_array_equal(series["y"], samples)
+    cell.close_detail()
+
+
+def test_clear_acceleration_restores_relative_waveform_before_notification(vibration_config, grid, qt_app):
+    show(grid, vibration_config, qt_app)
+    cell = grid._cells[0, 0]
+    first, second = cell.conditions
+    series = dict(wav_channel=1, name="CH1", x=[0, 1], y=[0, 0.125])
+    cell.set_vibration_data(first, [(series, "FS", None)])
+    cell.open_detail()
+    detail = cell._detail_dialog.cell
+    for view in (cell, detail):
+        box = view.plot_widget.getViewBox()
+        box.setRange(xRange=(0.5, 4.5), padding=0)
+        box.sigRangeChangedManually.emit([True, False])
+    cell.set_vibration_data(second, [(dict(series, y=[0, 9.81]), "m/s²", None)])
+    for view in (cell, detail):
+        x_range, y_range = view.plot_widget.getViewBox().viewRange()
+        assert x_range == pytest.approx([0.5, 4.5])
+        assert y_range[1] >= 9.81
+
+    def snapshot(view):
+        return (view.plot_widget.getPlotItem().getAxis("left").labelText,
+                tuple(key for key in view.conditions if view._has_condition_data(key)))
+
+    updates = []
+    cell.results_changed.connect(lambda: updates.append((snapshot(cell), snapshot(detail))))
+    cell.set_condition_state(second, "待采集", clear=True)
+    expected = ("Amplitude", (first,))
+    assert updates == [(expected, expected)]
+    for view in (cell, detail):
+        x_range, y_range = view.plot_widget.getViewBox().viewRange()
+        assert x_range == pytest.approx([0.5, 4.5])
+        assert 0.125 <= y_range[1] < 9.81
+    cell.clear_plot()
+    assert updates[-1] == (("Amplitude", ()), ("Amplitude", ()))
+    cell.close_detail()
+
+
+def test_real_plot_without_queue_and_mixed_units(vibration_config, grid, qt_app, tmp_path):
+    config = vibration_config
     projection = show(grid, config, qt_app)
     assert "show_rms" not in projection.cells[0][0].condition_plot.settings
     presenter = WorkbenchPlotPresenter(grid)
@@ -301,7 +379,6 @@ def test_real_plot_without_queue_and_mixed_units(configuration, grid, qt_app, tm
 
 
 def test_cancel_round_updates_vibration_cells_and_discards_late_jobs(qt_app, monkeypatch):
-    from unittest.mock import Mock
     from ui.sequence import vibration_waveform
 
     grid = Mock()
