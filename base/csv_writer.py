@@ -28,7 +28,7 @@ class NumericCsvRows:
             stream.write("\r\n")
 
 
-def write_csv_atomic(path, header, rows):
+def write_csv_atomic(path, header, rows, *, sync_to_disk=True):
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = None
@@ -50,7 +50,8 @@ def write_csv_atomic(path, header, rows):
             else:
                 writer.writerows(rows)
             stream.flush()
-            os.fsync(stream.fileno())
+            if sync_to_disk:
+                os.fsync(stream.fileno())
         os.replace(temporary_path, target)
         temporary_path = None
     finally:

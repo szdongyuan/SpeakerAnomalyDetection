@@ -2,8 +2,10 @@
 
 import hashlib
 import logging
+from functools import partial
 from pathlib import Path
 
+from base import csv_writer
 from base.ai.result_summary import AI_HEADER, pass_condition
 from base.analysis_artifact_names import (
     SPECIFIC_LOUDNESS_HEADER, VIBRATION_RMS_COLUMNS, VIBRATION_RMS_SUMMARY,
@@ -13,11 +15,14 @@ from base.analysis_csv_exporter import (
     iter_curve_csv_table, loudness_summary_csv_row, sound_quality_summary_csv_row,
     vibration_rms_summary_csv_row,
 )
-from base.csv_writer import write_csv_atomic
 from base.workbench_audio_paths import analysis_csv_directory
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 
 from .results import error_record
+
+
+# Workbench tasks wait for atomic publication, but leave disk write-back to the OS.
+write_csv_atomic = partial(csv_writer.write_csv_atomic, sync_to_disk=False)
 
 
 SUMMARY_ARTIFACTS = {

@@ -18,6 +18,7 @@ from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QDesktopServices
 from PyQt5.QtWidgets import QAction, QApplication, QDialog, QDialogButtonBox, QLabel, QMainWindow, QStatusBar, QWidget, QVBoxLayout, QHBoxLayout
 from PyQt5.QtWidgets import QHBoxLayout, QSpacerItem, QSizePolicy, QPushButton, QMenuBar, QMessageBox
 from ui.appearance.typography import stylesheet
+from ui.csv_save_warning import CsvSaveWarning
 
 from base.log_manager import LogManager
 from base.db_manager import DataSave, sqlite_is_busy
@@ -354,9 +355,38 @@ class MainWindow(QMainWindow):
         if not self._analysis_events_drained:
             self._analysis_timer.start()
 
+    def _report_analysis_result(self, event):
+        result = event["payload"]
+        failures = [
+            (item, artifact["error"])
+            for item in result.get("instance_results", [])
+            for artifact in item["artifacts"] if artifact["status"] == "failed"
+        ]
+        complete = result.get("execution_status") == "分析完成"
+        if failures or (not complete and not result.get("error")):
+            self.default_logger.warning("Analysis task %s: %s; save errors: %s", event.get("task_id"),
+                                        result.get("execution_status"), [error for _, error in failures])
+        if getattr(self, "_closing", False):
+            return
+        if failures:
+            self.csv_save_warning.show_failure(event, *failures[0])
+        if result.get("error"):
+            return  # The runtime error takes priority over temporary status text.
+        if not complete:
+            self.statusBar().showMessage(tr('分析未全部完成，请检查返回的分析或文件保存错误。'))
+        elif failures:
+            self.statusBar().showMessage(tr('分析 CSV 文件保存错误。'), 3000)
+        elif event.get("is_current", False):
+            has_files = any(item.get("artifacts") for item in result.get("instance_results", []))
+            self.statusBar().showMessage(
+                tr('本任务分析 CSV 保存完成。') if has_files else tr('本任务分析完成，无需保存分析 CSV。'), 3000,
+            )
+
     def _on_analysis_event(self, event):
         kind = event["event_type"]
         error = event["payload"].get("error")
+        if kind == "task_result":
+            self._report_analysis_result(event)
         if error:
             detail = error["message"]
             self.default_logger.warning("Analysis runtime: %s", error)
@@ -380,19 +410,6 @@ class MainWindow(QMainWindow):
                 dialog.show()
         elif kind == "judgement_ready" and event.get("is_current", False):
             self.statusBar().showMessage(tr('判定已返回，分析 CSV 保存状态待确认。'))
-        elif kind == "task_result":
-            result = event["payload"]
-            save_errors = [artifact["error"] for item in result.get("instance_results", [])
-                           for artifact in item["artifacts"] if artifact["status"] == "failed"]
-            if result.get("execution_status") != "分析完成" or save_errors:
-                self.default_logger.warning("Analysis task %s: %s; save errors: %s", event.get("task_id"),
-                                            result.get("execution_status"), save_errors)
-                self.statusBar().showMessage(tr('分析未全部完成，请检查返回的分析或文件保存错误。'))
-            elif event.get("is_current", False):
-                has_files = any(item.get("artifacts") for item in result.get("instance_results", []))
-                self.statusBar().showMessage(
-                    tr('本任务分析 CSV 保存完成。') if has_files else tr('本任务分析完成，无需保存分析 CSV。'), 3000,
-                )
         elif kind == "station_status" and not getattr(self, "_closing", False):
             states = self.analysis_service.station_states
             ready = sum(state["state"] in {"ready", "busy"} for state in states.values())
@@ -1165,6 +1182,8 @@ class MainWindow(QMainWindow):
         statusbar.setSizeGripEnabled(False)
         statusbar.setStyleSheet(stylesheet(ui_style_const.main_window_statusbar_style))
         statusbar.addWidget(self.user_label)
+        self.csv_save_warning = CsvSaveWarning(statusbar)
+        statusbar.addPermanentWidget(self.csv_save_warning)
         statusbar.addPermanentWidget(self.device_label)
         self.setStatusBar(statusbar)
 

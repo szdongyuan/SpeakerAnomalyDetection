@@ -9541,5 +9541,27 @@ Recording path not synced. Current WAV location: {path}</translation>
       <source>测试状态已变化，请重新启动 TCP 服务。</source>
       <translation>The test status has changed. Try starting the TCP server again.</translation>
     </message>
+    <message>
+      <source>CSV 保存异常  ×</source>
+      <translation>CSV save failed  ×</translation>
+    </message>
+    <message>
+      <source>最近一次分析 CSV 保存失败
+轮次开始时间：{time}
+工位：{station}  工况：{condition}
+分析项：{item}
+原因：{reason}
+点击清除提示，详细信息请查看日志。</source>
+      <translation>Latest analysis CSV save failure
+Round started: {time}
+Station: {station}  Condition: {condition}
+Analysis: {item}
+Reason: {reason}
+Click to dismiss. See the log for details.</translation>
+    </message>
+    <message>
+      <source>分析 CSV 文件保存错误。</source>
+      <translation>Analysis CSV file save error.</translation>
+    </message>
     </context>
 </TS>
