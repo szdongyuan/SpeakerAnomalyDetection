@@ -335,6 +335,8 @@ class RecordingResult:
     station_files: tuple[StationWav, ...] = ()
     # Internal evidence as (stage path, st_dev, st_ino).
     owned_stage_files: tuple[tuple[str, int, int], ...] = ()
+    # Host perf_counter timestamps of the first and last accepted workbench input blocks.
+    capture_interval: tuple[float, float] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "station_files", freeze_station_wavs(self.station_files))

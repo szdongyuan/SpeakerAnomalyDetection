@@ -627,6 +627,7 @@ class StationPlotGrid(QWidget):
         if not isinstance(cell, ConditionPlotCell):
             raise ValueError('当前图框未配置工况分区')
         cell.set_condition_curve_data(condition_id, series, status=status, detail=detail, summaries=summaries)
+        return cell.plot_widget
 
     def set_vibration_rms(self, row, column, condition_id, results):
         self._cell(row, column, "set_vibration_rms").set_vibration_rms(condition_id, results)
@@ -634,12 +635,14 @@ class StationPlotGrid(QWidget):
     def set_vibration_data(self, row, column, condition_id, values):
         cell = self._cell(row, column, "set_vibration_data")
         cell.set_vibration_data(condition_id, values)
+        return cell.plot_widget
 
     def set_condition_heatmap_data(self, row, column, condition_id, heatmap, *, status='', detail=''):
         cell = self._cell(row, column, 'set_condition_heatmap_data')
         if not isinstance(cell, ConditionHeatmapCell):
             raise ValueError('目标图框不是工况时频图')
         cell.set_condition_heatmap_data(condition_id, heatmap, status=status, detail=detail)
+        return cell.plot_widget
 
     def set_condition_state(self, row, column, condition_id, status, detail='', *, clear=False):
         cell = self._cell(row, column, 'set_condition_state')

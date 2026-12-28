@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import queue
 import threading
-from time import monotonic
+from time import monotonic, perf_counter
 
 import pytest
 import soundfile as sf
@@ -471,6 +471,7 @@ def test_spawn_publishes_all_stations_once_and_releases_all_paths(tmp_path, serv
     service = service_factory(manual=True)
     request = grouped_request(tmp_path)
     events, callbacks = collect(service)
+    submitted = perf_counter()
     session = service.start(request, callbacks)
     final = Path(request.station_group.final_path)
     stage = Path(request.path)
@@ -494,6 +495,8 @@ def test_spawn_publishes_all_stations_once_and_releases_all_paths(tmp_path, serv
     eventually(lambda: events and events[-1][0] == "released")
     assert session.released.is_set()
     assert_published(request, events)
+    first, last = events[0][1].capture_interval
+    assert submitted <= first <= last <= perf_counter()
     for directory in (stage, final):
         assert not service.is_path_leased(directory)
         assert not service.is_path_leased(directory / "A.wav")

@@ -15,7 +15,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
-from time import monotonic
+from time import monotonic, perf_counter
 from uuid import uuid4
 
 from base.ai.workbench_binding import ai_items, check_configuration
@@ -44,6 +44,7 @@ from base.workbench_analysis_input import (
     build_analysis_payload, check_planned_analysis_input, check_recorded_analysis_input,
     make_analysis_recording_context, validate_workbench_limits,
 )
+from ui.sequence.workbench_run_timing import QueueTiming, RoundTiming
 from ui.sequence.workbench_status import WorkbenchStatus as Status
 from ui.sequence.workbench_ui_projection import build_ui_projection, WorkbenchUiProjection, _PlotBindings
 from ui.sequence.workbench_plot_presenter import WorkbenchPlotPresenter
@@ -127,6 +128,7 @@ class _RecordingRound:
     round_snapshot: RoundSnapshot | None = None
     expected_analysis_keys: frozenset[tuple[str, str]] = frozenset()
     station_barcodes: tuple[tuple[str, str], ...] = ()
+    timing: RoundTiming = field(kw_only=True, compare=False)
 
 
 @dataclass(frozen=True)
@@ -138,8 +140,10 @@ class _InFlightRecording:
     recorded_on: date
     recorded_at: datetime
     round_context: _RecordingRound
+    timing: QueueTiming
     analysis_context: AnalysisRecordingContext | None = None
     archiving: bool = False
+    wav_ready_at: float | None = None
     plc: bool = False
     starts_round: bool = False
     condition_index: int = 0
@@ -152,6 +156,7 @@ class _FullCycle:
     config: WorkbenchConfiguration
     identity: tuple[str, str, str]
     device_snapshot: WorkbenchRecordingDeviceSnapshot
+    play_at: float
     token: str = field(default_factory=lambda: uuid4().hex)
     round_context: _RecordingRound | None = None
     # PLC and timed cycles share the same pending recordings and archive accounting.
@@ -398,11 +403,11 @@ class MotorWorkbenchController:
         run.next_at = None
         if self._plc_phase == 'reverse_pending':
             self._plc_phase = 'reverse_running'
-            self._start_current_condition()
+            self._start_current_condition(play_at=run.play_at)
             if self._plc_phase == 'reverse_running':
                 self._reply_to_pending_reverse(True, '')
         else:
-            self._start_current_condition(target_started_at=target)
+            self._start_current_condition(play_at=run.play_at, target_started_at=target)
 
     def _recording_capture_timing(self, session, timing):
         attempt = self._recording_requests.get(session.request.request_id)
@@ -739,6 +744,16 @@ class MotorWorkbenchController:
                            and self._latest_analysis_tasks.get(key) == task_id
                            and context["round_id"] == self._current_round_id
                            and self._plot_presenter.matches_request(context))
+                timing = context.get("timing")
+                if timing is not None:
+                    station = context["station_id"]
+                    if event["event_type"] == "task_started" and "started_at" in event["payload"]:
+                        started_at = event["payload"]["started_at"]
+                        context["analysis_started_at"] = started_at
+                        timing.round.analysis_started(started_at)
+                        timing.mark("analysis_start", started_at, since=context["submitted_at"], station=station)
+                    elif event["event_type"] == "task_result":
+                        timing.mark("analysis_result", since=context.get("analysis_started_at"), station=station)
                 if event["event_type"] in {"judgement_ready", "task_result"}:
                     accepted = self._consume_analysis_event(event, context, current)
                     if event["event_type"] == "judgement_ready" and not accepted:
@@ -754,9 +769,10 @@ class MotorWorkbenchController:
                     if self._latest_analysis_tasks.get(key) == task_id:
                         del self._latest_analysis_tasks[key]
             self._plot_presenter.analysis_event(event)
-            if "vibration_rms" in event:
+            if "timing" in event or "vibration_rms" in event:
                 event = dict(event)
-                event.pop("vibration_rms", None)
+                for key in ("timing", "submitted_at", "analysis_started_at", "vibration_rms"):
+                    event.pop(key, None)
             self._analysis_event_received(event)
         if self._poll_ai_check() or events:
             self.refresh_recording_state()
@@ -943,6 +959,14 @@ class MotorWorkbenchController:
                     reply.update(type='plc_error', message=f"工位 {item['station']} 分析失败或结果不完整")
                     break
             self.tcp_result_callback(reply)
+        timing = context.get("timing")
+        if timing is not None:
+            if error:
+                timing.mark("tcp_failed", since=timing.round.first_analysis_at)
+            else:
+                ready = perf_counter()
+                timing.round.tcp_at = ready
+                timing.mark("tcp_ready", ready, since=timing.round.first_analysis_at)
 
     def _show_analysis_snapshot(self, context, snapshot):
         self._station_panel.show_condition_result(
@@ -954,7 +978,7 @@ class MotorWorkbenchController:
             self._plot_grid.set_station_result(column, snapshot.result)
 
     def _submit_saved_recording(self, item: WorkbenchAnalysisInput, round_context: _RecordingRound,
-                                *, plc: bool = False) -> None:
+                                timing: QueueTiming | None = None, *, plc: bool = False) -> None:
         """Submit published file paths, never sample buffers or the current configuration."""
         context = item.context
         condition = context.analysis.context.get_condition(context.condition_id)
@@ -991,6 +1015,9 @@ class MotorWorkbenchController:
                 "message": str(error),
             }]}
         else:
+            submitted_at = perf_counter()
+            if timing is not None and not issues:
+                timing.mark("analysis_submit", submitted_at)
             receipt = ({"accepted": False, "precheck_failed": True, "accepted_task_ids": [],
                         "issues": [asdict(issue) for issue in issues]}
                        if issues else self._analysis_service.submit_batch(payload))
@@ -1002,7 +1029,7 @@ class MotorWorkbenchController:
                                             if station[0] == task["station_id"])
                     self._analysis_tasks[task_id] = {
                         "request_id": context.request_id, "analysis_version": context.analysis_version,
-                        "plc": plc,
+                        "timing": timing, "submitted_at": submitted_at, "plc": plc,
                         "wav_path": task["wav_path"],
                         "expected_judgements": expected_judgements,
                         "selected_scalars": selected_scalars,
@@ -1382,6 +1409,7 @@ class MotorWorkbenchController:
         self._poll_ai_check()
         if not self._confirm_plot_start() or not self._confirm_vibration_start():
             return
+        play_at = perf_counter()
         config = self._applied_config
         if config is not None and config.recording.context.execution.mode == "full_cycle":
             if self._schedule_execution is None:
@@ -1392,8 +1420,8 @@ class MotorWorkbenchController:
                 self._recording.set_button_state(False, detail, False)
                 return
             self._condition_index = 0
-            self._full_cycle = _FullCycle(config, self._recording.read_wav_identity(), snapshot)
-        self._start_current_condition()
+            self._full_cycle = _FullCycle(config, self._recording.read_wav_identity(), snapshot, play_at)
+        self._start_current_condition(play_at=play_at)
 
     def plc_station_count(self):
         return len(self._applied_config.analysis.context.stations) if self._applied_config else 0
@@ -1541,6 +1569,7 @@ class MotorWorkbenchController:
                 or self._plc_phase == 'needs_init')
 
     def plc_start(self, direction, request_id):
+        play_at = perf_counter()
         if direction not in ('forward', 'reverse') or not isinstance(request_id, str) or not request_id:
             return False, '无效指令'
         if self.plc_requires_initialization():
@@ -1561,6 +1590,7 @@ class MotorWorkbenchController:
                 # Freeze the wait origin once. Duplicate reverse commands return above.
                 self._plc_phase = 'reverse_pending'
                 self._pending_reverse_ack = True
+                self._full_cycle.play_at = play_at
                 self._full_cycle.next_at = self._execution_clock()
                 self._schedule_next_condition()
                 return None, ''
@@ -1571,10 +1601,10 @@ class MotorWorkbenchController:
             snapshot, detail = self._recording_admission()
             if snapshot is None:
                 return False, detail
-            self._full_cycle = _FullCycle(self._plc_config, self._recording.read_wav_identity(), snapshot)
+            self._full_cycle = _FullCycle(self._plc_config, self._recording.read_wav_identity(), snapshot, play_at)
             self._plc_request_id = request_id
             self._plc_phase = 'forward_running'
-        reason = self._start_current_condition()
+        reason = self._start_current_condition(play_at=play_at)
         if reason:
             return False, reason
         if self._plc_phase == 'idle' or self._plc_config is None:
@@ -1637,7 +1667,7 @@ class MotorWorkbenchController:
         self._recording.set_button_state(False, detail, self._in_flight is not None)
         return detail
 
-    def _start_current_condition(self, *, target_started_at=None) -> str | None:
+    def _start_current_condition(self, *, play_at, target_started_at=None) -> str | None:
         """Submit one frozen condition and return the reason for any start refusal."""
         recorded_at = datetime.now()
         ports = self._recording
@@ -1684,13 +1714,17 @@ class MotorWorkbenchController:
                 round_snapshot, expected_keys,
                 tuple((station.station_id, code) for station, code in zip(
                     config.analysis.context.stations, ports.read_station_sn_codes() or ())),
+                timing=RoundTiming(play_at),
             )
         elif self._round_counter is not None:
             sample_number = str(round_context.round_snapshot.number)
+        request_id = uuid4().hex
+        timing = QueueTiming(round_context.timing, round_context.round_id, request_id,
+                             condition.test_queue, condition.condition_name, play_at)
         attempt = _InFlightRecording(
-            uuid4().hex, self._configuration_revision, condition.condition_name,
+            request_id, self._configuration_revision, condition.condition_name,
             config.recording.context.project_name, recorded_at.date(), recorded_at, round_context,
-            starts_round=self._condition_index == 0, plc=self._plc_config is not None,
+            timing=timing, starts_round=self._condition_index == 0, plc=self._plc_config is not None,
             condition_index=self._condition_index,
             execution_token=run.token if run is not None else None,
             target_started_at=target_started_at,
@@ -1729,6 +1763,7 @@ class MotorWorkbenchController:
                 attempt, f"工况「{condition.condition_name}」的录制设备或登录状态已变化，请就绪后重试。",
             )
         try:
+            timing.mark("recording_submit")
             ports.bridge.start(request, RecordingCallbacks(
                 started=self._recording_started,
                 workbench_completed=self._recording_completed,
@@ -1864,11 +1899,17 @@ class MotorWorkbenchController:
         attempt = self._matching_recording_terminal(session, result)
         if attempt is None:
             return
+        published_at = perf_counter()
+        if result.capture_interval is not None:
+            first, last = result.capture_interval
+            attempt.timing.mark("first_input", first, since=attempt.timing.play_at)
+            attempt.timing.mark("last_input", last, since=first)
+            attempt.timing.mark("wav_ready", published_at, since=last)
         # Completion also establishes ownership if no started notification was delivered.
         if self._can_update_recording_plot(attempt):
             self._recording_started(session)
             self._plot_presenter.recording_state(attempt.analysis_context, '保存中')
-        archiving = replace(attempt, archiving=True)
+        archiving = replace(attempt, archiving=True, wav_ready_at=published_at)
         self._recording_requests[attempt.request_id] = archiving
         if self._in_flight is not None and self._in_flight.request_id == attempt.request_id:
             self._in_flight = archiving if attempt.execution_token is None else None
@@ -1889,7 +1930,7 @@ class MotorWorkbenchController:
         ):
             self._refresh_live_wav_details(datetime.now().date())
         if attempt.configuration_revision == self._configuration_revision:
-            self._plot_presenter.waveforms.submit(result)
+            self._plot_presenter.waveforms.submit(result, attempt.timing)
         paths = tuple(Path(station.path) for station in result.stations)
         self._registering_wavs.update(paths)
 
@@ -1915,6 +1956,7 @@ class MotorWorkbenchController:
         attempt = self._recording_requests.get(request_id)
         if attempt is None or not attempt.archiving or attempt.request_id != request_id:
             return
+        attempt.timing.mark("archive_failed" if error is not None else "archive_done", since=attempt.wav_ready_at)
         self._recording_requests.pop(request_id)
         self._recording_started_ids.discard(request_id)
         if self._in_flight is not None and self._in_flight.request_id == request_id:
@@ -1941,7 +1983,7 @@ class MotorWorkbenchController:
         item = WorkbenchAnalysisInput(attempt.analysis_context, result)
         if self._analysis_service is not None and not self._analysis_closing:
             # Submit before outward completion callbacks can start another round.
-            self._submit_saved_recording(item, attempt.round_context, plc=attempt.plc)
+            self._submit_saved_recording(item, attempt.round_context, attempt.timing, plc=attempt.plc)
         run = self._full_cycle
         if run is not None and attempt.execution_token == run.token:
             run.pending.discard(request_id)

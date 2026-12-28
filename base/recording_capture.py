@@ -133,6 +133,9 @@ class RecordingCapture:
         self._sample_digest = hashlib.sha256() if request.purpose != "main" else None
         self._target_sample_arrival = None
         self._first_block_at = None
+        # Keep high-resolution measurements independent of the full-cycle scheduling clock.
+        self._first_input_perf = None
+        self._capture_interval = None
         self.sample_timing = None
         self._file_closed_at = None
         self.written_frames = 0
@@ -405,11 +408,16 @@ class RecordingCapture:
                 return None
             self._blocks.append(owned)
             self._queued_frames += accepted
-            if self.request.report_capture_timing and self.raw_frames == 0:
-                self._first_block_at = time.monotonic()
+            if self.raw_frames == 0:
+                if self.request.report_capture_timing:
+                    self._first_block_at = time.monotonic()
+                if self.request.station_group is not None:
+                    self._first_input_perf = time.perf_counter()
             self.raw_frames += accepted
             if self.raw_frames == self.request.target_samples:
                 self._target_sample_arrival = time.monotonic()
+                if self._first_input_perf is not None:
+                    self._capture_interval = (self._first_input_perf, time.perf_counter())
                 if self.request.report_capture_timing:
                     self.sample_timing = (self._first_block_at, self._target_sample_arrival)
                 self._stop_requested.set()
@@ -996,6 +1004,7 @@ class RecordingCapture:
                                        sample_digest=(self._sample_digest.hexdigest() if self._sample_digest is not None else None),
                                        finalization_timing=timing, final_envelope=final_envelope,
                                        station_files=station_files,
+                                       capture_interval=self._capture_interval,
                                        owned_stage_files=self.stage_file_evidence())
 
     def _check_quality(self, accumulator, label=""):

@@ -101,7 +101,8 @@ def deliver_completed_batch(w, event):
 
 @pytest.mark.parametrize('early', [False, True])
 def test_single_condition_result_leaves_analyzing_and_completes_once(
-        plotted, early, qt_app, main_ui_font, tmp_path):
+        plotted, early, qt_app, main_ui_font, tmp_path, caplog):
+    caplog.set_level("INFO", logger="core")
     w = plotted
     station = w.config.analysis.context.stations[0]
     condition = replace(w.config.analysis.context.conditions[0],
@@ -137,6 +138,8 @@ def test_single_condition_result_leaves_analyzing_and_completes_once(
     deliver(w, terminal)
     assert len(w.controller._result_state._records) == 1
     qt_app.processEvents()
+    assert any('stage=plot_batch_update ' in m for m in caplog.messages)
+    assert any('stage=plot_painted ' in m and 'cell=1,1 ' in m and 'paint_ms=-' not in m for m in caplog.messages)
     assert w.grid.grab().save(str(tmp_path / 'single_condition_result.png'))
 
 

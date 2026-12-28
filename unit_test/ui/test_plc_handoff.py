@@ -80,7 +80,8 @@ def start(w):
 
 @pytest.mark.parametrize('early', [True, False])
 @pytest.mark.parametrize('archive_order', [(0, 1), (1, 0)])
-def test_change_direction_before_archive(plc, rounds, early, archive_order):
+def test_change_direction_before_archive(plc, rounds, early, archive_order, caplog):
+    caplog.set_level("INFO", logger="core")
     w = plc
     c = w.controller
     w.outcome.on_archive = lambda *_: None
@@ -113,6 +114,12 @@ def test_change_direction_before_archive(plc, rounds, early, archive_order):
         c.poll_analysis_events()
     assert len(rounds.service.submissions) == 2
     assert [e['type'] for e in w.events].count('plc_results') == 1
+    marks = [m for m in caplog.messages if m.startswith('QueueTiming ')]
+    assert sum('stage=recording_submit ' in m for m in marks) == 2
+    assert sum('stage=archive_done ' in m for m in marks) == 2
+    assert sum('stage=tcp_ready ' in m for m in marks) == 1
+    assert len({m.split()[1] for m in marks}) == 1
+    assert len({m.split()[2] for m in marks}) == 2
     assert c.plc_start('reverse', 'r1')[0] is False
     rounds.assert_number(2)
     assert not w.states[-1][0]
