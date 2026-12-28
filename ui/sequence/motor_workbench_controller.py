@@ -1038,6 +1038,7 @@ class MotorWorkbenchController:
                         "station_id": task["station_id"], "condition_id": task["condition_id"],
                         "round_id": round_context.round_id,
                         "recorded_at": round_context.recorded_at,
+                        "condition_name": condition.condition_name,
                         "source_identity": round_context.source_identity,
                         "condition_ids": round_context.condition_ids,
                         "station_ordinal": ordinal, "metric_keys": keys,
