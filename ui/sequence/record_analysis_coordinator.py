@@ -245,6 +245,8 @@ class RecordAnalysisCoordinator:
         buffered, task.buffered = task.buffered, []
         for event in buffered:
             self.handle_analysis_event(event)
+        if not self._closing and task_id in self._tasks:
+            self._service.dispatch_if_idle((task.station_id,))
 
     def handle_analysis_event(self, event):
         """Consume only owned task events; preserve the host's service events."""

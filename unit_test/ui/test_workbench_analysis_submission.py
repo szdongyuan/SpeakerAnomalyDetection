@@ -140,6 +140,25 @@ def test_round_snapshot_survives_inflight_refresh_without_replacing_new_display(
     assert workbench.panel.get_station_data(1) == before
 
 
+def test_dispatch_follows_registration_of_entire_batch(submission, monkeypatch):
+    w, service = submission.w, submission.service
+    registrations = []
+
+    def observe_dispatch(station_ids):
+        registrations.append((tuple(station_ids), set(w.controller._analysis_tasks),
+                              dict(w.controller._latest_analysis_tasks)))
+
+    monkeypatch.setattr(service, "dispatch_if_idle", observe_dispatch)
+    w.controller.start_recording()
+    w.complete()
+    tasks = service.submissions[0]["tasks"]
+    assert registrations == [(
+        tuple(t["station_id"] for t in tasks),
+        {t["task_id"] for t in tasks},
+        {(t["station_id"], t["condition_id"]): t["task_id"] for t in tasks},
+    )]
+
+
 def test_submit_only_after_success_and_use_published_paths(submission):
     w, service = submission.w, submission.service
     w.controller.start_recording()
@@ -290,6 +309,7 @@ def test_rejection_is_delivered_without_retry_or_losing_recording(submission, re
     assert not event["payload"]["accepted"]
     assert event["request_id"] == w.completions[0].request_id
     assert not w.controller._analysis_tasks
+    assert not service.dispatches
     w.controller.poll_analysis_events()
     assert len(calls) == 1
 

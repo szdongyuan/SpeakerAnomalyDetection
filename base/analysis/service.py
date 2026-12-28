@@ -208,6 +208,20 @@ class AnalysisService:
         return {"accepted": True, "accepted_task_ids": [t.task_id for t in batch.tasks],
                 "issues": [asdict(issue) for issue in batch.preparation_issues]}
 
+    def dispatch_if_idle(self, station_ids):
+        """After caller registration, advance only idle stations. Events stay queued for poll_events."""
+        for sid in dict.fromkeys(station_ids):
+            if sid not in self._targets:
+                continue
+            slot = self._stations[sid]
+            if slot.drain_deadline is not None or not self._can_dispatch(slot):
+                continue
+            try:
+                self._advance(sid, slot)
+            except Exception:
+                # The batch is already accepted. Leave recovery to the normal poll loop.
+                self._logger.exception("Cannot advance idle analysis station %s", sid)
+
     def shutdown(self):
         """Drain accepted work up to the original deadline; never restart workers."""
         if self._shutdown_deadline is not None:
@@ -331,13 +345,16 @@ class AnalysisService:
             slot.failed = True
         slot.retry_at = now + self._restart_delay
 
+    @staticmethod
+    def _can_dispatch(slot):
+        return (slot.manager.state == "ready" and slot.active is None
+                and not slot.result_count and bool(slot.waiting))
+
     def _dispatch(self, slot):
-        manager = slot.manager
-        if (manager.state == "ready" and slot.active is None
-                and not slot.result_count and slot.waiting):
+        if self._can_dispatch(slot):
             task = slot.waiting.popleft()
             try:
-                manager.submit(task)
+                slot.manager.submit(task)
             except Exception as error:
                 self._logger.exception("Cannot dispatch analysis task %s", task.task_id)
                 self._complete(slot, task, failed_task(task, runtime_error(

@@ -726,7 +726,7 @@ class MotorWorkbenchController:
         self.refresh_recording_state()
 
     def poll_analysis_events(self) -> None:
-        """The host's sole timer drives the backend and delivers events on its thread."""
+        """The host's sole timer polls the backend and delivers events on its thread."""
         events = self._analysis_service.poll_events()
         for event in events:
             if self._record_analysis is not None and self._record_analysis.handle_analysis_event(event):
@@ -1019,6 +1019,7 @@ class MotorWorkbenchController:
                     self._latest_analysis_tasks[task["station_id"], task["condition_id"]] = task_id
                 if context.analysis_version == self._analysis_version and payload['tasks']:
                     self._plot_presenter.begin_batch(context.request_id, payload['tasks'])
+                self._analysis_service.dispatch_if_idle(task["station_id"] for task in payload["tasks"])
         if not receipt['accepted']:
             self._cancel_rejected_round(round_context)
         if context.analysis_version == self._analysis_version:
