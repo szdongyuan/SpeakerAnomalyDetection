@@ -60,6 +60,42 @@ from base.workbench_database_executor import WorkbenchDatabaseExecutor
 from base.workbench_recording_relocation import WorkbenchRecordingRelocation
 
 
+# The executor copies each shared summary into every participating channel result.
+# AI summaries, like curves, are separate files per WAV channel.
+_SHARED_CSV_KINDS = {
+    "overall_spl_csv", "loudness_summary_csv", "vibration_rms_summary_csv", "sound_quality_summary_csv",
+}
+
+
+def _csv_failure_summary(event, failures):
+    by_reason = {}
+    for item, artifact in failures:
+        error = artifact["error"]
+        reason = (error.get("type"), error["message"])
+        key = item.get("config_key") or item.get("analysis_type", "?")
+        kind = artifact.get("kind", "?")
+        index = item.get("channel_index")
+        channel = f"CH{index + 1}" if index is not None else "?"
+        groups = by_reason.setdefault(reason, {})
+        groups.setdefault((key, kind), set()).add(channel)
+
+    count = 0
+    details = []
+    for (error_type, message), groups in by_reason.items():
+        files = []
+        for (key, kind), channels in groups.items():
+            count += 1 if kind in _SHARED_CSV_KINDS else len(channels)
+            files.append(f"{key}/{kind}[{','.join(sorted(channels))}]")
+        reason = f"{error_type}: {message}" if error_type else message
+        details.append(f"{', '.join(files)}: {reason}")
+
+    result = event["payload"]
+    station = event.get("station_ordinal") or event.get("station_id") or result.get("station_id", "?")
+    condition = event.get("condition_name") or event.get("condition_id") or result.get("condition_id", "?")
+    summary = f"station={station} condition={condition} files={count}; {'; '.join(details)}"
+    return " ".join(summary.splitlines())
+
+
 class RecordingExitDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
@@ -358,18 +394,20 @@ class MainWindow(QMainWindow):
     def _report_analysis_result(self, event):
         result = event["payload"]
         failures = [
-            (item, artifact["error"])
+            (item, artifact)
             for item in result.get("instance_results", [])
             for artifact in item["artifacts"] if artifact["status"] == "failed"
         ]
         complete = result.get("execution_status") == "分析完成"
         if failures or (not complete and not result.get("error")):
+            errors = _csv_failure_summary(event, failures) if failures else []
             self.default_logger.warning("Analysis task %s: %s; save errors: %s", event.get("task_id"),
-                                        result.get("execution_status"), [error for _, error in failures])
+                                        result.get("execution_status"), errors)
         if getattr(self, "_closing", False):
             return
         if failures:
-            self.csv_save_warning.show_failure(event, *failures[0])
+            item, artifact = failures[0]
+            self.csv_save_warning.show_failure(event, item, artifact["error"])
         if result.get("error"):
             return  # The runtime error takes priority over temporary status text.
         if not complete:
