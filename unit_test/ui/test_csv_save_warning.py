@@ -91,3 +91,68 @@ def test_no_warning_for_analysis_error_or_during_shutdown(window):
     window._on_analysis_event(result("disk full"))
     assert not window.csv_save_warning.isVisible()
     assert "disk full" in str(window.default_logger.warning.call_args)
+
+
+def test_success_has_no_log_and_each_failed_task_has_one_warning(window):
+    window._on_analysis_event(result())
+    window.default_logger.warning.assert_not_called()
+    for station in range(1, 5):
+        event = result("disk full", station=station)
+        event["task_id"] = f"task-{station}"
+        window._on_analysis_event(event)
+    calls = window.default_logger.warning.call_args_list
+    assert len(calls) == 4
+    for station, call in enumerate(calls, 1):
+        fmt, *args = call.args
+        message = fmt % tuple(args)
+        assert f"task-{station}" in message and f"station={station}" in message
+        assert "Forward" in message and "files=1" in message
+
+
+def test_failed_files_group_shared_summaries_but_count_channel_files(window):
+    from copy import deepcopy
+
+    event = result()
+    items = event["payload"]["instance_results"] = []
+    for channel in (0, 2):
+        for key, kinds in (("SPL", ["overall_spl_csv", "curve_csv"]), ("AI", ["ai_summary_csv"])):
+            items.append({
+                "config_key": key, "channel_index": channel,
+                "artifacts": [
+                    {"kind": kind, "status": "failed", "error": {"type": "OSError", "message": "disk full"}}
+                    for kind in kinds
+                ],
+            })
+    items[0]["artifacts"].append({"kind": "ignored", "status": "saved", "error": None})
+    original = deepcopy(event)
+    window._on_analysis_event(event)
+    assert event == original
+    window.default_logger.warning.assert_called_once()
+    fmt, *args = window.default_logger.warning.call_args.args
+    message = fmt % tuple(args)
+    assert "files=5" in message and message.count("disk full") == 1
+    assert "SPL/overall_spl_csv[CH1,CH3]" in message
+    assert "SPL/curve_csv[CH1,CH3]" in message
+    assert "AI/ai_summary_csv[CH1,CH3]" in message
+    assert "ignored" not in message
+    assert "SPL" in window.csv_save_warning.toolTip() and "AI" not in window.csv_save_warning.toolTip()
+
+
+def test_late_failures_keep_separate_reasons_and_use_task_identifiers(window):
+    event = result("no space")
+    del event["station_ordinal"], event["condition_name"]
+    event["is_current"] = False
+    event["payload"].update(station_id="station-x", condition_id="reverse")
+    first, = event["payload"]["instance_results"]
+    first.update(channel_index=1)
+    first["artifacts"].append({
+        "kind": "overall_spl_csv", "status": "failed",
+        "error": {"type": "PermissionError", "message": "access\ndenied"},
+    })
+    window._on_analysis_event(event)
+    window.default_logger.warning.assert_called_once()
+    fmt, *args = window.default_logger.warning.call_args.args
+    message = fmt % tuple(args)
+    assert "station-x" in message and "reverse" in message and "files=2" in message
+    assert "no space" in message and "PermissionError" in message and "denied" in message
+    assert len(message.splitlines()) == 1
