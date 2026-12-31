@@ -7,6 +7,23 @@ from consts.acoustic_analysis.common_consts import SHARPNESS_METHOD, SHARPNESS_O
 
 
 ACOUSTIC_ANALYSIS_TYPES = frozenset({"SPL", "FFT", "FBA", "Spec", "LOUD", "SHRP", "ROUGH", "FLUC"})
+VIBRATION_ANALYSIS_TYPES = frozenset({"VIBRATION_RMS", "VIBRATION_SPEC"})
+
+
+def validate_vibration_spec(parameters):
+    """Only calibrated linear STFT is supported. Colour levels never define a verdict."""
+    if parameters.get("limit_checked", False) is not False:
+        raise ValueError("振动时频图不支持阈值判定")
+    if parameters.get("freq_scale_type", "linear") != "linear":
+        raise ValueError("振动时频图仅支持线性 STFT")
+    size = parameters.get("n_fft", 4096)
+    hop = parameters.get("hop_length", 256)
+    if type(size) is not int or size not in (128, 256, 512, 1024, 2048, 4096, 8192):
+        raise ValueError("振动时频图 FFT 窗长无效")
+    if type(hop) is not int or hop not in (16, 32, 64, 128, 256, 512, 1024, 2048, 4096) or hop > size:
+        raise ValueError("振动时频图时间步长无效")
+    if parameters.get("window_func", "hann") not in ("hann", "hamming", "blackman"):
+        raise ValueError("振动时频图窗函数无效")
 
 
 def vibration_rms_limits(parameters):

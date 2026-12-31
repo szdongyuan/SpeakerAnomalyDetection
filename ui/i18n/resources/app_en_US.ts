@@ -9563,5 +9563,33 @@ Click to dismiss. See the log for details.</translation>
       <source>分析 CSV 文件保存错误。</source>
       <translation>Analysis CSV file save error.</translation>
     </message>
-    </context>
+    <message>
+      <source>振动时频图 </source>
+      <translation>Vibration spectrogram </translation>
+    </message>
+    <message>
+      <source>振动时频图</source>
+      <translation>Vibration spectrogram</translation>
+    </message>
+    <message>
+      <source>振动时频图分析配置</source>
+      <translation>Vibration spectrogram settings</translation>
+    </message>
+    <message>
+      <source>色阶范围（dB re 1 m/s²，峰值）</source>
+      <translation>Color range (dB re 1 m/s², peak)</translation>
+    </message>
+    <message>
+      <source>时间步长不能大于 FFT 窗长</source>
+      <translation>The hop length cannot exceed the FFT window length.</translation>
+    </message>
+    <message>
+      <source>振动时频图只能显示加速度通道</source>
+      <translation>Vibration spectrograms require accelerometer channels.</translation>
+    </message>
+    <message>
+      <source>加速度峰值（dB re 1 m/s²）。颜色范围仅用于显示，不代表判定限值。</source>
+      <translation>Peak acceleration (dB re 1 m/s²). The color range only controls the display and does not set judgment limits.</translation>
+    </message>
+  </context>
 </TS>

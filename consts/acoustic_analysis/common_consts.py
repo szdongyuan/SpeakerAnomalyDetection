@@ -20,6 +20,7 @@ FLUCTUATION_METHOD = "ecma418_2_2025"
 
 # Persisted queue name prefixes include the separator before the item number.
 VIBRATION_RMS_ITEM = "振动 RMS "
+VIBRATION_SPEC_ITEM = "振动时频图 "
 SUPPORTED_ANALYSIS_ITEMS = [
     "声压级 (SPL) ",
     "频谱分析 (Spec) ",
@@ -31,6 +32,7 @@ SUPPORTED_ANALYSIS_ITEMS = [
     "粗糙度 (ROUGH) ",
     "波动度 (FLUC) ",
     VIBRATION_RMS_ITEM,
+    VIBRATION_SPEC_ITEM,
 ]
 
 # Presentation names shared by configuration, exports and result consumers.

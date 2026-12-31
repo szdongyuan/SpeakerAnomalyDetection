@@ -16,7 +16,7 @@ from base.sound_quality_analysis_adapter import sound_quality_limit_data
 
 def evaluate_instance(instance, calculation):
     config = dict(instance.parameters)
-    if instance.analysis_type == "Spec":
+    if instance.analysis_type in ("Spec", "VIBRATION_SPEC"):
         raise ValueError("时频图尚不支持阈值判定；颜色范围不是判定阈值")
     scalar = instance.analysis_type == "SPL" and str(
         config.get("limit_metric", "curve_y") or "curve_y"

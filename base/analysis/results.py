@@ -41,6 +41,15 @@ def task_result(task, instances, error=None):
     }
 
 
+def spectrogram_payload(frequencies, times, values_db, start_time):
+    return {
+        "kind": "spectrogram", "time_s": times + start_time,
+        "frequency_hz": frequencies, "values_db": values_db,
+        "matrix_axes": ["frequency", "time"], "reduction": "none",
+        "time_reference": "wav_start", "top_db": None,
+    }
+
+
 def calculation_payload(instance, calculation, start_time):
     metrics = dict(calculation["metrics"])
     config = instance.parameters
@@ -69,12 +78,7 @@ def calculation_payload(instance, calculation, start_time):
             "transform": "CQT" if scale == "log" else "STFT",
             "normalization": "raw_transform_magnitude",
             "reference_pa": 20e-6, "amplitude_floor_pa": 1e-5,
-        }, {
-            "kind": "spectrogram", "time_s": plot["x"] + start_time,
-            "frequency_hz": plot["y"], "values_db": plot["z"],
-            "matrix_axes": ["frequency", "time"], "reduction": "none",
-            "time_reference": "wav_start", "top_db": None,
-        }
+        }, spectrogram_payload(plot["y"], plot["x"], plot["z"], start_time)
     weighting = str(metrics.get("weighting", config.get("weighting", "Z")) or "Z")
     unit = resolve_spl_unit(weighting)
     if kind == "FFT" and metrics["display_mode"] == "delta":

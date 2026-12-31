@@ -37,6 +37,13 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         "bottom_limit": 50,
         "custom_limit": False,
     }
+    VIBRATION_DEFAULT_CONFIG = {
+        **DEFAULT_CONFIG,
+        "n_fft": 4096,
+        "top_limit": 20,
+        "bottom_limit": -80,
+        "limit_checked": False,
+    }
     FFT_SIZES = tuple(2**power for power in range(7, 14))
     HOP_LENGTHS = tuple(2**power for power in range(4, 13))
     WINDOW_FUNCTIONS = ("hann", "hamming", "blackman")
@@ -50,12 +57,16 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         available_channels: Optional[List[int]] = None,
         restrict_analysis_channel: bool = False,
         allow_multiple_channels: bool = False,
+        analysis_type: str = "Spec",
     ):
         super().__init__(disable_close_button=True)
         self.config_manager = config_manager
         self.config_key = model_type
+        self.analysis_type = analysis_type
+        self.vibration = analysis_type == "VIBRATION_SPEC"
         saved_config = self.config_manager.load_config().get(self.config_key, {})
-        self.load_config = {**self.DEFAULT_CONFIG, **saved_config}
+        defaults = self.VIBRATION_DEFAULT_CONFIG if self.vibration else self.DEFAULT_CONFIG
+        self.load_config = {**defaults, **saved_config}
         self.show_channel_selector = available_channels is not None
         self.allow_multiple_channels = allow_multiple_channels
         self.available_channels = available_channels
@@ -63,7 +74,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.init_ui()
 
     def init_ui(self):
-        self.setWindowTitle(tr('Spec 分析配置'))
+        self.setWindowTitle(tr('振动时频图分析配置') if self.vibration else tr('Spec 分析配置'))
         self.apply_semantic_dialog_size()
         self.set_semantic_button_callbacks(
             default_callback=self.on_default_btn_clicked,
@@ -103,7 +114,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         )
 
         self.freq_scale_box = ComboBox(self)
-        self.freq_scale_box.addItems(self.FREQUENCY_SCALES)
+        self.freq_scale_box.addItems(("linear",) if self.vibration else self.FREQUENCY_SCALES)
         self.freq_scale_box.setCurrentText(
             str(self.load_config.get("freq_scale_type", "linear"))
         )
@@ -162,18 +173,24 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         )
         display_layout.addWidget(self.custom_limit_checkbox)
 
-        self.limit_group_box = GroupBox(tr('色阶范围'), self)
+        self.limit_group_box = GroupBox(
+            tr('色阶范围（dB re 1 m/s²，峰值）') if self.vibration else tr('色阶范围'), self
+        )
         limit_layout = QFormLayout(self.limit_group_box)
         limit_layout.setContentsMargins(8, 12, 8, 8)
         limit_layout.setLabelAlignment(
             Qt.AlignRight | Qt.AlignVCenter
         )
         self.top_limit_spinbox = SpinBox(self)
+        if self.vibration:
+            self.top_limit_spinbox.setRange(-300, 300)
         self.top_limit_spinbox.setValue(
             int(self.load_config.get("top_limit", 70))
         )
         limit_layout.addRow(Label(tr('上限:')), self.top_limit_spinbox)
         self.bottom_limit_spinbox = SpinBox(self)
+        if self.vibration:
+            self.bottom_limit_spinbox.setRange(-300, 300)
         self.bottom_limit_spinbox.setValue(
             int(self.load_config.get("bottom_limit", 50))
         )
@@ -202,6 +219,9 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
             config.update(self.channel_selector.get_config())
         else:
             config.update(ChannelSelectorWidget.normalized_config(self.load_config))
+        if self.vibration and config["hop_length"] > config["n_fft"]:
+            MessageBox.warning(self, tr('设置警告'), tr('时间步长不能大于 FFT 窗长'))
+            return None
         if (
             config["custom_limit"]
             and config["top_limit"] <= config["bottom_limit"]
@@ -212,6 +232,8 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
                 tr('上下限配置数据错误，请检查配置!'),
             )
             return None
+        if self.vibration:
+            config["limit_checked"] = False
         return config
 
     def on_default_btn_clicked(self):
@@ -219,7 +241,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         if not config_data:
             return
         save_flag = self.config_manager.save_default_config(
-            "Spec",
+            self.analysis_type,
             config_data,
         )
         PopupUtils().save_popup(self, success_flag=save_flag)
@@ -229,6 +251,8 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
             self.config_key,
             {},
         )
+        if self.vibration:
+            self.load_config = {**self.VIBRATION_DEFAULT_CONFIG, **self.load_config}
         self.clear_semantic_sections()
         self._build_semantic_sections()
 

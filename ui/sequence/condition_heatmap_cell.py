@@ -103,8 +103,13 @@ class ConditionHeatmapCell(ConditionPlotCell):
             self._colorbar = pg.ColorBarItem(values=levels, colorMap=color_map, interactive=False, width=10)
             self._colorbar.axis.setPen('#AFC0D6')
             self._colorbar.axis.setTextPen('#64748B')
-            self._colorbar.axis.setLabel('dB')
-            self._colorbar.setToolTip(tr('dB re 20 µPa，变换幅度；各工况使用相同颜色范围，不表示判定限值'))
+            if self._settings.get('analysis_type') == 'VIBRATION_SPEC':
+                self._colorbar.axis.setLabel('dB re 1 m/s²')
+                self._colorbar.axis.setWidth(74)
+                self._colorbar.setToolTip(tr('加速度峰值（dB re 1 m/s²）。颜色范围仅用于显示，不代表判定限值。'))
+            else:
+                self._colorbar.axis.setLabel('dB')
+                self._colorbar.setToolTip(tr('dB re 20 µPa，变换幅度；各工况使用相同颜色范围，不表示判定限值'))
             self._colorbar.setImageItem([], insert_in=plot)
         self._apply_ranges()
         self._draw_condition_overlays()

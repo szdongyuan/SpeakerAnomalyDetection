@@ -175,7 +175,7 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
         elif str(analysis.get('type') or '').strip() != cell.analysis_type:
             warning = tr('分析项「{item}」类型不符').format(item=analysis_item_name(cell.analysis_item))
         else:
-            if cell.analysis_type == 'Spec':
+            if cell.analysis_type in ('Spec', 'VIBRATION_SPEC'):
                 unit = 'Hz'
             elif cell.analysis_type == 'VIBRATION_RMS':
                 unit = settings['value_unit']
@@ -194,11 +194,12 @@ def _configured_plot_cell(cell, station_id, analysis_config, durations):
                     warning = tr('WAV 通道 {channels} 不存在或未配置该分析项').format(channels=invalid)
                 elif not wanted:
                     warning = tr('分析项没有可显示的通道')
-                elif cell.analysis_type == 'Spec' and len(wanted) != 1:
+                elif cell.analysis_type in ('Spec', 'VIBRATION_SPEC') and len(wanted) != 1:
                     warning = tr('每个时频图只显示一个 WAV 通道，请在绘图配置中指定通道')
-                elif cell.analysis_type == 'VIBRATION_RMS' and any(
+                elif cell.analysis_type in ('VIBRATION_RMS', 'VIBRATION_SPEC') and any(
                         station.channels[ch - 1].signal_type != 'acceleration' for ch in wanted):
-                    warning = tr('振动 RMS 只能显示加速度通道')
+                    warning = (tr('振动时频图只能显示加速度通道') if cell.analysis_type == 'VIBRATION_SPEC'
+                               else tr('振动 RMS 只能显示加速度通道'))
                 else:
                     selected = tuple((ch, station.channels[ch - 1].channel_name) for ch in wanted)
         if warning and not missing_analysis:

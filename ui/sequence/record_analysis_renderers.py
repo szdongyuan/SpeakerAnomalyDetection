@@ -392,6 +392,9 @@ class HeatmapRenderer:
                     top = float(parameters.get('top_limit', 70))
                     middle = (top - bottom) / 2.0
                     levels = (bottom - middle, top + middle)
+                elif panel.key == 'VIBRATION_SPEC':
+                    # Imported queues may omit either bound. Match the vibration dialog defaults.
+                    levels = (parameters.get('bottom_limit', -80), parameters.get('top_limit', 20))
                 else:
                     levels = (parameters['bottom_limit'], parameters['top_limit'])
             settings = validate_heatmap_data(None, levels=levels, colormap=name, context=panel.key)
@@ -436,6 +439,9 @@ class HeatmapRenderer:
         bar.axis.setLabel(tr(panel.value_label or panel.value_unit))
         if panel.key == 'Spec':
             bar.setToolTip(tr('变换幅度（dB re 20 µPa）。颜色范围仅用于显示，不代表判定限值。'))
+        elif panel.key == 'VIBRATION_SPEC':
+            bar.axis.setWidth(74)
+            bar.setToolTip(tr('加速度峰值（dB re 1 m/s²）。颜色范围仅用于显示，不代表判定限值。'))
         bar.axis.setTextPen('#64748b')
         bar.setImageItem([], insert_in=plot)
         content.colorbars.append(bar)

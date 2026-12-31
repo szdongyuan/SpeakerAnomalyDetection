@@ -41,7 +41,11 @@ from consts.vkinging_consts import VE_BACKEND, VE_RANGE_INDEX_CONFIG_KEY
 from ui.confirmation_message_box import ConfirmationMessageBox
 from ui.shared_queue_save_dialog import SharedQueueSaveDialog
 from base.recording_preview_config import resolve_recording_preview_time_mode
-from consts.acoustic_analysis.common_consts import SUPPORTED_ANALYSIS_ITEMS, VIBRATION_RMS_ITEM
+from consts.acoustic_analysis.common_consts import (
+    SUPPORTED_ANALYSIS_ITEMS,
+    VIBRATION_RMS_ITEM,
+    VIBRATION_SPEC_ITEM,
+)
 from consts import model_consts, ui_style_const
 from consts.recording_preview_consts import (
     PREVIEW_TIME_MODE_RELATIVE_LATEST,
@@ -73,6 +77,7 @@ SUPPORTED_ACQ_MODES = {"RECORD_ONLY"}
 PENDING_ANALYSIS_ITEMS = []
 SUPPORTED_ANALYSIS_TYPES = {
     "VIBRATION_RMS",
+    "VIBRATION_SPEC",
     "AI",
     "SPL",
     "Spec",
@@ -87,6 +92,7 @@ SUPPORTED_ANALYSIS_TYPES = {
 }
 MULTI_CHANNEL_ANALYSIS_TYPES = {
     "VIBRATION_RMS",
+    "VIBRATION_SPEC",
     "SPL",
     "Spec",
     "FBA",
@@ -121,11 +127,13 @@ def _recording_preview_validation_error(config_data):
 def _item_type(item_text):
     if item_text == VIBRATION_RMS_ITEM:
         return "VIBRATION_RMS"
+    if item_text == VIBRATION_SPEC_ITEM:
+        return "VIBRATION_SPEC"
     return "".join(re.findall(r"[A-Za-z]", item_text))
 
 
 def _signal_type(kind):
-    return "acceleration" if kind == "VIBRATION_RMS" else "sound_pressure"
+    return "acceleration" if kind in {"VIBRATION_RMS", "VIBRATION_SPEC"} else "sound_pressure"
 
 
 def _available_channels(options, kind):
@@ -183,7 +191,7 @@ def _show_wav_channel_labels(dialog, saved):
 
 
 def _missing_channels(parent, kind):
-    message = (tr("无可用的振动通道，请检查适用工位的通道映射。") if kind == "VIBRATION_RMS"
+    message = (tr("无可用的振动通道，请检查适用工位的通道映射。") if _signal_type(kind) == "acceleration"
                else tr("无可用的麦克风通道，请检查适用工位的通道映射。"))
     QMessageBox.warning(parent, tr("提示"), message)
 
@@ -648,7 +656,7 @@ class AnalysisModelSelect(ConfigDialogBase):
         for item in SUPPORTED_ANALYSIS_ITEMS + PENDING_ANALYSIS_ITEMS:
             list_item = QStandardItem(tr(item))
             list_item.setData(item, Qt.UserRole)
-            group = vibration if item == VIBRATION_RMS_ITEM else acoustic
+            group = vibration if item in {VIBRATION_RMS_ITEM, VIBRATION_SPEC_ITEM} else acoustic
             group.appendRow(list_item)
         self.analysis_model.appendRow(acoustic)
         self.analysis_model.appendRow(vibration)
@@ -1184,7 +1192,7 @@ class OptionList(QListView):
             mode == "RECORD_ONLY" and type in MULTI_CHANNEL_ANALYSIS_TYPES
         )
         restrict_analysis_channel = False
-        if type in {"SPL", "Spec", "FBA"}:
+        if type in {"SPL", "Spec", "VIBRATION_SPEC", "FBA"}:
             if mode == "RECORD_ONLY":
                 restrict_analysis_channel = True
             else:
@@ -1210,13 +1218,14 @@ class OptionList(QListView):
                 restrict_analysis_channel=restrict_analysis_channel,
                 allow_multiple_channels=allow_multiple_channels,
             )
-        elif type == "Spec":
+        elif type in {"Spec", "VIBRATION_SPEC"}:
             dialog = SpecConfigWindow(
                 config_manager,
                 name,
                 available_channels=available_channels,
                 restrict_analysis_channel=restrict_analysis_channel,
                 allow_multiple_channels=allow_multiple_channels,
+                analysis_type=type,
             )
         elif type == "RSC":
             dialog = ReferenceSpectrumConfigWindow(
@@ -1748,7 +1757,10 @@ class OptionList(QListView):
         code, data = LoadUiConfig.load_data_from_json(default_config_file)
         if code != 0:
             self.default_logger.error(f"Failed to load the default config file. {data}")
-            if analysis_type not in {"SPL", "Spec", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "AI", "VIBRATION_RMS"}:
+            if analysis_type not in {
+                "SPL", "Spec", "FBA", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "AI",
+                "VIBRATION_RMS", "VIBRATION_SPEC",
+            }:
                 return
             data = {}
 
@@ -1764,6 +1776,13 @@ class OptionList(QListView):
             default_of_type = SplConfigWindow.new_item_default_config(
                 default_of_type
             )
+        elif analysis_type == "VIBRATION_SPEC":
+            default_of_type = {
+                **SpecConfigWindow.VIBRATION_DEFAULT_CONFIG,
+                **default_of_type,
+                "freq_scale_type": "linear",
+                "limit_checked": False,
+            }
         elif analysis_type == "Spec":
             default_of_type = {
                 **SpecConfigWindow.DEFAULT_CONFIG,

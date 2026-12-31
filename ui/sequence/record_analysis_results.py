@@ -187,11 +187,12 @@ def _panels(item, instance, name):
         raise ValueError('display_payload 必须是字典')
     if item.analysis_type == 'LOUD':
         return _loudness_panels(item, instance, name, payload)
-    if item.analysis_type == 'Spec':
+    if item.analysis_type in ('Spec', 'VIBRATION_SPEC'):
         matrix = validate_spectrogram(payload)
         unit = _text(instance['metrics'].get('unit'), 'metrics.unit')
+        label = 'dB re 1 m/s²' if item.analysis_type == 'VIBRATION_SPEC' else 'dB'
         panel = RecordAnalysisPanel(
-            'Spec', 'heatmap', 's', 'Hz', value_unit=unit, value_label='dB',
+            item.analysis_type, 'heatmap', 's', 'Hz', value_unit=unit, value_label=label,
             heatmap=dict(x=matrix['time_s'], y=matrix['frequency_hz'], z=matrix['values_db']),
         )
         return (panel,), (), ''

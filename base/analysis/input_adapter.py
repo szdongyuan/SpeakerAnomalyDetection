@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from base.analysis_config_validation import (
     ACOUSTIC_ANALYSIS_TYPES, acoustic_channel_mismatch, ai_execution_issue, sharpness_execution_issue,
-    vibration_rms_limits,
+    VIBRATION_ANALYSIS_TYPES, validate_vibration_spec, vibration_rms_limits,
 )
 
 from .contracts import (
@@ -241,13 +241,17 @@ def _preparation_issues(task, task_path, station_path, analysis_path):
                 add(path, *issue)
             elif channel.signal_type != "sound_pressure":
                 add(path, "UnsupportedSignalType", f"{instance.config_key} 仅支持声压输入")
-        elif instance.analysis_type == "VIBRATION_RMS":
+        elif instance.analysis_type in VIBRATION_ANALYSIS_TYPES:
             if channel.signal_type != "acceleration":
                 add(path, "UnsupportedSignalType", f"{instance.config_key} 仅支持振动（加速度）通道")
             try:
-                vibration_rms_limits(instance.parameters)
+                if instance.analysis_type == "VIBRATION_SPEC":
+                    validate_vibration_spec(instance.parameters)
+                else:
+                    vibration_rms_limits(instance.parameters)
             except ValueError as error:
-                add(path, "InvalidVibrationLimits", str(error))
+                code = "InvalidVibrationSpec" if instance.analysis_type == "VIBRATION_SPEC" else "InvalidVibrationLimits"
+                add(path, code, str(error))
         elif instance.analysis_type not in ACOUSTIC_ANALYSIS_TYPES:
             add(f"{path}.type", "UnsupportedAnalysisType", f"分析类型尚未接入：{instance.analysis_type}")
         elif acoustic_channel_mismatch(instance.analysis_type, channel.signal_type):
