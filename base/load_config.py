@@ -542,15 +542,19 @@ class ConfigManager(object):
 
     def save_default_config(self, type, config_data):
         default_config_file = DEFAULT_DIR + "ui/ui_config/analysis_default_config.json"
-        default_config = {}
         try:
-            with open(default_config_file, "r", encoding="utf-8") as f:
-                default_config = json.load(f)
+            create = type in ("Spec", "VIBRATION_SPEC") and not os.path.exists(default_config_file)
+            if create:
+                os.makedirs(os.path.dirname(default_config_file), exist_ok=True)
+                default_config = {type: config_data}
+            else:
+                with open(default_config_file, "r", encoding="utf-8") as f:
+                    default_config = json.load(f)
                 if type in default_config:
                     default_config[type].update(config_data)
                 else:
                     default_config[type] = config_data
-            with open(default_config_file, "w", encoding="utf-8") as f:
+            with open(default_config_file, "x" if create else "w", encoding="utf-8") as f:
                 json.dump(default_config, f, indent=4)
                 self.default_logger.info(
                     f"The config info for {type} analysis has been saved to {default_config_file}."
