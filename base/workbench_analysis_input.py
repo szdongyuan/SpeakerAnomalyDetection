@@ -286,6 +286,7 @@ def build_analysis_payload(inputs, *, result_directories=None) -> dict:
                     'station_id': station.station_id,
                     'condition_id': condition.condition_id,
                     'wav_path': completed[station.station_id].path,
+                    'execution_order': 'judgement_first',
                     'analysis_result_directory': directories.get((context.request_id, station.station_id)),
                 })
     condition_ids = {task['condition_id'] for task in tasks}

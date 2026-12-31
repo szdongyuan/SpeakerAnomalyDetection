@@ -61,6 +61,7 @@ class AnalysisTask:
     model_root: str | None = None
     # None returns all plots (including history review). Empty means metrics only.
     display_instances: frozenset[tuple[str, str, int]] | None = None
+    execution_order: str = "configured"
 
 
 @dataclass(frozen=True)

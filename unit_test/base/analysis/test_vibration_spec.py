@@ -54,7 +54,7 @@ def test_added_display_item_keeps_existing_verdict_results_and_csv(recording_con
     item = AnalysisInstance("Vib", "VIBRATION_SPEC", 0, dict(
         analysis_time_range_enabled=True, analysis_start_time_sec=.1, analysis_end_time_sec=0,
     ))
-    task = replace(task, instances=(item, *task.instances))
+    task = replace(task, instances=(item, *task.instances), execution_order="judgement_first")
     early = []
     actual = execute_task(task, on_judgement_ready=early.append)
     json.dumps(actual, allow_nan=False)
