@@ -5,6 +5,8 @@ from typing import List, Optional
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFormLayout, QVBoxLayout
 
+from base.load_config import LoadUiConfig
+from consts.running_consts import DEFAULT_DIR
 from ui.i18n import tr
 from ui.custom_ui_widget.popuputils import PopupUtils
 from ui.custom_ui_widget.widgets import (
@@ -65,13 +67,24 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         self.analysis_type = analysis_type
         self.vibration = analysis_type == "VIBRATION_SPEC"
         saved_config = self.config_manager.load_config().get(self.config_key, {})
-        defaults = self.VIBRATION_DEFAULT_CONFIG if self.vibration else self.DEFAULT_CONFIG
-        self.load_config = {**defaults, **saved_config}
+        self._defaults = self.VIBRATION_DEFAULT_CONFIG if self.vibration else self.DEFAULT_CONFIG
+        self.load_config = {**self._defaults, **saved_config}
         self.show_channel_selector = available_channels is not None
         self.allow_multiple_channels = allow_multiple_channels
         self.available_channels = available_channels
         self.restrict_analysis_channel = restrict_analysis_channel
         self.init_ui()
+
+    def _set_colour_limit(self, spinbox, key):
+        if self.vibration:
+            spinbox.setRange(-300, 300)
+        try:
+            value = int(self.load_config[key])
+        except (TypeError, ValueError, OverflowError):
+            value = self._defaults[key]
+            if self.load_config["custom_limit"]:
+                spinbox.setToolTip(f"{tr(' 恢复默认 ').strip()} {value} dB")
+        spinbox.setValue(max(spinbox.minimum(), min(spinbox.maximum(), value)))
 
     def init_ui(self):
         self.setWindowTitle(tr('振动时频图分析配置') if self.vibration else tr('Spec 分析配置'))
@@ -182,18 +195,10 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
             Qt.AlignRight | Qt.AlignVCenter
         )
         self.top_limit_spinbox = SpinBox(self)
-        if self.vibration:
-            self.top_limit_spinbox.setRange(-300, 300)
-        self.top_limit_spinbox.setValue(
-            int(self.load_config.get("top_limit", 70))
-        )
+        self._set_colour_limit(self.top_limit_spinbox, "top_limit")
         limit_layout.addRow(Label(tr('上限:')), self.top_limit_spinbox)
         self.bottom_limit_spinbox = SpinBox(self)
-        if self.vibration:
-            self.bottom_limit_spinbox.setRange(-300, 300)
-        self.bottom_limit_spinbox.setValue(
-            int(self.load_config.get("bottom_limit", 50))
-        )
+        self._set_colour_limit(self.bottom_limit_spinbox, "bottom_limit")
         limit_layout.addRow(Label(tr('下限:')), self.bottom_limit_spinbox)
         display_layout.addWidget(self.limit_group_box)
         self.on_custom_limit_checkbox_changed(
@@ -247,12 +252,19 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         PopupUtils().save_popup(self, success_flag=save_flag)
 
     def on_restore_default_btn_clicked(self):
-        self.load_config = self.config_manager.load_config().get(
-            self.config_key,
-            {},
+        channels = (
+            self.channel_selector.get_config() if self.show_channel_selector
+            else ChannelSelectorWidget.normalized_config(self.load_config)
         )
-        if self.vibration:
-            self.load_config = {**self.VIBRATION_DEFAULT_CONFIG, **self.load_config}
+        code, saved = LoadUiConfig.load_data_from_json(
+            DEFAULT_DIR + "ui/ui_config/analysis_default_config.json"
+        )
+        defaults = saved.get(self.analysis_type) if code == 0 and isinstance(saved, dict) else None
+        if not isinstance(defaults, dict):
+            defaults = {}
+        # Default settings may have been saved for another recording's WAV channels.
+        parameters = {k: v for k, v in defaults.items() if k not in ("analysis_channel", "analysis_channels")}
+        self.load_config = {**self._defaults, **parameters, **channels}
         self.clear_semantic_sections()
         self._build_semantic_sections()
 
