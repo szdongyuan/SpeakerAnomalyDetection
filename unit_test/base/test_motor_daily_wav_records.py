@@ -40,6 +40,21 @@ def test_summary_classifies_every_record_once_and_preserves_status(day, statuses
     }
 
 
+def test_single_final_snapshot_matches_repeated_replacement(day):
+    rows = make_daily_wav_records(51, day)
+    live, deferred = DailyWavRecordStore(), DailyWavRecordStore()
+    for store in (live, deferred):
+        store.replace(rows[:21], day)
+    live.replace(rows[:41], day)
+    rows[0]["result"] = "NG（结果不完整）"
+    rows[1]["result"] = "结果不完整"
+    for store in (live, deferred):
+        store.replace(rows, day)
+    assert snapshot(deferred) == snapshot(live)
+    assert deferred.select_page(page=3) == live.select_page(page=3)
+    assert deferred.select_page(result="未标记") == live.select_page(result="未标记")
+
+
 def test_initial_state_and_default_local_date(monkeypatch):
     class LocalDate(date):
         @classmethod

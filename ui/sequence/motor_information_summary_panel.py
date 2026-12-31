@@ -23,6 +23,7 @@ class MotorInformationSummaryPanel(QWidget):
         super().__init__(parent)
         self._daily_records = DailyRecordStore()
         self._daily_wav_records = DailyWavRecordStore()
+        self._refresh_wav_details = None
         self._details_dialog = None
         self.setObjectName("motorInformationSummaryPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -99,7 +100,16 @@ class MotorInformationSummaryPanel(QWidget):
         if self._details_dialog is not None:
             self._details_dialog.refresh_records()
 
+    def bind_wav_details_refresh(self, refresh):
+        """Request a fresh snapshot before showing the dialog, including on reopen."""
+        self._refresh_wav_details = refresh
+
+    def wav_details_visible(self):
+        return self._details_dialog is not None and self._details_dialog.isVisible()
+
     def _open_details(self):
+        if not self.wav_details_visible() and self._refresh_wav_details is not None:
+            self._refresh_wav_details()
         if self._details_dialog is None:
             dialog = MotorDailyDetailsDialog(self._daily_wav_records, self.window())
             self._details_dialog = dialog

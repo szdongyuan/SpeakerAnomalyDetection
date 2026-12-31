@@ -13,7 +13,7 @@ from base.motor_daily_wav_records import DailyWavRecord, DailyWavRecordStore
 from base.record_analysis_reference import RecordAnalysisReference
 from base.workbench_analysis_config import AnalysisTestQueue
 from base.workbench_recording_protocol import StationWav, WorkbenchRecordingCompletion
-from base.workbench_wav_details_store import WavDetailsRow, WorkbenchWavDetailsSnapshot
+from base.workbench_wav_details_store import WavDetailsRow, WorkbenchWavDetailsSnapshot, WorkbenchWavDetailsStore
 from ui.sequence.motor_workbench_controller import MotorWorkbenchController, WorkbenchProductSelectionPorts
 from unit_test.ui.test_motor_workbench_controller import (
     config, workbench, recording_workbench, paired_recording_workbench, configuration_with,
@@ -34,6 +34,102 @@ def wav_sync(sync):
     sync.wav_published = published
     sync.publish_wav = publish
     return sync
+
+
+@pytest.fixture
+def deferred_details(wav_sync):
+    s = wav_sync
+    controller = s.w.controller
+    s.summary.bind_wav_details_refresh(lambda: controller.refresh_wav_details_for_display(s.clock.now().date()))
+    controller.bind_wav_details(s.publish_wav, is_visible=s.summary.wav_details_visible)
+    s.wav_published.clear()
+    return s
+
+
+def test_hidden_details_refresh_on_open_live_results_and_relocated_reopen(deferred_details, monkeypatch):
+    s = deferred_details
+    controller = s.w.controller
+    with monkeypatch.context() as hidden:
+        hidden.setattr(controller, "_merged_wav_details", lambda day: pytest.fail("hidden view rebuilt"))
+        first = s.record()["right"]
+    assert not s.wav_published
+    s.summary._open_details()
+    dialog = s.summary._details_dialog
+    assert dialog.table.rowCount() == 3
+    assert dialog.unmarked_label.text() == "3"
+    dialog.station_combo.setCurrentIndex(dialog.station_combo.findData(1))
+    s.deliver(result_event(first, [instance()]))
+    assert dialog.ok_label.text() == "1"
+    assert dialog.table.rowCount() == 1
+    dialog.close()
+
+    ref = reference_for(s, first)
+    target = Path(ref.wav_path).parent / "OK" / Path(ref.wav_path).name
+    controller.apply_wav_relocation(SimpleNamespace(
+        source=Path(ref.wav_path), target=target, record_key=ref.record_key,
+    ))
+    second = s.record()["right"]
+    s.deliver(result_event(second, [instance(judgement="NG")]))
+    assert len(s.wav_published) == 2
+    s.summary._open_details()
+    assert s.summary._details_dialog is dialog and dialog.isVisible()
+    assert dialog.station_combo.currentData() == 1 and dialog.table.rowCount() == 2
+    assert (dialog.total_label.text(), dialog.ok_label.text(), dialog.ng_label.text()) == ("6", "1", "1")
+    assert replace(ref, wav_path=str(target)) in [row["analysis_reference"] for row in rows(s)]
+    dialog.close()
+
+
+def test_reopen_without_changes_reuses_current_snapshot(deferred_details):
+    s = deferred_details
+    s.record()
+    s.summary._open_details()
+    dialog = s.summary._details_dialog
+    dialog.close()
+    s.summary._open_details()
+    assert dialog.isVisible() and dialog.table.rowCount() == 3
+    assert len(s.wav_published) == 1
+    dialog.close()
+
+
+def test_hidden_details_open_before_midnight_poll_then_ignore_late_results(deferred_details):
+    s = deferred_details
+    yesterday = s.clock.now().replace(hour=23, minute=59, second=59)
+    s.clock.now = lambda: yesterday
+    first = s.record()["right"]
+    s.summary._open_details()
+    dialog = s.summary._details_dialog
+    assert dialog.table.rowCount() == 3
+    dialog.close()
+    today = yesterday + timedelta(seconds=1)
+    s.clock.now = lambda: today
+    s.summary._open_details()
+    assert dialog.date_label.text() == today.date().isoformat() and dialog.table.rowCount() == 0
+    dialog.close()
+    s.deliver(result_event(first, [instance()]))
+    s.record()
+    assert s.w.controller.refresh_wav_details(today.date()) is None
+    s.summary._open_details()
+    assert dialog.table.rowCount() == 3 and dialog.unmarked_label.text() == "3"
+    assert all(row["completed_at"] == today for row in rows(s))
+    dialog.close()
+
+
+def test_hidden_details_forced_save_and_same_day_restore_without_open(deferred_details, tmp_path):
+    s = deferred_details
+    controller = s.w.controller
+    day = s.clock.now().date()
+    task = s.record()["right"]
+    s.deliver(result_event(task, [instance()]))
+    assert not s.wav_published
+    store = WorkbenchWavDetailsStore(tmp_path / "details.json")
+    snapshot = controller.refresh_wav_details(day, force=True)
+    store.save(snapshot)
+    assert store.load() == snapshot and len(snapshot.rows) == 3
+    controller.bind_wav_details(s.publish_wav, baseline=store.load(), is_visible=s.summary.wav_details_visible)
+    s.record()
+    s.summary._open_details()
+    assert len(rows(s)) == 6 and s.summary._details_dialog.ok_label.text() == "1"
+    s.summary._details_dialog.close()
 
 
 def rows(sync, station=None):

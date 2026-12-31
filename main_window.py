@@ -996,12 +996,16 @@ class MainWindow(QMainWindow):
             details_baseline = None
         controller.bind_summary_counts(sequence.left_panel.set_summary_counts, summary_baseline, day)
         self._workbench_summary_store = summary_store
+        summary_panel = sequence.left_panel.dashboard_panel.summary_panel
+        summary_panel.bind_wav_details_refresh(
+            lambda: controller.refresh_wav_details_for_display(datetime.now().date())
+        )
         controller.bind_wav_details(
             sequence.left_panel.set_daily_wav_records, baseline=details_baseline, day=day,
+            is_visible=summary_panel.wav_details_visible,
         )
         self._workbench_wav_details_store = details_store
-        sequence.left_panel.dashboard_panel.summary_panel.record_analysis_requested.connect(
-            controller.open_record_analysis)
+        summary_panel.record_analysis_requested.connect(controller.open_record_analysis)
         controller.bind_product_selection(WorkbenchProductSelectionPorts(
             product_manager=ProductTestProjectConfigManager(),
             show_catalog=sequence.show_workbench_products,
