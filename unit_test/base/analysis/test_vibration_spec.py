@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from base.analysis.contracts import AnalysisInstance
-from base.analysis.executor import _workbench_result_data, execute_task
+from base.analysis.executor import _worker_result_data, execute_task
 from base.analysis.process_manager import AnalysisProcessManager
 from base.analysis_config_validation import validate_vibration_spec
 from base.core_algorithm.vibration.spectrogram import acceleration_spectrogram
@@ -103,10 +103,19 @@ def test_worker_only_preserves_requested_vibration_matrices(recording_config, tm
                           stream_item_results=True, persist_artifacts=False)
         manager.submit(history)
         replay, events = wait_result(manager, history.task_id)
-        json.dumps(replay, allow_nan=False)
         streamed = [event["payload"] for event in events if event["event_type"] == "item_result"]
-        first_payload = streamed[0]["instance_results"][0]["display_payload"]
-        assert first_payload == replay["instance_results"][0]["display_payload"]
+        assert [event["config_key"] for event in streamed] == ["Vib", "Sound", "SPL"]
+        reference = expected["instance_results"][0]["display_payload"]
+        for message in (streamed[0], replay):
+            payload = message["instance_results"][0]["display_payload"]
+            values = payload["values_db"]
+            assert isinstance(values, np.ndarray) and values.dtype == np.float32
+            assert dict(payload, values_db=values.tolist()) == reference
+        for message in (streamed[1], replay):
+            sound = next(i for i in message["instance_results"] if i["config_key"] == "Sound")
+            assert isinstance(sound["display_payload"]["values_db"], list)
+        assert replay["judgement_summary"] == expected["judgement_summary"]
+        assert all(not item["artifacts"] for item in replay["instance_results"])
         assert manager.pid == pid
     finally:
         manager.close(timeout=5, terminate_timeout=2)
@@ -118,11 +127,16 @@ def test_worker_only_preserves_requested_vibration_matrices(recording_config, tm
     payload["values_db"] = values.tolist()
     assert actual == expected
 
-    hidden = execute_task(replace(task, display_instances=frozenset()), workbench_transport=True)
+    direct_items = []
+    direct = execute_task(history, on_item_result=direct_items.append)
+    json.dumps([direct, direct_items], allow_nan=False)
+    assert direct_items[0]["instance_results"][0]["display_payload"] == reference
+
+    hidden = execute_task(replace(task, display_instances=frozenset()), worker_transport=True)
     assert all(item["display_payload"] is None for item in hidden["instance_results"])
 
 
-def test_workbench_keeps_only_finite_matrices_without_changing_source():
+def test_worker_keeps_only_finite_matrices_without_changing_source():
     good = np.array([[0.0, -70.0]], dtype=np.float32)
     bad = np.array([[np.nan, np.inf]], dtype=np.float32)
     items = [
@@ -130,7 +144,7 @@ def test_workbench_keeps_only_finite_matrices_without_changing_source():
         for matrix in (good, bad)
     ]
     items.append(dict(analysis_type="VIBRATION_SPEC", display_payload=None))
-    data = _workbench_result_data(dict(instance_results=items))["instance_results"]
+    data = _worker_result_data(dict(instance_results=items))["instance_results"]
     assert data[0]["display_payload"]["values_db"] is good
     assert data[1]["display_payload"]["values_db"] == [[None, None]]
     assert data[2]["display_payload"] is None
