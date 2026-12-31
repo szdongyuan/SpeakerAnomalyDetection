@@ -257,6 +257,8 @@ class MotorWorkbenchController:
         self._last_summary_day: date | None = None
         self._wav_state = WorkbenchWavState()
         self._set_daily_wav_records = None
+        self._wav_details_visible: Callable[[], bool] | None = None
+        self._wav_details_pending = False
         self._wav_details_baseline: WorkbenchWavDetailsSnapshot | None = None
         self._last_wav_details_day: date | None = None
         self._round_counter: WorkbenchRoundCounter | None = None
@@ -671,13 +673,20 @@ class MotorWorkbenchController:
 
     def bind_wav_details(
         self, set_daily_wav_records: Callable | None, *,
+        is_visible: Callable[[], bool] | None = None,
         baseline: WorkbenchWavDetailsSnapshot | None = None, day: date | None = None,
     ) -> None:
-        """Bind the consumer and optionally supply the restored baseline."""
+        """Consumers without a visibility callback continue receiving every update."""
         self._set_daily_wav_records = set_daily_wav_records
+        self._wav_details_visible = is_visible
         if baseline is not None:
             self._wav_details_baseline = baseline
-        self._refresh_live_wav_details(datetime.now().date() if day is None else day)
+        self._refresh_live_wav_details(datetime.now().date() if day is None else day, force=True)
+
+    def refresh_wav_details_for_display(self, day: date) -> None:
+        """Keep a current snapshot, including one supplied directly for historical analysis."""
+        if self._wav_details_pending or day != self._last_wav_details_day:
+            self._refresh_live_wav_details(day, force=True)
 
     def refresh_wav_details(self, day: date, *, force: bool = False) -> WorkbenchWavDetailsSnapshot | None:
         """Merge and publish the day's saved WAVs on rollover or explicit refresh."""
@@ -698,7 +707,12 @@ class MotorWorkbenchController:
             merged.setdefault(key, fields)
         return merged
 
-    def _refresh_live_wav_details(self, day: date) -> None:
+    def _refresh_live_wav_details(self, day: date, *, force: bool = False) -> None:
+        # Only defer display work. The ledger and the forced shutdown snapshot stay independent.
+        if (not force and day == self._last_wav_details_day
+                and self._wav_details_visible is not None and not self._wav_details_visible()):
+            self._wav_details_pending = True
+            return
         # The display consumer already validates rows. Only explicit refresh needs a typed snapshot.
         rows = self._merged_wav_details(day).values() if self._set_daily_wav_records is not None else ()
         self._publish_wav_details(day, rows)
@@ -707,6 +721,7 @@ class MotorWorkbenchController:
         if self._set_daily_wav_records is not None:
             self._set_daily_wav_records(list(rows), day)
         self._last_wav_details_day = day
+        self._wav_details_pending = False
 
     def bind_audio_label_sync(self, submit: Callable[[AudioLabelJob], None] | None) -> None:
         """Attach the optional label job sink; persistence belongs to its owner."""

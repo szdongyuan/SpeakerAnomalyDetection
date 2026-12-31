@@ -796,6 +796,42 @@ def finish_recordings(w, rounds, rid):
         deliver_results(rounds, batch)
 
 
+def test_four_station_rounds_keep_hidden_wavs_and_plc_results_across_midnight(plc, rounds):
+    from datetime import timedelta
+
+    from ui.sequence.motor_information_summary_panel import MotorInformationSummaryPanel
+
+    w, controller = plc, plc.controller
+    configure_stations(w, 4)
+    controller._recording = replace(controller._recording, read_station_sn_codes=lambda: ('A1', 'B2', 'C3', 'D4'))
+    panel = MotorInformationSummaryPanel()
+    panel.bind_wav_details_refresh(lambda: controller.refresh_wav_details_for_display(rounds.clock.value.date()))
+    controller.bind_wav_details(panel.set_daily_wav_records, is_visible=panel.wav_details_visible)
+    assert controller.plc_initialize()[0]
+    for index in range(6):
+        if index == 3:
+            rounds.clock.value += timedelta(days=1)
+            controller.refresh_wav_details(rounds.clock.value.date())
+        request = f"r{index}"
+        finish_recordings(w, rounds, request)
+        rounds.service.events[-1]["payload"]["instance_results"][0]["judgement"] = "NG"
+        controller.poll_analysis_events()
+        assert [event["type"] for event in w.events[-3:]] == ["forward_complete", "reverse_complete", "plc_results"]
+        assert w.events[-1]["request_id"] == request
+        assert [station["result"] for station in w.events[-1]["stations"]] == ["OK", "OK", "OK", "NG"]
+        assert not panel._daily_wav_records.records
+        assert len(controller._wav_state.records_for(rounds.clock.value.date())) == (index % 3 + 1) * 8
+    assert len(w.events) == 18
+    panel._open_details()
+    dialog = panel._details_dialog
+    assert (dialog.total_label.text(), dialog.ok_label.text(), dialog.ng_label.text()) == ("24", "21", "3")
+    assert dialog.table.rowCount() == 20
+    dialog.next_button.click()
+    assert dialog.table.rowCount() == 4
+    dialog.close()
+    panel.deleteLater()
+
+
 def test_reinitialize_discards_pending_plc_labels_for_reused_request_id(plc, rounds):
     w, c = plc, plc.controller
     configure_stations(w, 1)

@@ -2276,7 +2276,9 @@ def test_main_window_paired_results_update_station_and_daily_summary(
                   for s in group.stations),
         ))
         _wait_for_qt(lambda: len(startup.analysis_service.submissions) == len(submissions))
-        assert sorted(row.file_name for row in summary._daily_wav_records.records) == sorted(saved_names)
+        day = date.fromisoformat(summary.date_label.text())
+        assert sorted(row["file_name"] for row in controller._wav_state.records_for(day)) == sorted(saved_names)
+        assert not summary._daily_wav_records.records
         assert summary.total_label.text() == "0"
     first, second = [batch["tasks"][0] for batch in startup.analysis_service.submissions]
     metric = analysis["display_sequence"][0]

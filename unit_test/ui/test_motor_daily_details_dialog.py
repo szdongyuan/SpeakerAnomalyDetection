@@ -340,6 +340,23 @@ def test_close_releases_modality_and_reopen_keeps_conditions_and_page(make_dialo
     assert displayed_file_names(dialog) == before
 
 
+def test_refresh_before_reopen_uses_latest_rows_on_filtered_page(make_dialog, qt_app):
+    dialog, store, _ = make_dialog(123)
+    dialog.station_combo.setCurrentIndex(dialog.station_combo.findData(1))
+    dialog.search_edit.setText("CASE")
+    dialog.next_button.click()
+    old_names = displayed_file_names(dialog)
+    dialog.close()
+    store.replace(make_daily_wav_records(135, store.record_date), store.record_date)
+    dialog.refresh_records()
+    dialog.show()
+    qt_app.processEvents()
+    expected = store.select_page(station_id=1, query="CASE", page=2)
+    assert dialog._page == 2 and dialog.total_label.text() == "135"
+    assert displayed_file_names(dialog) != old_names
+    assert tuple(displayed_file_names(dialog)) == tuple(row.file_name for row in expected.rows)
+
+
 def test_dialog_conditions_and_stores_are_isolated(make_dialog):
     first, first_store, _ = make_dialog(123)
     second, second_store, _ = make_dialog(3)

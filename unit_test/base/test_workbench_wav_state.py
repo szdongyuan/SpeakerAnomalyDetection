@@ -127,6 +127,25 @@ def test_reference_is_keyed_by_source_station_and_only_first_registration_keeps_
     assert other.records_for(when.date()) == []
 
 
+def test_first_read_after_midnight_keeps_relocated_path_and_late_verdict(tmp_path):
+    state = WorkbenchWavState()
+    when = datetime(2026, 11, 16, 23, 59, 59)
+    after = when + timedelta(seconds=1)
+    channel = StationWavChannel("mic", "CH1", "sound_pressure", "device", 0, 0)
+    source = tmp_path / "same.wav"
+    target = tmp_path / "NG" / source.name
+    for request, timestamp in (("first", when), ("second", after)):
+        ref = RecordAnalysisReference(request, "station", "test", str(source), (channel,))
+        state.register_recording(request, timestamp, "正转", [("station", 1, str(source))],
+                                 analysis_references={"station": ref})
+    assert state.update_result("first", "station", [{"judgement": "NG"}])
+    assert state.relocate(source, target, ("first", "station"))
+    previous, = state.records_for(when.date())
+    current, = state.records_for(after.date())
+    assert previous["result"] == "NG" and previous["analysis_reference"].wav_path == str(target)
+    assert current["result"] == "未标记" and current["analysis_reference"].wav_path == str(source)
+
+
 def test_missing_reference_keeps_legacy_export_shape_even_on_duplicate(tmp_path):
     state = WorkbenchWavState()
     when = datetime(2026, 11, 16, 12)
