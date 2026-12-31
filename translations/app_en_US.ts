@@ -672,7 +672,7 @@ Restart now to apply the change?</translation></message>
     <message><source>显示名称不能为空</source><translation>Display name is required.</translation></message>
     <message><source>显示总体声压级</source><translation>Show overall SPL</translation></message>
     <message><source>显示方式:</source><translation>Display:</translation></message>
-    <message><source>显示设置</source><translation>Display Settings</translation></message>
+    <message><source>显示设置</source><translation>Display</translation></message>
     <message><source>曲线口径:</source><translation>Curve:</translation></message>
     <message><source>曲线颜色设置</source><translation>Curve Colors</translation></message>
     <message><source>更强匹配位于允许延迟范围外，请检查工装或调整范围</source><translation>Stronger match outside the delay range. Check the fixture or range.</translation></message>
@@ -960,7 +960,7 @@ Restart now to apply the change?</translation></message>
     <message><source>等宽</source><translation>Equal width</translation></message>
     <message><source>等待分析</source><translation>Waiting for analysis</translation></message>
     <message><source>筛选</source><translation>Filter</translation></message>
-    <message><source>算法参数</source><translation>Algorithm Settings</translation></message>
+    <message><source>算法参数</source><translation>Algorithm</translation></message>
     <message><source>管理员</source><translation>Administrator</translation></message>
     <message><source>管道节点配置</source><translation>Pipeline Settings</translation></message>
     <message><source>类型</source><translation>Type</translation></message>
