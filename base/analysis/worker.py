@@ -48,6 +48,7 @@ def analysis_worker_main(connection, station_id, generation):
                 else:
                     result = execute_task(
                         task, save_executor=save_executor, ai_models=models,
+                        workbench_transport=task.display_instances is not None and not task.stream_item_results,
                         on_judgement_ready=lambda payload: emit("judgement_ready", task.task_id, payload),
                         on_item_result=(lambda payload: emit("item_result", task.task_id, payload))
                         if task.stream_item_results else None,

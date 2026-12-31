@@ -7,9 +7,11 @@ import numpy as np
 import pytest
 
 from base.analysis.contracts import AnalysisInstance
-from base.analysis.executor import execute_task
+from base.analysis.executor import _workbench_result_data, execute_task
+from base.analysis.process_manager import AnalysisProcessManager
 from base.analysis_config_validation import validate_vibration_spec
 from base.core_algorithm.vibration.spectrogram import acceleration_spectrogram
+from unit_test.base.analysis.test_process_manager import wait_ready, wait_result
 from unit_test.base.analysis.test_vibration_rms import _batch, _capture
 from unit_test.base.test_workbench_recording_request import config_files, recording_config, repository
 
@@ -77,3 +79,60 @@ def test_added_display_item_keeps_existing_verdict_results_and_csv(recording_con
     hidden = execute_task(replace(task, display_instances=frozenset()))
     assert hidden["instance_results"][0]["display_payload"] is None
     assert hidden["instance_results"][0]["metrics"] == spec["metrics"]
+
+
+def test_worker_only_preserves_requested_vibration_matrices(recording_config, tmp_path):
+    wav, _ = _capture(recording_config, tmp_path)
+    task, = _batch(wav, tmp_path, limit_checked=False).tasks
+    vibration = AnalysisInstance("Vib", "VIBRATION_SPEC", 0, {})
+    acoustic = AnalysisInstance("Sound", "Spec", 1, dict(n_fft=1024, hop_length=256))
+    items = (vibration, acoustic, *task.instances)
+    requested = frozenset((i.config_key, i.analysis_type, i.channel_index) for i in items)
+    task = replace(task, instances=items, display_instances=requested, execution_order="judgement_first")
+    expected = execute_task(task)
+    json.dumps(expected, allow_nan=False)
+    assert all(item["error"] is None for item in expected["instance_results"])
+
+    manager = AnalysisProcessManager(task.station_id)
+    try:
+        pid = manager.start()
+        wait_ready(manager)
+        manager.submit(task)
+        actual, _ = wait_result(manager, task.task_id)
+        history = replace(task, task_id="history", display_instances=None,
+                          stream_item_results=True, persist_artifacts=False)
+        manager.submit(history)
+        replay, events = wait_result(manager, history.task_id)
+        json.dumps(replay, allow_nan=False)
+        streamed = [event["payload"] for event in events if event["event_type"] == "item_result"]
+        first_payload = streamed[0]["instance_results"][0]["display_payload"]
+        assert first_payload == replay["instance_results"][0]["display_payload"]
+        assert manager.pid == pid
+    finally:
+        manager.close(timeout=5, terminate_timeout=2)
+
+    payload = actual["instance_results"][0]["display_payload"]
+    values = payload["values_db"]
+    assert isinstance(values, np.ndarray) and values.dtype == np.float32
+    assert isinstance(actual["instance_results"][1]["display_payload"]["values_db"], list)
+    payload["values_db"] = values.tolist()
+    assert actual == expected
+
+    hidden = execute_task(replace(task, display_instances=frozenset()), workbench_transport=True)
+    assert all(item["display_payload"] is None for item in hidden["instance_results"])
+
+
+def test_workbench_keeps_only_finite_matrices_without_changing_source():
+    good = np.array([[0.0, -70.0]], dtype=np.float32)
+    bad = np.array([[np.nan, np.inf]], dtype=np.float32)
+    items = [
+        dict(analysis_type="VIBRATION_SPEC", display_payload=dict(values_db=matrix))
+        for matrix in (good, bad)
+    ]
+    items.append(dict(analysis_type="VIBRATION_SPEC", display_payload=None))
+    data = _workbench_result_data(dict(instance_results=items))["instance_results"]
+    assert data[0]["display_payload"]["values_db"] is good
+    assert data[1]["display_payload"]["values_db"] == [[None, None]]
+    assert data[2]["display_payload"] is None
+    assert items[0]["display_payload"]["values_db"] is good
+    assert items[1]["display_payload"]["values_db"] is bad
