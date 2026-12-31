@@ -5,6 +5,7 @@ from typing import List, Optional
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QFormLayout, QVBoxLayout
 
+from base.analysis_display_format import VIBRATION_SPEC_COLOR_DEFAULTS, spectrogram_color_limit
 from base.load_config import LoadUiConfig
 from consts.running_consts import DEFAULT_DIR
 from ui.i18n import tr
@@ -41,9 +42,8 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
     }
     VIBRATION_DEFAULT_CONFIG = {
         **DEFAULT_CONFIG,
+        **VIBRATION_SPEC_COLOR_DEFAULTS,
         "n_fft": 4096,
-        "top_limit": 20,
-        "bottom_limit": -80,
         "limit_checked": False,
     }
     FFT_SIZES = tuple(2**power for power in range(7, 14))
@@ -78,12 +78,16 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
     def _set_colour_limit(self, spinbox, key):
         if self.vibration:
             spinbox.setRange(-300, 300)
+        raw = self.load_config[key]
+        level = spectrogram_color_limit(raw, self._defaults[key])
+        fallback = level != raw
         try:
-            value = int(self.load_config[key])
+            value = int(level)
         except (TypeError, ValueError, OverflowError):
             value = self._defaults[key]
-            if self.load_config["custom_limit"]:
-                spinbox.setToolTip(f"{tr(' 恢复默认 ').strip()} {value} dB")
+            fallback = True
+        if fallback and self.load_config["custom_limit"]:
+            spinbox.setToolTip(f"{tr(' 恢复默认 ').strip()} {value} dB")
         spinbox.setValue(max(spinbox.minimum(), min(spinbox.maximum(), value)))
 
     def init_ui(self):

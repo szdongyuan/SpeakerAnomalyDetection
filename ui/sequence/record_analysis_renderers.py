@@ -16,7 +16,9 @@ from PyQt5.QtWidgets import QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidg
 from base.analysis_curve_style import (
     resolve_channel_styles, resolve_curve_colors, show_threshold_lines, wav_channel_color,
 )
-from base.analysis_display_format import format_analysis_measurement
+from base.analysis_display_format import (
+    VIBRATION_SPEC_COLOR_DEFAULTS, format_analysis_measurement, spectrogram_color_limit,
+)
 from consts.acoustic_analysis.common_consts import SOUND_QUALITY_ANALYSES
 from base.ai.result_summary import prediction_detail
 from consts.ui_style_const import MAIN_UI_SMALL_FONT_FAMILY_NAME, MOTOR_STATION_STATUS_COLORS
@@ -393,8 +395,10 @@ class HeatmapRenderer:
                     middle = (top - bottom) / 2.0
                     levels = (bottom - middle, top + middle)
                 elif panel.key == 'VIBRATION_SPEC':
-                    # Imported queues may omit either bound. Match the vibration dialog defaults.
-                    levels = (parameters.get('bottom_limit', -80), parameters.get('top_limit', 20))
+                    levels = tuple(
+                        spectrogram_color_limit(parameters.get(key), VIBRATION_SPEC_COLOR_DEFAULTS[key])
+                        for key in ('bottom_limit', 'top_limit')
+                    )
                 else:
                     levels = (parameters['bottom_limit'], parameters['top_limit'])
             settings = validate_heatmap_data(None, levels=levels, colormap=name, context=panel.key)

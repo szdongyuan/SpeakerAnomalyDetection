@@ -16,6 +16,11 @@ from unit_test.ui.test_shared_plot_pipeline import station_layout
     (dict(bottom_limit=-60, top_limit=10), (-60, 10)),
     (dict(top_limit=10), (-80, 10)),
     (dict(bottom_limit=-60), (-60, 20)),
+    (dict(bottom_limit=None, top_limit=20), (-80, 20)),
+    (dict(bottom_limit=0, top_limit=None), (0, 20)),
+    (dict(bottom_limit=None, top_limit=None), (-80, 20)),
+    (dict(bottom_limit='', top_limit=0), (-80, 0)),
+    (dict(bottom_limit=-60.5, top_limit=10.25), (-60.5, 10.25)),
     ({}, (-80, 20)),
 ])
 def test_vibration_spec_history_display_and_fixed_levels(qt_app, bounds, expected):
@@ -28,7 +33,7 @@ def test_vibration_spec_history_display_and_fixed_levels(qt_app, bounds, expecte
     item = RecordAnalysisItem('vib', kind, (1,), params)
     matrix = [[-120., -10.], [0., 6.]]
     payload = dict(kind='spectrogram', matrix_axes=['frequency', 'time'], time_s=[0., .1],
-                   frequency_hz=[0., 100.], values_db=matrix)
+                   frequency_hz=[0., 100.], values_db=np.asarray(matrix, dtype=np.float32))
     instance = dict(config_key='vib', analysis_type=kind, channel_index=1,
                     execution_status='分析完成', judgement_status='not_enabled',
                     metrics=dict(unit='dB re 1 m/s² (peak)'), display_payload=payload)
@@ -37,6 +42,7 @@ def test_vibration_spec_history_display_and_fixed_levels(qt_app, bounds, expecte
     try:
         assert content.colorbars[0].axis.labelText == 'dB re 1 m/s²'
         assert content.colorbars[0].levels() == expected
+        assert not content.diagnostic_text()
         np.testing.assert_array_equal(content.images[0].values, matrix)
     finally:
         content.dispose()

@@ -39,7 +39,7 @@ def _outgoing_results(task, results):
     ]
 
 
-def _workbench_result_data(result):
+def _worker_result_data(result):
     """Keep finite vibration matrices on the worker pipe without boxing each sample."""
     items = list(result["instance_results"])
     matrices = {}
@@ -71,7 +71,7 @@ def _execution_plan(task, *, streaming):
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                  on_judgement_ready=None, on_item_result=None, save_executor=None, ai_models=None,
-                 workbench_transport=False) -> dict:
+                 worker_transport=False) -> dict:
     """Return a fixed result, without UI, current-config queries or processes.
 
     The caller must publish/close the WAV before calling. Preparation issues do
@@ -85,6 +85,8 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
         # File/library boundary; preserve diagnostics and return one task failure.
         _LOGGER.exception("Cannot read WAV for analysis task %s", task.task_id)
         return task_result(task, [], error_record("wav_read", error))
+    # Item and terminal events share the same wire format. Direct callers still get JSON data.
+    result_data = _worker_result_data if worker_transport else plain_data
     context = TaskComputeContext() if reuse_computations else None
     pending = []
     summary_groups = {}
@@ -105,11 +107,12 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
             # The last item travels in the normal terminal result.
             if (on_item_result is not None and index + 1 < len(task.instances)
                     and task.instances[index + 1].config_key != instance.config_key):
-                on_item_result({
+                item_result = {
                     "task_id": task.task_id, "station_id": task.station_id,
                     "condition_id": task.condition_id, "config_key": instance.config_key,
-                    "instance_results": plain_data(_outgoing_results(task, results[item_start:index + 1])),
-                })
+                    "instance_results": _outgoing_results(task, results[item_start:index + 1]),
+                }
+                on_item_result(result_data(item_result))
                 item_start = index + 1
             if index == last_required and on_judgement_ready is not None:
                 fields = ("config_key", "analysis_type", "channel_index", "execution_status",
@@ -145,10 +148,7 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
             for key, group in summary_groups.items():
                 for _, result in group:
                     result["artifacts"].insert(0, summaries[key].copy())
-        final = task_result(task, _outgoing_results(task, results))
-        if workbench_transport:
-            return _workbench_result_data(final)
-        return plain_data(final)
+        return result_data(task_result(task, _outgoing_results(task, results)))
     finally:
         # Also drain on calculation/callback/submission failure: no writes may
         # escape into the next task of this resident worker.
