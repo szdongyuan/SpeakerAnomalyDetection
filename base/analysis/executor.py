@@ -39,6 +39,26 @@ def _outgoing_results(task, results):
     ]
 
 
+def _workbench_result_data(result):
+    """Keep finite vibration matrices on the worker pipe without boxing each sample."""
+    items = list(result["instance_results"])
+    matrices = {}
+    for index, item in enumerate(items):
+        if item["analysis_type"] != "VIBRATION_SPEC" or item["display_payload"] is None:
+            continue
+        payload = item["display_payload"]
+        matrix = payload["values_db"]
+        if np.isfinite(matrix).all():
+            matrices[index] = matrix
+            items[index] = dict(item, display_payload=dict(payload, values_db=None))
+
+    # Leave all other fields, including non-finite values, to the usual JSON conversion.
+    data = plain_data(dict(result, instance_results=items))
+    for index, matrix in matrices.items():
+        data["instance_results"][index]["display_payload"]["values_db"] = matrix
+    return data
+
+
 def _execution_plan(task, *, streaming):
     """Keep queue positions for delivery. A queue item shares one priority across channels."""
     plan = list(enumerate(task.instances))
@@ -50,7 +70,8 @@ def _execution_plan(task, *, streaming):
 
 
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
-                 on_judgement_ready=None, on_item_result=None, save_executor=None, ai_models=None) -> dict:
+                 on_judgement_ready=None, on_item_result=None, save_executor=None, ai_models=None,
+                 workbench_transport=False) -> dict:
     """Return a fixed result, without UI, current-config queries or processes.
 
     The caller must publish/close the WAV before calling. Preparation issues do
@@ -124,7 +145,10 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
             for key, group in summary_groups.items():
                 for _, result in group:
                     result["artifacts"].insert(0, summaries[key].copy())
-        return plain_data(task_result(task, _outgoing_results(task, results)))
+        final = task_result(task, _outgoing_results(task, results))
+        if workbench_transport:
+            return _workbench_result_data(final)
+        return plain_data(final)
     finally:
         # Also drain on calculation/callback/submission failure: no writes may
         # escape into the next task of this resident worker.
