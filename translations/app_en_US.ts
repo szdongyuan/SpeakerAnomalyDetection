@@ -1139,6 +1139,9 @@ Restart now to apply the change?</translation></message>
     <message><source>输出通道</source><translation>Output Channels</translation></message>
     <message><source>运行中锁定CSV/Excel文件</source><translation>Lock CSV/Excel during operation</translation></message>
     <message><source>退出</source><translation>Exit</translation></message>
+    <message><source>适合同时观察低频细节和较宽频率范围</source><translation>Shows low-frequency detail across a wide frequency range.</translation></message>
+    <message><source>适合查看整个频段内的频率分布</source><translation>Shows the frequency distribution across the full range.</translation></message>
+    <message><source>适合观察更接近人耳感知的时频变化</source><translation>Shows how frequency content changes over time on a scale closer to human hearing.</translation></message>
     <message><source>选择</source><translation>Select</translation></message>
     <message><source>选择MES保存目录</source><translation>Select MES folder</translation></message>
     <message><source>选择专用的空业务数据目录</source><translation>Select a dedicated empty data folder</translation></message>
@@ -1188,6 +1191,7 @@ Restart now to apply the change?</translation></message>
     <message><source>配置模式匹配参数</source><translation>Configure Pattern Matching</translation></message>
     <message><source>配色</source><translation>Colors</translation></message>
     <message><source>采样率</source><translation>Sample Rate</translation></message>
+    <message><source>采样率 / 2</source><translation>Sample rate / 2</translation></message>
     <message><source>采样率:</source><translation>Sample rate:</translation></message>
     <message><source>采样率必须为 44100 或 48000</source><translation>Sample rate must be 44100 or 48000.</translation></message>
     <message><source>采样率无效</source><translation>Invalid sample rate</translation></message>

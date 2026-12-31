@@ -45,8 +45,10 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
         spectrum_mode_label = Label(translate("频谱模式"))
         self.freq_scale_box = ComboBox()
         for mode, label, tooltip in spec_consts.SPEC_SPECTRUM_MODES:
-            self.freq_scale_box.addItem(label, mode)
-            self.freq_scale_box.setItemData(self.freq_scale_box.count() - 1, tooltip, Qt.ToolTipRole)
+            self.freq_scale_box.addItem(translate(label), mode)
+            self.freq_scale_box.setItemData(
+                self.freq_scale_box.count() - 1, translate(tooltip), Qt.ToolTipRole
+            )
         freq_scale_type = self.load_config.get("freq_scale_type", spec_consts.DEFAULT_SPEC_MODE)
         mode_index = self.freq_scale_box.findData(freq_scale_type)
         self.freq_scale_box.setCurrentIndex(mode_index if mode_index >= 0 else 0)
@@ -146,7 +148,7 @@ class SpecConfigWindow(SemanticAnalysisConfigDialogBase):
             spec_consts.MAX_MEL_FREQUENCY_HZ,
         )
         self.mel_fmax_spinbox.setSpecialValueText(
-            spec_consts.MEL_FMAX_NYQUIST_DISPLAY_TEXT
+            translate(spec_consts.MEL_FMAX_NYQUIST_DISPLAY_TEXT)
         )
         self.mel_fmax_spinbox.setSuffix(" Hz")
         mel_fmax_mode = self.load_config.get(

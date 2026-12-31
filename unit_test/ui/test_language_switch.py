@@ -64,6 +64,89 @@ def test_catalog_matches_runtime_and_preserves_parameters(app):
         assert source.count("%s") == translated.count("%s")
 
 
+@pytest.mark.parametrize(
+    "code, labels, tooltips, nyquist_text",
+    [
+        (
+            "en_US",
+            ["Linear spectrum", "Log spectrum", "Mel spectrum"],
+            [
+                "Shows the frequency distribution across the full range.",
+                "Shows low-frequency detail across a wide frequency range.",
+                "Shows how frequency content changes over time on a scale closer to human hearing.",
+            ],
+            "Sample rate / 2",
+        ),
+        (
+            "zh_CN",
+            ["线性频谱", "对数频谱", "Mel 频谱"],
+            [
+                "适合查看整个频段内的频率分布",
+                "适合同时观察低频细节和较宽频率范围",
+                "适合观察更接近人耳感知的时频变化",
+            ],
+            "采样率 / 2",
+        ),
+    ],
+)
+def test_spec_axis_text_and_configuration(app, monkeypatch, code, labels, tooltips, nyquist_text):
+    from ui.ui_analysis_config.spec_config_dialog import SpecConfigWindow
+
+    language.save_language(code)
+    assert language.install_language(app) == code
+    stored = {"Spec": {"freq_scale_type": "log"}}
+    manager = SimpleNamespace(load_config=lambda: stored)
+    window = SpecConfigWindow(manager, "Spec", available_channels=[0, 1])
+
+    def assert_axis_text():
+        mode_box = window.freq_scale_box
+        assert [mode_box.itemText(index) for index in range(mode_box.count())] == labels
+        assert [mode_box.itemData(index, Qt.ToolTipRole) for index in range(mode_box.count())] == tooltips
+        assert [mode_box.itemData(index) for index in range(mode_box.count())] == ["linear", "log", "mel"]
+        assert window.mel_fmax_spinbox.specialValueText() == nyquist_text
+
+    assert_axis_text()
+    assert window.freq_scale_box.currentData() == "log"
+    assert window.mel_param_group.isHidden()
+
+    for mode in ("linear", "log", "mel"):
+        stored["Spec"] = {"freq_scale_type": mode}
+        persisted_window = SpecConfigWindow(manager, "Spec")
+        assert persisted_window.freq_scale_box.currentData() == mode
+        assert persisted_window.on_click_ok_btn()["freq_scale_type"] == mode
+        persisted_window.close()
+
+    window.on_restore_default_btn_clicked()
+    assert_axis_text()
+    assert window.freq_scale_box.currentData() == "mel"
+    assert not window.mel_param_group.isHidden()
+    assert window.mel_fmax_spinbox.value() == 0
+    assert window.mel_fmax_spinbox.text() == nyquist_text
+    config = window.get_default_config()
+    assert config["freq_scale_type"] == "mel"
+    assert config["mel_fmax_mode"] == "nyquist"
+    assert "mel_fmax_hz" not in config
+
+    window.mel_fmax_spinbox.setValue(12000)
+    assert window.mel_fmax_spinbox.text().endswith(" Hz")
+    config = window.get_default_config()
+    assert config["mel_fmax_mode"] == "manual"
+    assert config["mel_fmax_hz"] == 12000
+
+    warnings = []
+    monkeypatch.setattr(MessageBox, "warning", lambda parent, title, message: warnings.append(message))
+    window.mel_fmin_spinbox.setValue(12000)
+    assert window.get_default_config() is None
+    assert warnings == [language.translate("Mel 频率上限必须大于频率下限!")]
+
+    for mode in ("linear", "log"):
+        window.freq_scale_box.setCurrentIndex(window.freq_scale_box.findData("mel"))
+        assert not window.mel_param_group.isHidden()
+        window.freq_scale_box.setCurrentIndex(window.freq_scale_box.findData(mode))
+        assert window.mel_param_group.isHidden()
+    window.close()
+
+
 def test_english_toolbar_fits_configuration_and_product_model(app):
     from ui.sequence.sequence_tools_bar import SequenceToolsBar
 
