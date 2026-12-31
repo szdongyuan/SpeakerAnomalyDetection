@@ -318,6 +318,9 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
         stream_items = raw_task.get("stream_item_results", False)
         if type(stream_items) is not bool:
             _fail(f"{path}.stream_item_results", "开关必须为布尔值", task_id)
+        execution_order = raw_task.get("execution_order", "configured")
+        if execution_order not in ("configured", "judgement_first"):
+            _fail(f"{path}.execution_order", "分析执行顺序无效", task_id)
         task = AnalysisTask(
             task_id=task_id,
             station_id=station_id,
@@ -334,6 +337,7 @@ def build_analysis_batch(payload: dict) -> AnalysisBatch:
             instances=instances,
             persist_artifacts=persist_artifacts,
             stream_item_results=stream_items,
+            execution_order=execution_order,
             display_instances=_display_instances(
                 raw_task.get("display_instances"), instances, f"{path}.display_instances", task_id,
             ),

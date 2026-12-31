@@ -136,7 +136,8 @@ def test_batch_contract_uses_actual_completed_paths_and_full_test_queues(setup, 
     assert [(task['condition_id'], task['station_id'], task['wav_path'])
             for task in payload['tasks']] == expected
     assert all(set(task) == {'task_id', 'condition_id', 'station_id', 'wav_path',
-                             'analysis_result_directory'} for task in payload['tasks'])
+                             'analysis_result_directory', 'execution_order'} for task in payload['tasks'])
+    assert all(task['execution_order'] == 'judgement_first' for task in payload['tasks'])
     assert all(task['analysis_result_directory'] is None for task in payload['tasks'])
     assert [station['station_id'] for station in payload['stations']] == (
         ['s1', 's2', 's3', 's4'] if all_stations else ['s1', 's2', 's4'])

@@ -64,6 +64,56 @@ def test_no_limits_has_no_early_verdict(task):
     assert messages == []
 
 
+def test_priority_preserves_result_and_csv_order_and_early_verdict(task, monkeypatch):
+    from pathlib import Path
+
+    spl = judged_task(task).instances
+    instances = (
+        AnalysisInstance("Spec", "Spec", 0, dict(n_fft=256, hop_length=128)),
+        AnalysisInstance("FFT", "FFT", 0, dict(spl[0].parameters)),
+        AnalysisInstance("meter", "SPL", 1, dict(weighting="A")),
+        *reversed(spl),
+    )
+    configured = replace(task, instances=instances)
+    baseline = executor.execute_task(configured)
+    root = Path(task.analysis_result_directory)
+    csv = {p: p.read_bytes() for p in root.rglob("*.csv")}
+    original = executor._execute_instance
+    order = []
+
+    def track(task, instance, *args):
+        order.append((instance.config_key, instance.channel_index))
+        return original(task, instance, *args)
+
+    def ready(payload):
+        order.append("ready")
+        assert [i["config_key"] for i in payload["instance_results"]] == ["FFT", "SPL", "SPL"]
+
+    monkeypatch.setattr(executor, "_execute_instance", track)
+    priority = replace(configured, execution_order="judgement_first")
+    result = executor.execute_task(priority, on_judgement_ready=ready)
+    assert order == [("SPL", 1), ("SPL", 0), ("FFT", 0), "ready", ("meter", 1), ("Spec", 0)]
+    assert result == baseline
+    assert csv and csv == {p: p.read_bytes() for p in root.rglob("*.csv")}
+    order.clear()
+    events = []
+    streamed = executor.execute_task(replace(priority, stream_item_results=True), on_item_result=events.append)
+    assert streamed == baseline
+    assert [e["config_key"] for e in events] == ["Spec", "FFT", "meter"]
+    assert order == [(i.config_key, i.channel_index) for i in instances]
+
+
+def test_priority_uses_existing_ai_rule_and_preserves_failure(task):
+    items = (AnalysisInstance("Spec", "Spec", 0, {}),
+             AnalysisInstance("AI", "AI", 0, {}), *judged_task(task).instances)
+    queued = replace(task, execution_order="judgement_first", instances=items)
+    early = []
+    result = executor.execute_task(queued, on_judgement_ready=early.append)
+    assert len(early) == 1
+    assert [i["config_key"] for i in early[0]["instance_results"]] == ["AI", "SPL", "SPL"]
+    assert result["judgement_summary"]["status"] == "结果不完整"
+
+
 def test_failed_required_instance_is_not_ok(task):
     task = judged_task(task)
     task = replace(task, instances=(*task.instances,

@@ -39,6 +39,16 @@ def _outgoing_results(task, results):
     ]
 
 
+def _execution_plan(task, *, streaming):
+    """Keep queue positions for delivery. A queue item shares one priority across channels."""
+    plan = list(enumerate(task.instances))
+    if task.execution_order == "judgement_first" and not streaming:
+        plan.sort(key=lambda pair: (
+            not requires_judgement(pair[1]), pair[1].analysis_type != "SPL",
+        ))
+    return plan
+
+
 def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                  on_judgement_ready=None, on_item_result=None, save_executor=None, ai_models=None) -> dict:
     """Return a fixed result, without UI, current-config queries or processes.
@@ -57,18 +67,19 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
     context = TaskComputeContext() if reuse_computations else None
     pending = []
     summary_groups = {}
-    last_required = max((i for i, item in enumerate(task.instances)
+    plan = _execution_plan(task, streaming=task.stream_item_results or on_item_result is not None)
+    last_required = max((i for i, (_, item) in enumerate(plan)
                          if requires_judgement(item)), default=-1)
     own_models = ai_models is None
     try:
-        results = []
+        results = [None] * len(plan)
         item_start = 0
-        for index, instance in enumerate(task.instances):
+        for index, (position, instance) in enumerate(plan):
             if instance.analysis_type == "AI" and ai_models is None:
                 from base.ai.workbench_inference import StationModels
                 ai_models = StationModels()
             result = _execute_instance(task, instance, samples, sample_rate, metadata, context, ai_models)
-            results.append(result)
+            results[position] = result
             # The input adapter groups all WAV channels of each configured item.
             # The last item travels in the normal terminal result.
             if (on_item_result is not None and index + 1 < len(task.instances)
@@ -86,7 +97,7 @@ def execute_task(task: AnalysisTask, *, reuse_computations: bool = True,
                     "task_id": task.task_id, "station_id": task.station_id,
                     "condition_id": task.condition_id,
                     "instance_results": [{key: deepcopy(item[key]) for key in fields}
-                                         for item in results if item["judgement_required"]],
+                                         for item in results if item is not None and item["judgement_required"]],
                 })
             if not task.persist_artifacts or (
                 instance.analysis_type != "AI" and result["execution_status"] != "分析完成"
