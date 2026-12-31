@@ -153,7 +153,7 @@ class RecordAnalysisPresenter:
             self.dialog.show_status(*self._status)
             return
         parameters = item.parameters
-        heatmaps = (result.analysis_type == 'Spec'
+        heatmaps = (result.analysis_type in ('Spec', 'VIBRATION_SPEC')
                     or any(panel.kind == 'heatmap' for ch in result.channels for panel in ch.panels)
                     or (result.analysis_type == 'LOUD' and bool(parameters.get('display', {}).get('heatmaps'))))
         has_graphs = heatmaps or any(ch.panels for ch in result.channels)

@@ -7,7 +7,9 @@ import logging
 import numpy as np
 
 from base.analysis_algorithm_adapters import calculate_analysis_instance
-from base.analysis_config_validation import ACOUSTIC_ANALYSIS_TYPES, acoustic_channel_mismatch, ai_execution_issue
+from base.analysis_config_validation import (
+    ACOUSTIC_ANALYSIS_TYPES, VIBRATION_ANALYSIS_TYPES, acoustic_channel_mismatch, ai_execution_issue,
+)
 from base.analysis_compute_context import TaskComputeContext
 from base.audio_label_policy import requires_judgement
 from base.loudness_analysis_adapter import loudness_limit_data
@@ -16,14 +18,14 @@ from consts.acoustic_analysis.common_consts import fluctuation_display_metrics
 from .contracts import AnalysisTask
 from .evaluation import evaluate_instance
 from .results import (
-    calculation_payload, error_record, instance_result, plain_data, task_result,
+    calculation_payload, error_record, instance_result, plain_data, spectrogram_payload, task_result,
 )
 from .storage import SUMMARY_ARTIFACTS, save_instance_artifacts, save_summary_artifacts
 from .wav_input import acoustic_volts, load_task_wav, resolve_calibration, sample_window, vibration_samples
 
 
 _LOGGER = logging.getLogger(__name__)
-_SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES | {"VIBRATION_RMS"}
+_SUPPORTED_TYPES = ACOUSTIC_ANALYSIS_TYPES | VIBRATION_ANALYSIS_TYPES
 
 
 def _outgoing_results(task, results):
@@ -178,18 +180,32 @@ def _execute_instance(task, instance, samples, sample_rate, metadata, compute_co
         if not np.all(np.isfinite(used)):
             raise ValueError("分析通道包含非有限音频样本")
         stage = "calibration"
-        if instance.analysis_type == "VIBRATION_RMS":
+        if instance.analysis_type in VIBRATION_ANALYSIS_TYPES:
             from base.core_algorithm.vibration.acceleration import vibration_waveform
 
             volts, sensitivity = vibration_samples(channel, metadata, used)
             stage = "calculation"
-            _, unit, rms = vibration_waveform(volts, sensitivity, show_rms=True)
-            if not np.isfinite(rms):
-                raise ValueError("振动 RMS 不是有限数值")
+            is_rms = instance.analysis_type == "VIBRATION_RMS"
+            acceleration, unit, rms = vibration_waveform(volts, sensitivity, show_rms=is_rms)
             start, end = first / sample_rate, stop / sample_rate
-            metrics = dict(rms=rms, unit=unit, sample_rate=sample_rate,
+            metrics = dict(sample_rate=sample_rate,
                            wav_duration_sec=len(samples) / sample_rate,
                            analysis_start_time_sec=start, analysis_end_time_sec=end)
+            if not is_rms:
+                from base.core_algorithm.vibration.spectrogram import AMPLITUDE_FLOOR, acceleration_spectrogram
+
+                frequencies, times, values = acceleration_spectrogram(
+                    acceleration, sample_rate, instance.parameters,
+                )
+                metrics.update(unit="dB re 1 m/s² (peak)", transform="STFT",
+                               normalization="single_sided_peak", reference_m_s2=1.0,
+                               amplitude_floor_m_s2=AMPLITUDE_FLOOR)
+                result.update(execution_status="分析完成", metrics=metrics, judgement_status="not_enabled",
+                              display_payload=spectrogram_payload(frequencies, times, values, start))
+                return result
+            if not np.isfinite(rms):
+                raise ValueError("振动 RMS 不是有限数值")
+            metrics.update(rms=rms, unit=unit)
             # One scalar per selected interval, displayed as an interval level.
             result.update(execution_status="分析完成", metrics=metrics, display_payload=dict(
                 kind="curve", x=[start, end], y=[rms, rms], x_unit="s", y_unit=unit,

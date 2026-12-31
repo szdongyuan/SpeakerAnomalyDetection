@@ -58,7 +58,7 @@ class SpectrogramAnalyzer:
             )
         else:
             normalized_scale = "linear"
-            frequencies, times, magnitude = _chunked_linear_spectrogram(
+            frequencies, times, magnitude = linear_spectrogram_magnitude(
                 signal,
                 sample_rate,
                 n_fft=n_fft,
@@ -106,7 +106,7 @@ class SpectrogramAnalyzer:
         )
 
 
-def _chunked_linear_spectrogram(
+def linear_spectrogram_magnitude(
     signal,
     sample_rate,
     *,
@@ -207,6 +207,7 @@ def _amplitude_to_db(values, *, reference, top_db):
 
 __all__ = [
     "DEFAULT_MAX_TIME_BINS",
+    "linear_spectrogram_magnitude",
     "SpectrogramAnalysisResult",
     "SpectrogramAnalyzer",
 ]

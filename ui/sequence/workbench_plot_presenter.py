@@ -175,7 +175,7 @@ class WorkbenchPlotPresenter:
                 continue
             started = perf_counter()
             update = build_condition_result(binding, segment, result)
-            if binding.analysis_type == 'Spec':
+            if binding.analysis_type in ('Spec', 'VIBRATION_SPEC'):
                 widget = self._grid.set_condition_heatmap_data(row, column, binding.condition_id, update.heatmap,
                                                       status=update.status, detail=update.detail)
             else:

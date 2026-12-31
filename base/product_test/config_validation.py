@@ -3,7 +3,9 @@
 import ntpath
 from uuid import UUID
 
-from base.analysis_config_validation import acoustic_channel_mismatch, vibration_rms_limits
+from base.analysis_config_validation import (
+    VIBRATION_ANALYSIS_TYPES, acoustic_channel_mismatch, validate_vibration_spec, vibration_rms_limits,
+)
 from base.vkinging_input import validate_range_index
 from consts.vkinging_consts import VE_RANGE_INDEX_CONFIG_KEY
 from base.product_test.config_model import SIGNAL_TYPES, execution_settings, input_conflict
@@ -187,6 +189,8 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False, mi
             try:
                 if analysis_type == "VIBRATION_RMS":
                     vibration_rms_limits(item)
+                elif analysis_type == "VIBRATION_SPEC":
+                    validate_vibration_spec(item)
                 columns = selected_wav_channels(item)
             except ValueError as error:
                 errors.append(f"{loc}/{name}：{error}")
@@ -199,7 +203,7 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False, mi
                     label = f"{loc}/{name}/{station['station_name']} WAV第{column + 1}通道"
                     if column >= len(station["channels"]):
                         if missing_channels is None:
-                            kind = "missing_vibration" if analysis_type == "VIBRATION_RMS" else "missing"
+                            kind = "missing_vibration" if analysis_type in VIBRATION_ANALYSIS_TYPES else "missing"
                             channel_error(f"{label}不存在", kind, column, station["station_name"])
                         else:
                             absent_stations.append(station["station_name"])
@@ -208,8 +212,9 @@ def validate_references(project, catalog, *, allow_unassigned_channels=False, mi
                     if allow_unassigned_channels and signal_type == "":
                         continue
                     types.add(signal_type)
-                    if analysis_type == "VIBRATION_RMS" and signal_type != "acceleration":
-                        channel_error(f"{label}：振动 RMS 需要振动（加速度）通道",
+                    if analysis_type in VIBRATION_ANALYSIS_TYPES and signal_type != "acceleration":
+                        title = "振动 RMS" if analysis_type == "VIBRATION_RMS" else "振动时频图"
+                        channel_error(f"{label}：{title} 需要振动（加速度）通道",
                                       "needs_vibration", column, station["station_name"])
                     if acoustic_channel_mismatch(analysis_type, signal_type):
                         channel_note = " 是振动通道" if signal_type == "acceleration" else ""

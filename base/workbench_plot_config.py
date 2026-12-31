@@ -198,8 +198,10 @@ def _cell(data, style, conditions, field, waveform_colors):
             CELL_FIELDS - {"plot_style", "condition_display", "display_downsampling", "spectrogram", "value_unit", "data_source", "show_rms"})
     for key in ("title", "analysis_item_name"):
         _text(data[key], f"{field}.{key}")
-    _choice(data["analysis_type"], ("SPL", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "Spec", "VIBRATION_RMS", "VIBRATION_WAVEFORM"), f"{field}.analysis_type")
-    _choice(data["chart_type"], ("heatmap",) if data['analysis_type'] == 'Spec' else ("line",), f"{field}.chart_type")
+    _choice(data["analysis_type"], ("SPL", "FFT", "LOUD", "SHRP", "ROUGH", "FLUC", "Spec", "VIBRATION_SPEC",
+                                    "VIBRATION_RMS", "VIBRATION_WAVEFORM"), f"{field}.analysis_type")
+    is_spectrogram = data['analysis_type'] in ('Spec', 'VIBRATION_SPEC')
+    _choice(data["chart_type"], ("heatmap",) if is_spectrogram else ("line",), f"{field}.chart_type")
     if data['analysis_type'] == 'VIBRATION_RMS':
         _choice(data.get('value_unit'), ('m/s²', 'g'), f'{field}.value_unit')
     elif 'value_unit' in data:
@@ -254,7 +256,8 @@ def _cell(data, style, conditions, field, waveform_colors):
     settings['data_source'] = source
     if 'value_unit' in data:
         settings['value_unit'] = data['value_unit']
-    if data['analysis_type'] == 'Spec':
+    if is_spectrogram:
+        settings['analysis_type'] = data['analysis_type']
         if data['x_axis']['scale'] != 'linear':
             raise ValueError(f'{field}.x_axis.scale: 时频图时间轴必须为 linear')
         heatmap = data.get('spectrogram', {})
@@ -275,7 +278,7 @@ def _cell(data, style, conditions, field, waveform_colors):
             raise ValueError(f'{field}.spectrogram.color_range: auto 不能指定 min_db / max_db')
         settings['spectrogram'] = heatmap
     elif 'spectrogram' in data:
-        raise ValueError(f'{field}.spectrogram: 仅用于 Spec 时频图')
+        raise ValueError(f'{field}.spectrogram: 仅用于声学或振动时频图')
     settings.update(plot_style=resolved_style, condition_display={"condition_gap_px": 16, **resolved_conditions})
     settings['display_downsampling'] = _downsampling(
         data.get('display_downsampling', {"method": "preserve_min_max", "pixel_bucket_width": 1}),

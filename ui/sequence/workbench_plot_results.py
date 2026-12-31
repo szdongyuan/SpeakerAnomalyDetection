@@ -78,7 +78,7 @@ def build_condition_result(binding, segment, result):
             issues.append(f'{label}：{_message(instance.get("error"), "分析失败")}')
             continue
         payload = instance.get('display_payload')
-        if binding.analysis_type == 'Spec':
+        if binding.analysis_type in ('Spec', 'VIBRATION_SPEC'):
             from ui.sequence.spectrogram_data import validate_spectrogram
 
             try:

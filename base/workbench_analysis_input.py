@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from base.analysis.contracts import AnalysisInputIssue
+from base.analysis_config_validation import VIBRATION_ANALYSIS_TYPES
 from base.analysis.input_adapter import ACOUSTIC_ANALYSIS_TYPES, build_analysis_batch
 from base.analysis_limit_evaluation import resolve_limit_source, resolve_spl_overall_limits
 from base.recording_process_protocol import RecordingRequest
@@ -42,7 +43,7 @@ class WorkbenchAnalysisInput:
 
 def validate_workbench_limits(kind, config):
     """Check limits that can be resolved without calculated values or curve axes."""
-    if kind == "Spec":
+    if kind in ("Spec", "VIBRATION_SPEC"):
         raise ValueError("时频图尚不支持阈值判定")
     if kind == "SPL" and str(config.get("limit_metric")).lower() == "overall_spl":
         resolve_spl_overall_limits(config)
@@ -112,7 +113,7 @@ def _check_analysis_input(context, batch, frames, sample_rate, *, planned=False)
             needs_pa = instance.analysis_type in ACOUSTIC_ANALYSIS_TYPES or (
                 instance.analysis_type == "AI" and instance.parameters.get("model_input_unit") == "Pa"
             )
-            if not needs_pa and instance.analysis_type != "VIBRATION_RMS":
+            if not needs_pa and instance.analysis_type not in VIBRATION_ANALYSIS_TYPES:
                 continue
             if needs_pa and channel.signal_type != "sound_pressure":
                 continue

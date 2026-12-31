@@ -11,7 +11,9 @@ from PyQt5.QtWidgets import QComboBox, QDialog, QFileDialog, QMessageBox, QPushB
 from base.sequence_queue_references import QueueReferenceDraft, SequenceQueueReferenceScanner
 from base.product_test.config_model import new_channel
 from base.test_queue_catalog import load_queue_info
-from consts.acoustic_analysis.common_consts import SUPPORTED_ANALYSIS_ITEMS, VIBRATION_RMS_ITEM
+from consts.acoustic_analysis.common_consts import (
+    SUPPORTED_ANALYSIS_ITEMS, VIBRATION_RMS_ITEM, VIBRATION_SPEC_ITEM,
+)
 from ui.operation_sequence import AnalysisModelSelect, VibrationRmsConfigWindow
 from ui.ui_analysis_config.common_widgets import MultiChannelSelectorWidget
 from unit_test.product_config_fixtures import make_manager, make_project
@@ -217,6 +219,35 @@ def test_mixed_queue_shows_all_items_after_add_edit_and_reopen(editor, ui_qapp, 
     options.delete_item(options.model().index(1, 0))
     assert load_queue_info(str(path))["analysis_items"] == []
     assert key not in load_queue_info(str(path))["analysis_list"]
+
+
+def test_optional_vibration_spec_queue_roundtrip(editor, monkeypatch):
+    widget, path, project = editor
+    widget.confirm_shared_save = lambda *_: True
+    for station in project["stations"]:
+        station["channels"].append(copy.deepcopy(station["channels"][1]))
+    options = widget.select_list
+    assert widget.analysis_model.item(2).child(1).data(Qt.UserRole) == VIBRATION_SPEC_ITEM
+    options.add_queue_item(VIBRATION_SPEC_ITEM)
+    key = VIBRATION_SPEC_ITEM + "1"
+
+    def edit(dialog):
+        assert dialog.channel_selector.available_channels == [1, 2]
+        dialog.channel_selector.channel_checkboxes[2].click()
+        dialog.custom_limit_checkbox.setChecked(True)
+        dialog.bottom_limit_spinbox.setValue(-95)
+        dialog.semantic_ok_btn.click()
+        return dialog.result()
+
+    monkeypatch.setattr("ui.operation_sequence.SpecConfigWindow.exec_", edit)
+    options.show_dialog(key)
+    options.load_model_config(str(path))
+    item = options.config[0].analysis_list[key]
+    assert item["type"] == "VIBRATION_SPEC"
+    assert item["analysis_channels"] == [1, 2]
+    assert item["bottom_limit"] == -95
+    assert not item["limit_checked"]
+    assert options.config[0].display_sequence == ["声压级", key]
 
 
 def test_signal_choices_follow_applicable_stations_and_reject_mismatch(editor, monkeypatch):
@@ -734,7 +765,7 @@ def test_restore_defaults_keeps_wav_channel_labels(editor, monkeypatch, item):
     options = widget.select_list
     options.add_queue_item(item)
     name = options.config[0].display_sequence[-1]
-    expected = {1: "CH2"} if item == VIBRATION_RMS_ITEM else {0: "CH1", 2: "CH3"}
+    expected = {1: "CH2"} if item in {VIBRATION_RMS_ITEM, VIBRATION_SPEC_ITEM} else {0: "CH1", 2: "CH3"}
     selected = max(expected)
     config = options.config[0].analysis_list[name]
     config["analysis_channel"] = selected

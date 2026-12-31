@@ -12,17 +12,66 @@ from unit_test.ui.test_plot_surface_consistency import close
 from unit_test.ui.test_shared_plot_pipeline import station_layout
 
 
-def make_main_cell(scale):
+@pytest.mark.parametrize('bounds,expected', [
+    (dict(bottom_limit=-60, top_limit=10), (-60, 10)),
+    (dict(top_limit=10), (-80, 10)),
+    (dict(bottom_limit=-60), (-60, 20)),
+    ({}, (-80, 20)),
+])
+def test_vibration_spec_history_display_and_fixed_levels(qt_app, bounds, expected):
+    from base.record_analysis_request import RecordAnalysisItem
+    from ui.sequence.record_analysis_renderers import RecordAnalysisRenderer
+    from ui.sequence.record_analysis_results import build_record_analysis_results
+
+    kind = 'VIBRATION_SPEC'
+    params = dict(custom_limit=True, **bounds)
+    item = RecordAnalysisItem('vib', kind, (1,), params)
+    matrix = [[-120., -10.], [0., 6.]]
+    payload = dict(kind='spectrogram', matrix_axes=['frequency', 'time'], time_s=[0., .1],
+                   frequency_hz=[0., 100.], values_db=matrix)
+    instance = dict(config_key='vib', analysis_type=kind, channel_index=1,
+                    execution_status='分析完成', judgement_status='not_enabled',
+                    metrics=dict(unit='dB re 1 m/s² (peak)'), display_payload=payload)
+    mapped = build_record_analysis_results((item,), dict(instance_results=[instance]))['vib']
+    content = RecordAnalysisRenderer().render(mapped, params)
+    try:
+        assert content.colorbars[0].axis.labelText == 'dB re 1 m/s²'
+        assert content.colorbars[0].levels() == expected
+        np.testing.assert_array_equal(content.images[0].values, matrix)
+    finally:
+        content.dispose()
+        content.close()
+
+
+def test_vibration_spec_reference_and_matrix_survive_enlargement(qt_app):
+    main = make_main_cell('linear', 'VIBRATION_SPEC')
+    values = np.array([[-70., -65., -60.], [-45., -35., -25.], [-50., -55., -55.]])
+    try:
+        main.set_condition_heatmap_data('c1', dict(
+            time_s=np.array([0., .1, .2]), frequency_hz=np.array([0., 100., 200.]),
+            values_db=values, wav_channel=1,
+        ))
+        main.open_detail()
+        qt_app.processEvents()
+        for cell in (main, main._detail_dialog.cell):
+            assert cell._colorbar.axis.labelText == 'dB re 1 m/s²'
+            assert '1 m/s²' in cell._colorbar.toolTip()
+            np.testing.assert_array_equal(cell._images[0].values, values)
+    finally:
+        close(main)
+
+
+def make_main_cell(scale, kind='Spec'):
     layout = station_layout()
     template = layout['plot_templates']['spl']
-    template.update(analysis_type='Spec', chart_type='heatmap',
+    template.update(analysis_type=kind, chart_type='heatmap',
                     channel_display={'show_all_analyzed_channels': False, 'display_wav_channels': [1]},
                     x_axis={'label': 'Time', 'scale': 'linear', 'auto_range': True},
                     y_axis={'label': 'Frequency', 'scale': scale, 'auto_range': True},
                     spectrogram={'color_range': {'mode': 'auto'}})
     settings = parse_plot_templates(layout).cells[0][0].display_settings
     segment = ConditionSegmentDisplay('c1', 'condition', duration_seconds=1.,
-                                      channels=((1, 'CH1'),), x_unit='s', y_unit='Hz', analysis_type='Spec')
+                                      channels=((1, 'CH1'),), x_unit='s', y_unit='Hz', analysis_type=kind)
     return ConditionHeatmapCell(WorkbenchPlotCellDisplay(
         title='Spec', condition_plot=ConditionPlotDisplay(settings, (segment,))))
 
